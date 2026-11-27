@@ -183,11 +183,12 @@ Per-user embedder config for semantic search. `proto/psmith/v1/embedder.proto`.
 | RPC | Notes |
 |---|---|
 | `GetEmbedderConfig` | Never `NotFound`; returns a disabled zero-value when absent. The API key is never returned (only `api_key_set`). |
-| `UpdateEmbedderConfig` | Sparse upsert. API key semantics: unset = unchanged, empty = clear, value = encrypt and replace. |
+| `UpdateEmbedderConfig` | Sparse upsert. API key semantics: unset = unchanged, empty = clear, value = encrypt and replace. `dimensions` is 1 to 8192. A changed model or dimension clears the caller's vectors that no longer match. |
 | `DeleteEmbedderConfig` | Remove the config row. |
-| `TestEmbedderConfig` | Fire one synthetic embed; returns ok, error, latency. |
+| `TestEmbedderConfig` | Fire one synthetic embed; returns ok, error, latency. Fails when the vector's length isn't the configured dimension. |
 | `ListEmbedderTypes` | The registered embedder drivers. |
-| `GetEmbedderStats` | The unembedded-message count and whether the worker is active (drives the progress chip). |
+| `GetEmbedderStats` | `unembedded_count`, `embedded_count`, and whether the worker is active for the caller (drives the progress chip). |
+| `DeleteStoredEmbeddings` | Clear every stored vector on the caller's messages; returns `cleared_count`. Leaves the config and the enabled flag alone, so an enabled embedder embeds everything again. |
 
 See [embeddings-and-search.md](../design/embeddings-and-search.md).
 

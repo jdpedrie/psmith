@@ -106,6 +106,31 @@ final class ConversationProbeTests: XCTestCase {
                                conversation: Board.conversation("c-council", "Council: pricing debate", Board.council, at: Board.today(8, 3))))
     }
 
+    func testCompressExpanded() {
+        shoot("CompressExpanded", Setup(messages: Convo.decisionPair, tokenCount: 118_420, contextWindow: 131_000) { vm, ui in
+            vm.showingCompactView = true
+            vm.compactPromptDraft = "Summarize the conversation so far for a fresh context. Keep decisions, open questions, names and numbers."
+            vm.compactProviderID = Convo.anthropic
+            vm.compactModelID = "claude-haiku-4-5"
+            ui.compressExpanded = true
+        })
+    }
+
+    func testEditMessageLarge() {
+        let msgs = Convo.conversation
+        shoot("EditMessageLarge", Setup(messages: msgs) { vm, _ in
+            vm.editingMessage = msgs.first { $0.role == .user }
+        })
+    }
+
+    func testThinkingLive() {
+        shoot("ThinkingLive", Setup(
+            messages: Convo.thinking,
+            stream: Convo.stream(thinking: String(repeating: "The path moved in the restructure, so the earlier read failed on the old layout. The iOS client lives under clients/psmithd-ios now.\n\n", count: 6)
+                                    + "Then answer the original question from the code, not from the summary, and say which lines",
+                                 thinkingStarted: Date().addingTimeInterval(-3.2))))
+    }
+
     func testThinking() {
         shoot("Thinking", Setup(messages: Convo.thinking,
                                 stream: Convo.stream(thinkingStarted: Date().addingTimeInterval(-3.2))) { vm, _ in

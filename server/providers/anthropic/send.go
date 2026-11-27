@@ -41,6 +41,7 @@ func (d *Driver) Send(ctx context.Context, req providers.SendRequest) (<-chan pr
 		// don't know yet — after which it works with no code change.
 		flippedThinking := false
 		droppedSampling := false
+		droppedDisplay := false
 		for {
 			p := params
 			if droppedSampling {
@@ -52,7 +53,7 @@ func (d *Driver) Send(ctx context.Context, req providers.SendRequest) (<-chan pr
 				p.TopK = param.Opt[int64]{}
 			}
 			if thinkingOn {
-				thinkingRequestConfig(&p, useAdaptive, effort)
+				thinkingRequestConfig(&p, useAdaptive, effort, !droppedDisplay)
 			}
 			// NewStreaming returns a *Stream that lazily decodes; errors
 			// surface via stream.Err() during iteration.
@@ -67,6 +68,11 @@ func (d *Driver) Send(ctx context.Context, req providers.SendRequest) (<-chan pr
 			}
 			if !emitted {
 				switch {
+				case thinkingOn && !droppedDisplay && isThinkingDisplayError(err):
+					// The endpoint doesn't know `display`. Thinking still
+					// runs without it; only the text may be withheld.
+					droppedDisplay = true
+					continue
 				case thinkingOn && !flippedThinking && isThinkingShapeError(err):
 					// Wrong thinking shape for this model generation.
 					useAdaptive = !useAdaptive

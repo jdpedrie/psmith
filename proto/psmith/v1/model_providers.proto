@@ -108,6 +108,14 @@ service ModelProvidersService {
   // configured provider — including providers with zero events to date so
   // the UI can render "$0.0000" rather than silently hiding them. Drives
   // the iOS Settings → Cost screen.
+  // Begins connecting a provider by signing in. Returns the address to open
+  // in a browser; the client catches the redirect and passes it to
+  // CompleteProviderSignIn. See docs/design/provider-sign-in.md.
+  rpc StartProviderSignIn(StartProviderSignInRequest) returns (StartProviderSignInResponse);
+  // Finishes a sign-in: exchanges the code and creates the provider, or
+  // updates the one named at Start.
+  rpc CompleteProviderSignIn(CompleteProviderSignInRequest) returns (CompleteProviderSignInResponse);
+
   rpc ListProviderCosts(ListProviderCostsRequest) returns (ListProviderCostsResponse);
 }
 
@@ -425,4 +433,37 @@ message ProbeUserModelResponse {
   // Capabilities the stored definition claims but the probe saw refused.
   // Reported for the user to act on; the server never clears a flag itself.
   repeated string contradicted = 4;
+}
+
+// --- Sign-in ---
+
+message StartProviderSignInRequest {
+  // "openrouter" or "chatgpt".
+  string kind = 1;
+  // Where the provider sends the browser afterwards. Empty asks for the
+  // provider's copy-the-code page (OpenRouter) or the default loopback
+  // address the user pastes back (ChatGPT).
+  string redirect_uri = 2;
+  // Set to sign an existing provider in again; Complete then updates it
+  // instead of creating one.
+  optional string provider_id = 3;
+}
+message StartProviderSignInResponse {
+  string flow_id = 1;
+  // The address to open in the user's browser.
+  string authorize_url = 2;
+  // The redirect address in effect, which is the default when the request
+  // left it empty.
+  string redirect_uri = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message CompleteProviderSignInRequest {
+  string flow_id = 1;
+  // The address the browser was sent back to, query string included, or
+  // the bare code when the provider showed one to copy.
+  string callback = 2;
+}
+message CompleteProviderSignInResponse {
+  UserModelProvider provider = 1;
 }

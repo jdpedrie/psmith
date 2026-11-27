@@ -28,6 +28,11 @@ type providerPageVM struct {
 	Dirty      int
 	Confirming bool // Remove provider is waiting for its confirm
 	Error      string
+	// SignIn is set for a provider whose credential is a sign-in this server
+	// renews. Its page has the Sign-in group in place of the key, and no
+	// defaults: plan usage takes none of them.
+	SignIn *provSignInVM
+	Paste  *pasteVM
 }
 
 type providerModelVM struct {
@@ -58,8 +63,14 @@ func saRowTestID(i int) string { return "mtest-" + strconv.Itoa(i) }
 templ providerActions(p providerPageVM) {
 	<div class="ptacts">
 		<button class="btn raised" type="submit" formaction={ p.url("/test") } hx-post={ string(p.url("/test")) } hx-select="#head-result" hx-target="#head-result" hx-swap="outerHTML" hx-disabled-elt="this">Test connection</button>
-		<a class="btn danger phone" href={ p.url("?remove=1#premove") } hx-get={ string(p.url("?remove=1")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML show:#premove:top">Remove</a>
+		if p.SignIn == nil {
+			@providerRemoveAction(p)
+		}
 	</div>
+}
+
+templ providerRemoveAction(p providerPageVM) {
+		<a class="btn danger phone" href={ p.url("?remove=1#premove") } hx-get={ string(p.url("?remove=1")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML show:#premove:top">Remove</a>
 }
 
 templ providerScreen(n snavVM, p providerPageVM) {
@@ -75,49 +86,59 @@ templ providerScreen(n snavVM, p providerPageVM) {
 							<p role="alert" class="result bad"><span class="dot"></span>{ p.Error }</p>
 						}
 					}
-					<section aria-labelledby="conn">
-						<h3 id="conn" class="sec-title">Connection</h3>
-						<div class="group">
-							<div class="grow">
-								<label for="pname" class="lbl">Name</label>
-								<input id="pname" name="label" class="field wide" value={ p.Name }/>
-							</div>
-							if p.KeyEditing {
-								<div id="keyrow" class="grow">
-									<label for="pkey" class="lbl">API key</label>
-									<input id="pkey" name="api_key" type="password" class="field wide" autocomplete="off" placeholder="Paste the new key" autofocus/>
-									<a class="btn h32 ghost" href={ p.url("") } hx-get={ string(p.url("")) } hx-select="#keyrow" hx-target="#keyrow" hx-swap="outerHTML">Cancel</a>
-								</div>
-							} else {
-								<div id="keyrow" class="grow keyrow">
-									<span class="lbl">API key</span>
-									<span class="secret">{ saKeyHead(p.KeyMasked) }<span class="wide-only">{ saKeyWide(p.KeyMasked) }</span>{ saKeyTail(p.KeyMasked) }</span>
-									<a class="btn h32" href={ p.url("?key=1") } hx-get={ string(p.url("?key=1")) } hx-select="#keyrow" hx-target="#keyrow" hx-swap="outerHTML">Replace</a>
-								</div>
-							}
-							if p.Compatible {
-								<div class="grow">
-									<label for="purl" class="lbl">Base URL</label>
-									<input id="purl" name="base_url" class="field wide mono" value={ p.BaseURL } required/>
-								</div>
-								<div class="grow">
-									<label for="pcat" class="lbl">Model catalog</label>
-									<select id="pcat" name="catalog" class="field sel">
-										<option value="" selected?={ p.Catalog == "" }>None</option>
-										for _, o := range p.Catalogs {
-											<option value={ o.Value } selected?={ o.Value == p.Catalog }>{ o.Label }</option>
-										}
-									</select>
-									<span class="hint">Fills in prices and limits from models.dev</span>
-								</div>
-							}
-						</div>
-						if p.Compatible {
-							<p class="foot-note">The key stays on this server. Browsers and apps never see it. Change the base URL when the server moves.</p>
-						} else {
-							<p class="foot-note">The key stays on this server. Browsers and apps never see it.</p>
+					if p.SignIn != nil {
+						if p.SignIn.NeedsSignIn && p.Paste == nil {
+							@provSignedOutNotice(p)
 						}
-					</section>
+						if p.Paste != nil {
+							@pasteCardView(p.Paste)
+						}
+						@provSignInSection(p)
+					} else {
+						<section aria-labelledby="conn">
+							<h3 id="conn" class="sec-title">Connection</h3>
+							<div class="group">
+								<div class="grow">
+									<label for="pname" class="lbl">Name</label>
+									<input id="pname" name="label" class="field wide" value={ p.Name }/>
+								</div>
+								if p.KeyEditing {
+									<div id="keyrow" class="grow">
+										<label for="pkey" class="lbl">API key</label>
+										<input id="pkey" name="api_key" type="password" class="field wide" autocomplete="off" placeholder="Paste the new key" autofocus/>
+										<a class="btn h32 ghost" href={ p.url("") } hx-get={ string(p.url("")) } hx-select="#keyrow" hx-target="#keyrow" hx-swap="outerHTML">Cancel</a>
+									</div>
+								} else {
+									<div id="keyrow" class="grow keyrow">
+										<span class="lbl">API key</span>
+										<span class="secret">{ saKeyHead(p.KeyMasked) }<span class="wide-only">{ saKeyWide(p.KeyMasked) }</span>{ saKeyTail(p.KeyMasked) }</span>
+										<a class="btn h32" href={ p.url("?key=1") } hx-get={ string(p.url("?key=1")) } hx-select="#keyrow" hx-target="#keyrow" hx-swap="outerHTML">Replace</a>
+									</div>
+								}
+								if p.Compatible {
+									<div class="grow">
+										<label for="purl" class="lbl">Base URL</label>
+										<input id="purl" name="base_url" class="field wide mono" value={ p.BaseURL } required/>
+									</div>
+									<div class="grow">
+										<label for="pcat" class="lbl">Model catalog</label>
+										<select id="pcat" name="catalog" class="field sel">
+											<option value="" selected?={ p.Catalog == "" }>None</option>
+											for _, o := range p.Catalogs {
+												<option value={ o.Value } selected?={ o.Value == p.Catalog }>{ o.Label }</option>
+											}
+										</select>
+										<span class="hint">Fills in prices and limits from models.dev</span>
+									</div>
+								}
+							</div>
+							if p.Compatible {
+								<p class="foot-note">The key stays on this server. Browsers and apps never see it. Change the base URL when the server moves.</p>
+							} else {
+								<p class="foot-note">The key stays on this server. Browsers and apps never see it.</p>
+							}
+						</section>
+					}
 					<section aria-labelledby="models">
 						<div class="sec-bar">
 							<h3 id="models" class="sec-title">{ "Models · " + strconv.Itoa(p.onCount()) + " on" }</h3>
@@ -196,50 +217,55 @@ templ providerScreen(n snavVM, p providerPageVM) {
 						</div>
 						<p id="models-off" class="foot-note" hidden?={ p.onCount() == len(p.Models) }>A model you added by hand stays here when it’s off, so it can come back on with what you typed. Delete it to remove it for good.</p>
 					</section>
-					<section aria-labelledby="defaults">
-						<h3 id="defaults" class="sec-title">Defaults for this provider</h3>
-						<div class="group">
-							<div class="grow">
-								<label for="maxtok" class="lbl">Max output tokens</label>
-								<input id="maxtok" name="max_output_tokens" class={ "field", "num", templ.KV("is-changed", p.MaxChanged != "") } value={ p.MaxTokens } inputmode="numeric" placeholder="Model default"/>
-								if p.MaxChanged != "" {
-									<span class="changed">{ "Changed from " + p.MaxChanged }</span>
-								}
-							</div>
-							<div class="grow">
-								<label for="temp" class="lbl">Temperature</label>
-								<input id="temp" name="temperature" class="field num" placeholder="Model default" value={ p.Temp } inputmode="decimal"/>
-							</div>
-							if !p.NoCache {
-								<div class="grow swrow">
-									<span id="cache" class="lbl fill">Prompt caching</span>
-									<button class="switch" type="button" role="switch" aria-checked={ strconv.FormatBool(p.Caching) } aria-labelledby="cache" data-switch="cache_enabled"></button>
-									<input type="hidden" name="cache_enabled" value={ strconv.FormatBool(p.Caching) }/>
+					if p.SignIn == nil {
+						<section aria-labelledby="defaults">
+							<h3 id="defaults" class="sec-title">Defaults for this provider</h3>
+							<div class="group">
+								<div class="grow">
+									<label for="maxtok" class="lbl">Max output tokens</label>
+									<input id="maxtok" name="max_output_tokens" class={ "field", "num", templ.KV("is-changed", p.MaxChanged != "") } value={ p.MaxTokens } inputmode="numeric" placeholder="Model default"/>
+									if p.MaxChanged != "" {
+										<span class="changed">{ "Changed from " + p.MaxChanged }</span>
+									}
 								</div>
-							}
-							<a class="glink" href={ p.url("/defaults") }><span>{ "All call settings for " + p.Name }</span>@saIcon("chev")</a>
-						</div>
-						<p class="foot-note">Profiles and conversations can override any of these.</p>
-					</section>
-					<section id="premove" aria-labelledby="premove-t">
-						<h3 id="premove-t" class="sec-title">Remove</h3>
-						<div class={ "group", templ.KV("confirming", p.Confirming) }>
-							<div class="grow">
-								if p.Confirming {
-									<span class="lbl fill">{ "Remove " + p.Name + "?" }<span class="sub">Its models leave every picker. Conversations keep their messages. This can’t be undone.</span></span>
-									<a class="btn h36" href={ p.url("") } hx-get={ string(p.url("")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML">Cancel</a>
-									<button class="btn h36 destructive" type="submit" formaction={ p.url("/delete") }>Remove provider</button>
-								} else {
-									<span class="lbl fill">Remove provider<span class="sub">Its models leave every picker. Conversations keep their messages.</span></span>
-									<a class="btn h36 danger" href={ p.url("?remove=1#premove") } hx-get={ string(p.url("?remove=1")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML">Remove</a>
+								<div class="grow">
+									<label for="temp" class="lbl">Temperature</label>
+									<input id="temp" name="temperature" class="field num" placeholder="Model default" value={ p.Temp } inputmode="decimal"/>
+								</div>
+								if !p.NoCache {
+									<div class="grow swrow">
+										<span id="cache" class="lbl fill">Prompt caching</span>
+										<button class="switch" type="button" role="switch" aria-checked={ strconv.FormatBool(p.Caching) } aria-labelledby="cache" data-switch="cache_enabled"></button>
+										<input type="hidden" name="cache_enabled" value={ strconv.FormatBool(p.Caching) }/>
+									</div>
 								}
+								<a class="glink" href={ p.url("/defaults") }><span>{ "All call settings for " + p.Name }</span>@saIcon("chev")</a>
 							</div>
-						</div>
-					</section>
+							<p class="foot-note">Profiles and conversations can override any of these.</p>
+						</section>
+						<section id="premove" aria-labelledby="premove-t">
+							<h3 id="premove-t" class="sec-title">Remove</h3>
+							<div class={ "group", templ.KV("confirming", p.Confirming) }>
+								<div class="grow">
+									if p.Confirming {
+										<span class="lbl fill">{ "Remove " + p.Name + "?" }<span class="sub">Its models leave every picker. Conversations keep their messages. This can’t be undone.</span></span>
+										<a class="btn h36" href={ p.url("") } hx-get={ string(p.url("")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML">Cancel</a>
+										<button class="btn h36 destructive" type="submit" formaction={ p.url("/delete") }>Remove provider</button>
+									} else {
+										<span class="lbl fill">Remove provider<span class="sub">Its models leave every picker. Conversations keep their messages.</span></span>
+										<a class="btn h36 danger" href={ p.url("?remove=1#premove") } hx-get={ string(p.url("?remove=1")) } hx-select="#premove" hx-target="#premove" hx-swap="outerHTML">Remove</a>
+									}
+								</div>
+							</div>
+						</section>
+					}
 				</div>
 			</div>
-			@saveBar(p.Dirty)
+			if p.SignIn == nil {
+				@saveBar(p.Dirty)
+			}
 		</form>
+		@signInFinishFormView(p.Paste)
 	}
 }
 

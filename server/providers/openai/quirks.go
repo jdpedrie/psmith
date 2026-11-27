@@ -60,12 +60,16 @@ type Quirks struct {
 	// last-write-wins, since WithJSONSet runs after the typed params
 	// serialize.
 	RequestBodyFields func(req providers.SendRequest) map[string]any
+
+	// PlanUsage marks ChatGPT plan usage: always the Responses API, with
+	// the narrower request it accepts (see applyPlanUsageRules).
+	PlanUsage bool
 }
 
 // IsEmpty reports whether every hook is unset. Used by the driver to
 // short-circuit hook dispatch on the common no-quirk path.
 func (q Quirks) IsEmpty() bool {
-	return q.HeaderInjector == nil &&
+	return !q.PlanUsage && q.HeaderInjector == nil &&
 		q.DiscoveryFunc == nil &&
 		len(q.HardcodedModels) == 0 &&
 		q.RequestBodyFields == nil

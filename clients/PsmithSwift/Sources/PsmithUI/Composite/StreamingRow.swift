@@ -33,6 +33,11 @@ public struct StreamingRow: View {
     /// the ConversationViewModel so the value survives the StreamingRow →
     /// MessageRow swap at terminal time.
     @Binding var thinkingExpanded: Bool
+    /// The user folded the thinking away while the model was still
+    /// thinking. When the owner passes this, thinking shows as it arrives
+    /// without a click, and a click on the live pill folds it for the
+    /// rest of the reply. Nil keeps thinking closed until opened.
+    let liveThinkingFolded: Binding<Bool>?
     /// Tool calls captured on the active stream, in start order.
     let toolCalls: [LiveToolCall]
     /// Resolver invoked per live tool call to produce a binding for
@@ -64,6 +69,7 @@ public struct StreamingRow: View {
         thinkingStartedAt: Date?,
         thinkingFinishedAt: Date?,
         thinkingExpanded: Binding<Bool>,
+        liveThinkingFolded: Binding<Bool>? = nil,
         toolCalls: [LiveToolCall],
         toolCallExpansionBinding: ((LiveToolCall) -> Binding<Bool>)? = nil,
         isCompression: Bool = false,
@@ -74,6 +80,7 @@ public struct StreamingRow: View {
         self.thinkingStartedAt = thinkingStartedAt
         self.thinkingFinishedAt = thinkingFinishedAt
         self._thinkingExpanded = thinkingExpanded
+        self.liveThinkingFolded = liveThinkingFolded
         self.toolCalls = toolCalls
         self.toolCallExpansionBinding = toolCallExpansionBinding
         self.isCompression = isCompression
@@ -148,7 +155,8 @@ public struct StreamingRow: View {
                     .settled(durationSec: f.timeIntervalSince(started))
                 } ?? .ticking(since: started),
                 renderedText: thinkingText,
-                isExpanded: $thinkingExpanded
+                isExpanded: thinkingOpen,
+                followsTail: showsLiveThinking
             )
         }
         ForEach(Array(toolCalls.enumerated()), id: \.offset) { _, call in
@@ -165,6 +173,19 @@ public struct StreamingRow: View {
         } else {
             streamingBody
         }
+    }
+
+    /// The model is thinking and hasn't started its answer.
+    private var stillThinking: Bool { thinkingStartedAt != nil && thinkingFinishedAt == nil }
+
+    private var showsLiveThinking: Bool { liveThinkingFolded != nil && stillThinking }
+
+    /// While the model thinks, its thinking is open unless folded for
+    /// this reply. Once the answer starts it follows `thinkingExpanded`:
+    /// closed unless opened.
+    private var thinkingOpen: Binding<Bool> {
+        guard let folded = liveThinkingFolded, stillThinking else { return $thinkingExpanded }
+        return Binding(get: { !folded.wrappedValue }, set: { folded.wrappedValue = !$0 })
     }
 
     /// Renders the streaming text as an interleaved sequence of

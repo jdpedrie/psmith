@@ -30,7 +30,7 @@ func (q *Queries) ClearMessageEmbedding(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
-const clearUserEmbeddingsNotFromModel = `-- name: ClearUserEmbeddingsNotFromModel :execrows
+const clearUserEmbeddings = `-- name: ClearUserEmbeddings :execrows
 UPDATE messages m
 SET embedding       = NULL,
     embedding_model = NULL,
@@ -40,21 +40,44 @@ JOIN conversations c ON c.id = ctx.conversation_id
 WHERE ctx.id = m.context_id
   AND c.user_id = $1
   AND m.embedding IS NOT NULL
-  AND m.embedding_model <> $2::TEXT
 `
 
-type ClearUserEmbeddingsNotFromModelParams struct {
-	UserID uuid.UUID
-	Model  string
+// Drops every stored vector on a user's messages. All three columns go
+// together: messages_embedding_triple_invariant refuses a partial clear.
+func (q *Queries) ClearUserEmbeddings(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearUserEmbeddings, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-// Drops a user's vectors produced by any model but the given one, after
-// they change embedders. Vectors from different models live in different
-// spaces and can't be searched together, so the old ones are useless;
-// clearing them hands every row back to the backfill worker, which
-// re-embeds it under the new model.
-func (q *Queries) ClearUserEmbeddingsNotFromModel(ctx context.Context, arg ClearUserEmbeddingsNotFromModelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, clearUserEmbeddingsNotFromModel, arg.UserID, arg.Model)
+const clearUserEmbeddingsNotMatching = `-- name: ClearUserEmbeddingsNotMatching :execrows
+UPDATE messages m
+SET embedding       = NULL,
+    embedding_model = NULL,
+    embedding_at    = NULL
+FROM contexts ctx
+JOIN conversations c ON c.id = ctx.conversation_id
+WHERE ctx.id = m.context_id
+  AND c.user_id = $1
+  AND m.embedding IS NOT NULL
+  AND (m.embedding_model <> $2::TEXT
+       OR vector_dims(m.embedding) <> $3::INT)
+`
+
+type ClearUserEmbeddingsNotMatchingParams struct {
+	UserID     uuid.UUID
+	Model      string
+	Dimensions int32
+}
+
+// Drops a user's vectors that the given model and dimension can't search:
+// vectors from another model live in another space, and pgvector errors on
+// a distance between two lengths. Clearing them hands every row back to
+// the backfill worker, which embeds it again under the current settings.
+func (q *Queries) ClearUserEmbeddingsNotMatching(ctx context.Context, arg ClearUserEmbeddingsNotMatchingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearUserEmbeddingsNotMatching, arg.UserID, arg.Model, arg.Dimensions)
 	if err != nil {
 		return 0, err
 	}
@@ -128,6 +151,23 @@ func (q *Queries) CountAssistantMessagesCapped(ctx context.Context, contextID uu
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countEmbeddedMessages = `-- name: CountEmbeddedMessages :one
+SELECT COUNT(*)::INT FROM messages m
+JOIN contexts ctx ON ctx.id = m.context_id
+JOIN conversations c ON c.id = ctx.conversation_id
+WHERE m.embedding IS NOT NULL
+  AND c.user_id = $1
+`
+
+// A user's messages that hold a stored vector, whichever model and
+// dimension produced it.
+func (q *Queries) CountEmbeddedMessages(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countEmbeddedMessages, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const countUnembeddedMessages = `-- name: CountUnembeddedMessages :one
@@ -1249,9 +1289,17 @@ JOIN conversations c ON c.id = ctx.conversation_id
 WHERE m.embedding IS NULL
   AND m.role IN ('user', 'assistant', 'context')
   AND m.content <> ''
+  AND NOT (c.user_id = ANY(COALESCE($1::UUID[], '{}')))
+  AND NOT (m.id = ANY(COALESCE($2::UUID[], '{}')))
 ORDER BY c.user_id, m.created_at ASC
-LIMIT $1
+LIMIT $3
 `
+
+type ListUnembeddedMessagesParams struct {
+	SkipUsers    []uuid.UUID
+	SkipMessages []uuid.UUID
+	MaxRows      int32
+}
 
 type ListUnembeddedMessagesRow struct {
 	ID      uuid.UUID
@@ -1265,8 +1313,12 @@ type ListUnembeddedMessagesRow struct {
 // embedder call per user) then oldest-first within the user — partial
 // backfill makes monotonic progress against `created_at` and the
 // "embedded up to YYYY-MM-DD" chip stays accurate.
-func (q *Queries) ListUnembeddedMessages(ctx context.Context, limit int32) ([]ListUnembeddedMessagesRow, error) {
-	rows, err := q.db.Query(ctx, listUnembeddedMessages, limit)
+//
+// The skip lists are the worker's: users with no embedder, and messages
+// an embedder refused. Without them the same rows fill every batch and
+// nothing behind them is ever reached.
+func (q *Queries) ListUnembeddedMessages(ctx context.Context, arg ListUnembeddedMessagesParams) ([]ListUnembeddedMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listUnembeddedMessages, arg.SkipUsers, arg.SkipMessages, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -1344,22 +1396,25 @@ SELECT m.id,
        m.created_at,
        ctx.conversation_id,
        c.title AS conversation_title,
-       (m.embedding <=> $1)::FLOAT8 AS distance
+       (CASE WHEN vector_dims(m.embedding) = vector_dims($1::vector)
+             THEN m.embedding <=> $1::vector
+        END)::FLOAT8 AS distance
 FROM messages m
 JOIN contexts ctx ON ctx.id = m.context_id
 JOIN conversations c ON c.id = ctx.conversation_id
 WHERE c.user_id = $2
-  AND m.embedding_model = $3
+  AND m.embedding_model = $3::TEXT
   AND m.embedding IS NOT NULL
-ORDER BY m.embedding <=> $1
+  AND vector_dims(m.embedding) = vector_dims($1::vector)
+ORDER BY distance
 LIMIT $4
 `
 
 type SearchMessagesByEmbeddingParams struct {
-	Embedding      *pgvector.Vector
+	Embedding      pgvector.Vector
 	UserID         uuid.UUID
-	EmbeddingModel *string
-	Limit          int32
+	EmbeddingModel string
+	MaxRows        int32
 }
 
 type SearchMessagesByEmbeddingRow struct {
@@ -1391,17 +1446,20 @@ type SearchMessagesByEmbeddingRow struct {
 // direction, 2 = opposite. Smaller is better. We surface the raw
 // distance so callers can threshold ("only return matches under 0.4").
 //
-// pgvector's HNSW index handles ORDER BY ... LIMIT efficiently even
-// with the WHERE filter, provided the filter is selective enough to
-// not prune away most candidates. For a single user that's free; if
-// we ever scale to many users per Psmith instance the index would
-// need partitioning, but that's a future-us problem.
+// The column holds vectors of any length and `<=>` errors on two different
+// lengths, so the distance sits inside a CASE on the row's dimension. A
+// WHERE clause alone would leave the order of evaluation to the planner;
+// CASE does not. A row of another dimension can't be reached by the query
+// at all, whatever its embedding_model says.
+//
+// This is an exact scan of the caller's vectors, with no ANN index: see
+// docs/design/embeddings-and-search.md.
 func (q *Queries) SearchMessagesByEmbedding(ctx context.Context, arg SearchMessagesByEmbeddingParams) ([]SearchMessagesByEmbeddingRow, error) {
 	rows, err := q.db.Query(ctx, searchMessagesByEmbedding,
 		arg.Embedding,
 		arg.UserID,
 		arg.EmbeddingModel,
-		arg.Limit,
+		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err

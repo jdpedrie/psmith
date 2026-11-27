@@ -82,6 +82,9 @@ public enum SnapshotStubs {
         sending: Bool = false,
         streamRunID: String? = nil,
         streamingText: String = "",
+        streamingThinking: String = "",
+        streamingThinkingStartedAt: Date? = nil,
+        streamingThinkingFinishedAt: Date? = nil,
         streamingToolCalls: [LiveToolCall] = [],
         isCompacting: Bool = false,
         showingCompactView: Bool = false,
@@ -123,13 +126,16 @@ public enum SnapshotStubs {
         // Streaming state moved into StreamHub (the VM's streamRunID /
         // streamingText / isCompacting are hub-backed computed reads).
         // Seed an inert ActiveStream when the snapshot wants one.
-        if streamRunID != nil || !streamingText.isEmpty || !streamingToolCalls.isEmpty || isCompacting {
+        if streamRunID != nil || !streamingText.isEmpty || !streamingToolCalls.isEmpty || isCompacting || streamingThinkingStartedAt != nil {
             hub.seedForPreview(StreamHub.ActiveStream(
                 runID: streamRunID ?? "snapshot-run",
                 conversationID: conversation.id,
                 contextID: vm.activeContext?.id ?? contexts.first?.id ?? "snapshot-ctx",
                 purpose: isCompacting ? .compression : .assistantResponse,
                 streamingText: streamingText,
+                streamingThinking: streamingThinking,
+                streamingThinkingStartedAt: streamingThinkingStartedAt,
+                streamingThinkingFinishedAt: streamingThinkingFinishedAt,
                 streamingToolCalls: streamingToolCalls
             ))
         }

@@ -55,39 +55,45 @@ struct CompressCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 SlotTitle(systemImage: "rectangle.expand.vertical", title: "Compress into a new context", color: IK.strong,
                           detail: detail)
+                    .padding(.top, 10)
                 Text("Instructions").font(.system(size: 13, weight: .semibold)).foregroundStyle(IK.tertiary)
                     .padding(.top, 12)
                 TextField(model.preparingCompactView ? "Loading the profile’s instructions" : "What should the summary keep?",
                           text: $model.compactPromptDraft, axis: .vertical)
                     .font(.system(size: 15))
-                    .lineLimit(3...6)
+                    .lineLimit(Self.restLines...max(Self.restLines, Self.restLines + Int(extra / 18)))
+                    .focused($fieldFocused)
                     .foregroundStyle(IK.text)
                     .padding(.horizontal, 12)
                     // The field can't take line spacing without clipping;
-                    // the board's three 21pt lines come back as padding.
+                    // the board's 21pt lines come back as padding.
                     .padding(.vertical, 10 + 4.65)
+                    .frame(minHeight: Self.restFieldHeight + extra, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 12).fill(IK.well))
+                    .contentShape(Rectangle())
+                    .onTapGesture { fieldFocused = true }
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(IK.ring(0.08), lineWidth: 1))
                     .padding(.top, 6)
                 Menu {
+                    Picker("Summarize with", selection: compactPick) {
                     ForEach(model.availableModels) { m in
-                        Button {
-                            model.compactProviderID = m.providerID
-                            model.compactModelID = m.modelID
-                        } label: {
-                            if m.modelID == model.compactModelID && m.providerID == model.compactProviderID {
-                                Label(m.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(m.displayName)
-                            }
+                        // A picker, so the menu draws the check itself and
+                        // each item's icon is free for the provider's mark.
+                        Label {
+                            Text(m.displayName)
+                        } icon: {
+                            if let mark = ProviderLogo.menuImage(model.ikLogoSlug(m.providerID)) { mark }
                         }
+                        .tag(Optional(CompactPick(providerID: m.providerID, modelID: m.modelID)))
+                    }
                     }
                 } label: {
                     HStack {
                         Text("Summarize with").foregroundStyle(IK.secondary)
                         Spacer(minLength: 8)
-                        Text(model.modelDisplayName(providerID: model.compactProviderID, modelID: model.compactModelID) ?? "Choose a model")
-                            .foregroundStyle(IK.text).lineLimit(1)
+                        IKModelName(name: model.modelDisplayName(providerID: model.compactProviderID, modelID: model.compactModelID) ?? "Choose a model",
+                                    slug: model.ikLogoSlug(model.compactProviderID), markSize: 14, spacing: 6)
+                            .foregroundStyle(IK.text)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(IK.secondary)
                     }
                     .font(.system(size: 15))
@@ -111,12 +117,64 @@ struct CompressCard: View {
                 .padding(.top, 12)
             }
         }
+        // Over the card's top edge, out of its layout.
+        .overlay(alignment: .top) { grabber }
+    }
+
+    static let restLines = 5
+    /// Five 18pt lines and the field's padding.
+    static let restFieldHeight: CGFloat = CGFloat(restLines) * 18 + 2 * (10 + 4.65)
+
+    @FocusState private var fieldFocused: Bool
+
+    private var extra: CGFloat { ui.compressExtra }
+
+    /// The handle the card grows by: drag it and the card follows, tap it
+    /// and the card goes all the way up or back.
+    private var grabber: some View {
+        Capsule().fill(IK.wash(0.28))
+            .frame(width: 36, height: 5)
+            .frame(maxWidth: .infinity)
+            .frame(height: 26, alignment: .top)
+            .padding(.top, 8)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .onChanged { ui.compressDragChanged(up: -$0.translation.height) }
+                    .onEnded { g in
+                        withAnimation(.snappy(duration: 0.25)) { ui.compressDragEnded(up: -g.translation.height) }
+                    }
+            )
+            .onTapGesture { withAnimation(.snappy(duration: 0.3)) { ui.toggleCompressExpanded() } }
+            .accessibilityElement()
+            .accessibilityLabel(ui.compressExpanded ? "Shrink the compress card" : "Expand the compress card")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { ui.toggleCompressExpanded() }
+    }
+
+    private var compactPick: Binding<CompactPick?> {
+        Binding(
+            get: {
+                guard let p = model.compactProviderID, let m = model.compactModelID else { return nil }
+                return CompactPick(providerID: p, modelID: m)
+            },
+            set: { pick in
+                guard let pick else { return }
+                model.compactProviderID = pick.providerID
+                model.compactModelID = pick.modelID
+            }
+        )
     }
 
     private var detail: String {
         let n = tokens.map { "\($0.formatted()) tokens" } ?? "this context"
         return "A model summarizes \(n). You review the summary before the next message goes out. The old context stays readable."
     }
+}
+
+struct CompactPick: Hashable {
+    let providerID: String
+    let modelID: String
 }
 
 // MARK: - Review

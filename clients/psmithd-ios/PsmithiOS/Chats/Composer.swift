@@ -129,6 +129,10 @@ struct Composer: View {
         .padding(.top, 12)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
+        // The field is one line tall; the whole card outside its buttons
+        // is the target for it.
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .onTapGesture { focusField() }
         .ikGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
@@ -179,28 +183,47 @@ struct Composer: View {
         .accessibilityLabel(ui.trayOpen ? "Close the tray" : "Add photos, files and actions")
     }
 
+    /// The model is a label, not a button: it sits a thumb's width under
+    /// the message field, and a tap aimed at the field kept opening the
+    /// picker. A tap here focuses the field like the rest of the card;
+    /// touch and hold opens the picker, as does the tray's Model tile.
     private var modelChip: some View {
-        Button {
-            ui.trayOpen = false
-            open(.models)
-        } label: {
-            HStack(spacing: 6) {
+        HStack(spacing: 6) {
+            if ProviderLogo.hasMark(modelLogoSlug) {
+                ProviderLogo(slug: modelLogoSlug, size: 15)
+            } else {
                 Image(systemName: "cpu").font(.system(size: 13))
-                Text(modelLabel).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
-                if !noProfile {
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
-                }
             }
-            .foregroundStyle(IK.strong)
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .contentShape(Capsule())
+            Text(modelLabel).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
         }
-        .buttonStyle(.plain)
-        .disabled(noProfile)
+        .foregroundStyle(IK.strong)
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .contentShape(Rectangle())
+        .onTapGesture { focusField() }
+        .onLongPressGesture(minimumDuration: 0.5) { openModelPicker() }
         .layoutPriority(1)
-        .accessibilityLabel("Choose model")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Model")
         .accessibilityValue(modelLabel)
+        .accessibilityHint("Touch and hold to choose a model")
+        .accessibilityAction(named: "Choose model") { openModelPicker() }
+    }
+
+    private var modelLogoSlug: String? {
+        noProfile ? nil : model.ikLogoSlug(model.selectedProviderID)
+    }
+
+    func focusField() {
+        guard !noProfile, !model.isCompacting else { return }
+        focused = true
+    }
+
+    func openModelPicker() {
+        guard !noProfile else { return }
+        Haptics.impact(.medium)
+        ui.trayOpen = false
+        open(.models)
     }
 
     private var modelLabel: String {

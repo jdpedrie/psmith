@@ -117,7 +117,31 @@ public final class ProvidersViewModel {
     /// `modelTestStatus`.
     public var capabilityProbeStatus: [ModelTestKey: CapabilityProbeStatus] = [:]
 
-    public init(client: PsmithClient) { self.client = client }
+    /// Connects a provider by signing in (OpenRouter, ChatGPT). Its
+    /// `state` drives the sign-in UI; a finished sign-in reloads
+    /// `providers` here before `signIn` returns.
+    public let providerSignIn: ProviderSignInCoordinator
+
+    public init(client: PsmithClient) {
+        self.client = client
+        self.providerSignIn = ProviderSignInCoordinator(client: client)
+        providerSignIn.onSignedIn = { [weak self] provider in
+            await self?.adoptSignedIn(provider)
+        }
+    }
+
+    /// Takes the server's list after a sign-in. If that read fails the
+    /// returned provider is still placed, so the row the user just
+    /// connected shows up either way.
+    private func adoptSignedIn(_ provider: PsmithUserModelProvider) async {
+        if let fresh = try? await client.modelProviders.listFromServer() {
+            providers = fresh
+        } else if let idx = providers.firstIndex(where: { $0.id == provider.id }) {
+            providers[idx] = provider
+        } else {
+            providers.append(provider)
+        }
+    }
 
     /// Flips true at the end of the first `load()` regardless of
     /// success/failure. Shells use this to distinguish "providers

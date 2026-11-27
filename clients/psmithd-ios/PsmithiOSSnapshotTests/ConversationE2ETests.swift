@@ -25,6 +25,131 @@ final class ConversationE2ETests: E2ETestCase {
 
     // MARK: Returning from a page
 
+    /// Info's "Compress into a New Context" pops the page and leaves the
+    /// compress card under the transcript, whether or not the pop rebuilds
+    /// the view model.
+    func testCompressFromInfoOpensTheCard() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Info compress")
+        try await seedTurn(app, conv, "echo walnut")
+        let w = await open(conv, app, convos, minMessages: 2)
+
+        built.last!.1.page = .info  // the context gauge's tap
+        await waitFor("Info never pushed") { E2ETimeline.navigationDepth(w) == 3 }
+        // Long enough on the page that popping it rebuilds the model, as
+        // it does for someone reading the page first.
+        await spin(0.8)
+        await press(containing: "Compress into a New Context")
+        await waitFor("Info never popped") { E2ETimeline.navigationDepth(w) == 2 }
+        await waitFor("the compress card never opened on the screen's model", timeout: 15) {
+            built.last!.0.showingCompactView && !built.last!.0.preparingCompactView
+        }
+        await waitForText("summarize with")
+        await spin(1.5)
+        XCTAssertTrue(built.last!.0.showingCompactView, "the card closed again")
+    }
+
+    /// The warning line on Info opens General, where the size is set.
+    func testInfoWarningLineOpensGeneral() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Info warning")
+        try await seedTurn(app, conv, "echo hazel")
+        let w = await open(conv, app, convos, minMessages: 2)
+
+        built.last!.1.page = .info
+        await waitFor("Info never pushed") { E2ETimeline.navigationDepth(w) == 3 }
+        await press(containing: "Change in General settings")
+        await waitFor("General never pushed") { E2ETimeline.navigationDepth(w) == 4 }
+        await waitForText("warn at")
+    }
+
+    /// Pulled up, the compress card stops under the title bar and keeps its
+    /// buttons on screen.
+    func testCompressCardPulledUpStaysInTheWindow() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Compress tall")
+        try await seedTurn(app, conv, "echo cedar")
+        let w = await open(conv, app, convos, minMessages: 2)
+        let (vm, ui) = built.last!
+
+        ui.openCompress(model: vm)
+        await waitFor("the compress card never prepared", timeout: 10) { !vm.preparingCompactView && vm.showingCompactView }
+        await waitFor("no grabber on the card") { self.element("Expand the compress card") != nil }
+        let restTop = element("Expand the compress card")!.accessibilityFrame.minY
+
+        await press("Expand the compress card")
+        await waitFor("the card never went up") { ui.compressExpanded && self.element("Shrink the compress card") != nil }
+        await spin(0.8)
+        let top = element("Shrink the compress card")!.accessibilityFrame.minY
+        let buttonBottom = element("Cancel")!.accessibilityFrame.maxY
+        XCTAssertLessThan(top, restTop - 150, "the card didn't grow")
+        XCTAssertGreaterThan(top, w.safeAreaInsets.top + 30, "the card ran under the title bar")
+        XCTAssertLessThan(top, w.safeAreaInsets.top + 90, "the card stopped short of the title bar")
+        XCTAssertLessThanOrEqual(buttonBottom, w.bounds.height - w.safeAreaInsets.bottom + 1, "the buttons left the screen")
+
+        await press("Shrink the compress card")
+        await waitFor("the card never came back down") { !ui.compressExpanded }
+        await spin(0.6)
+        XCTAssertEqual(element("Expand the compress card")!.accessibilityFrame.minY, restTop, accuracy: 2)
+    }
+
+    /// The model under the message field is a label: activating it doesn't
+    /// leave the conversation, and its Choose model action opens the picker.
+    func testModelLabelNeedsADeliberateActionToOpenThePicker() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Model label")
+        try await seedTurn(app, conv, "echo birch")
+        let w = await open(conv, app, convos, minMessages: 2)
+
+        await waitFor("no model label") { self.element("Model") != nil }
+        let label = element("Model")!
+        XCTAssertFalse(label.accessibilityTraits.contains(.button), "the label reads as a button")
+        _ = label.accessibilityActivate()
+        await spin(0.8)
+        XCTAssertEqual(E2ETimeline.navigationDepth(w), 2, "a tap on the model label left the conversation")
+
+        let choose = label.accessibilityCustomActions?.first { $0.name == "Choose model" }
+        XCTAssertNotNil(choose, "no Choose model action on the label")
+        _ = choose?.actionHandler?(choose!)
+        await waitFor("the picker never opened") { E2ETimeline.navigationDepth(w) == 3 }
+        await waitForText("current")
+    }
+
+    /// Editing a message takes the screen under the title bar.
+    func testEditingAMessageTakesTheScreen() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Edit large")
+        try await seedTurn(app, conv, "echo rowan")
+        let w = await open(conv, app, convos, minMessages: 2)
+        let (vm, ui) = built.last!
+
+        ui.beginEdit(vm.messages.first { $0.role == .user }!, model: vm)
+        await waitFor("the editor never opened") { self.element("Edit message") != nil }
+        await spin(0.5)
+        let frame = element("Edit message")!.accessibilityFrame
+        XCTAssertGreaterThan(frame.height, w.bounds.height * 0.5, "the editor is still a small box")
+        await waitForText("save and resend")
+        await press("Cancel")
+        await waitFor("Cancel never closed the editor") { vm.editingMessage == nil && self.element("Edit message") == nil }
+    }
+
+    /// The same, tapped the moment the page is up: that pop keeps the model.
+    func testCompressFromInfoRightAwayOpensTheCard() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Info compress fast")
+        try await seedTurn(app, conv, "echo pecan")
+        let w = await open(conv, app, convos, minMessages: 2)
+
+        built.last!.1.page = .info
+        await waitFor("Info never pushed") { E2ETimeline.navigationDepth(w) == 3 }
+        await press(containing: "Compress into a New Context")
+        await waitFor("Info never popped") { E2ETimeline.navigationDepth(w) == 2 }
+        await waitFor("the compress card never opened on the screen's model", timeout: 15) {
+            built.last!.0.showingCompactView && !built.last!.0.preparingCompactView
+        }
+        await waitForText("summarize with")
+    }
+
     /// Coming back from a pushed page (Info here) builds a fresh view
     /// model, by design. The transcript must follow it: a send after
     /// the return shows the user's message and the reply throughout.

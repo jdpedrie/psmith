@@ -814,7 +814,7 @@ struct SettingsE2ETests {
         }
     }
 
-    @Test func embedderRejectsTheWrongSizeThenSavesTestsAndDeletes() async throws {
+    @Test func embedderRefusesASizeOutOfRangeThenSavesTestsAndDeletes() async throws {
         try await MacE2E.run { e in
             try await e.withCleanup({ try? await e.app.client.embedder.delete() }) {
                 e.navigator.settingsIntegration = .embedder
@@ -823,20 +823,31 @@ struct SettingsE2ETests {
                 await e.pressNode(e.switches("Use this embedder")[0])
                 await e.fill("Base URL", MacE2E.server().llm)
                 await e.fill("Model", "fake-embed")
-                await e.fill("Dimensions", "1024")
+                // Outside 1 to 8,192: refused in the row, and Save waits.
+                await e.fill("Dimensions", "9000")
                 await e.commitEditing()
                 await e.waitForLabel(containing: "more changed")
+                await e.waitForLabel("Dimensions run from 1 to 8,192.")
                 await e.press("Save")
-                await e.waitForLabel("Couldn't save")
+                await e.spin(1)
+                let unsaved = try await e.app.client.embedder.get()
+                #expect(unsaved.model != "fake-embed", "a size the server refuses was saved")
+                #expect(!e.hasLabel("Couldn't save"), "Save was live and the server had to refuse the size")
 
-                await e.fill("Dimensions", "768")
+                await e.fill("Dimensions", "1024")
                 await e.commitEditing()
+                await e.waitForNoLabel("Dimensions run from 1 to 8,192.")
                 await e.press("Save")
                 await e.eventually("the embedder never reached the server") {
                     let c = try await e.app.client.embedder.get()
-                    return c.enabled && c.model == "fake-embed" && c.dimensions == 768 && c.baseURL == MacE2E.server().llm
+                    return c.enabled && c.model == "fake-embed" && c.dimensions == 1024 && c.baseURL == MacE2E.server().llm
                 }
                 await e.waitForNoLabel("Couldn't save")
+                // Nothing is embedded on a fresh account, so the stored
+                // row has nothing to delete.
+                await e.waitForLabel("0 messages")
+                await e.waitForLabel("Delete stored embeddings")
+                await e.waitForLabel("Nothing is stored.")
 
                 await e.press("Test Connection")
                 await e.waitForLabel(containing: "Test failed after", timeout: 15)

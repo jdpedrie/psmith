@@ -31,6 +31,7 @@ const (
 	// behaviour every existing pre-preset config gets.
 	PresetCustom     PresetID = ""
 	PresetOpenAI     PresetID = "openai"
+	PresetChatGPT    PresetID = "chatgpt"
 	PresetXAI        PresetID = "xai"
 	PresetDeepSeek   PresetID = "deepseek"
 	PresetGroq       PresetID = "groq"
@@ -53,6 +54,10 @@ type Preset struct {
 	// LogoSlug is the LobeHub icon slug, looked up at app build time
 	// against `https://unpkg.com/@lobehub/icons-static-svg@latest/icons/<slug>.svg`.
 	LogoSlug string
+	// SignIn names the sign-in kind this preset offers (see
+	// server/providerauth); SignInOnly means there is no key to paste.
+	SignIn     string
+	SignInOnly bool
 	// Quirks is the per-provider behaviour overlay. Empty means "behaves
 	// exactly like vanilla OpenAI."
 	Quirks Quirks
@@ -84,6 +89,7 @@ func AllPresets() []Preset {
 // only.
 var presetOrder = []PresetID{
 	PresetOpenAI,
+	PresetChatGPT,
 	PresetXAI,
 	PresetDeepSeek,
 	PresetGroq,
@@ -103,6 +109,15 @@ var presets = map[PresetID]Preset{
 	PresetOpenAI: {
 		ID: PresetOpenAI, DisplayName: "OpenAI",
 		BaseURL: "https://api.openai.com/v1", LogoSlug: "openai",
+	},
+	PresetChatGPT: {
+		ID: PresetChatGPT, DisplayName: "ChatGPT",
+		BaseURL: "https://api.openai.com/v1", LogoSlug: "openai",
+		SignIn: "chatgpt", SignInOnly: true,
+		Quirks: Quirks{
+			PlanUsage:     true,
+			DiscoveryFunc: discoverPlanModels,
+		},
 	},
 	PresetXAI: {
 		ID: PresetXAI, DisplayName: "xAI Grok",
@@ -135,6 +150,7 @@ var presets = map[PresetID]Preset{
 	PresetOpenRouter: {
 		ID: PresetOpenRouter, DisplayName: "OpenRouter",
 		BaseURL: "https://openrouter.ai/api/v1", LogoSlug: "openrouter",
+		SignIn: "openrouter",
 		Quirks: Quirks{
 			// OpenRouter strongly recommends app-identity headers for
 			// analytics + leaderboard inclusion. Static values; no need

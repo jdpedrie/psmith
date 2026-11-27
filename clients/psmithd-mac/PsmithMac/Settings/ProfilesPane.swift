@@ -301,17 +301,7 @@ private struct ProfileEditor: View {
 
     // MARK: Model
 
-    private var providerLogos: [String: String] {
-        var out: [String: String] = [:]
-        for (id, type) in model.providerTypes {
-            switch type {
-            case "anthropic": out[id] = "anthropic"
-            case "google": out[id] = "google"
-            default: if let p = model.providerPresetIDs[id] { out[id] = p }
-            }
-        }
-        return out
-    }
+    private var providerLogos: [String: String] { model.providerLogoSlugs }
 
     private var chosenModel: PsmithUserModel? {
         model.availableModels.first { $0.modelID == defaultModelID && $0.providerID == defaultProviderID }
@@ -565,7 +555,8 @@ private struct ProfileEditor: View {
                         }
                         .disabled(!AppleFoundation.isAvailable)
                         genCard("A cloud model", titleModelID.flatMap { id in model.availableModels.first { $0.modelID == id }?.displayName } ?? "Pick one below.",
-                                "cloud", selected: titleKind == nil && titleModelID != nil, badge: nil) {
+                                "cloud", selected: titleKind == nil && titleModelID != nil, badge: nil,
+                                subLogo: titleModelID == nil ? nil : titleProviderID.flatMap { providerLogos[$0] }) {
                             titleKind = nil
                             if titleModelID == nil { openRow = "Title model" }
                         }
@@ -592,7 +583,8 @@ private struct ProfileEditor: View {
         }
     }
 
-    private func genCard(_ title: String, _ sub: String, _ symbol: String, selected: Bool, badge: String?, action: @escaping () -> Void) -> some View {
+    /// `subLogo` marks the line under the title as a model's name.
+    private func genCard(_ title: String, _ sub: String, _ symbol: String, selected: Bool, badge: String?, subLogo: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -600,7 +592,11 @@ private struct ProfileEditor: View {
                     Text(title).sk(12.5, weight: .semibold)
                     if let badge { SKChip(text: badge) }
                 }
-                Text(sub).sk(11.5, SK.secondary).lineLimit(2)
+                if let subLogo {
+                    MKModelLabel(name: sub, slug: subLogo, size: 11.5, color: SK.secondary)
+                } else {
+                    Text(sub).sk(11.5, SK.secondary).lineLimit(2)
+                }
             }
             .padding(.vertical, 10).padding(.horizontal, 12)
             .frame(maxWidth: .infinity, alignment: .leading)

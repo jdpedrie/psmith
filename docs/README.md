@@ -15,6 +15,7 @@ How the system works, one subsystem per document.
 - [profiles/README.md](profiles/README.md) — importable `.psmithprofile` bundles, and how to regenerate them.
 - [design/profile-sharing.md](design/profile-sharing.md) — exporting a profile as a portable bundle and importing it into another account: what never travels, how per-user references are rewritten as portable handles, flatten versus preserve.
 - [design/providers.md](design/providers.md) — drivers, provider instances, enabled models, the live catalog, stateless vs stateful, per-driver behavior.
+- [design/provider-sign-in.md](design/provider-sign-in.md): connecting OpenRouter and ChatGPT by signing in, token refresh, what plan usage restricts.
 - [design/history-builder.md](design/history-builder.md) — building the wire prefix: walking the tree, role mapping, thinking, tool history, attachments, plugin contributions.
 - [design/streaming.md](design/streaming.md) — the stream supervisor, durable chunks, the broker, retry, subscribe and replay, the chunk vocabulary.
 - [design/plugins.md](design/plugins.md) — the plugin code layout (`pluginapi`, `pluginapi/host`, `plugins/<name>/`), the interface set, the pipeline and its inheritance, where each capability runs, the shipped catalog.

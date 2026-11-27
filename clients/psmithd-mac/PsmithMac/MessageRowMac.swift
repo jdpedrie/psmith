@@ -37,10 +37,6 @@ struct MessageRow: View {
     /// The delete asked for takes everything under the message too.
     @State private var deleteCascades = false
     @State private var showUsageDetail = false
-    @State private var editDraft = ""
-    /// The inline editor's role. Only user and assistant can flip, and
-    /// the choice rides into the fork at "Save and Resend".
-    @State private var editRoleDraft: PsmithMessageRole = .user
     @State private var showPartialContent = false
     @State private var isHovering = false
     @State private var showCopied = false
@@ -54,7 +50,6 @@ struct MessageRow: View {
     // MARK: - State
 
     private var isErrored: Bool { message.errorText != nil }
-    private var isEditing: Bool { model.editingMessage?.id == message.id }
     private var isUser: Bool { message.role == .user }
     private var isFraming: Bool { message.role == .system || message.role == .context }
     private var isHeaderExpanded: Bool { model.expandedHeaderMessageIDs.contains(message.id) }
@@ -77,8 +72,6 @@ struct MessageRow: View {
         !isErrored && message.uiFragments.isEmpty && !bodyText.isEmpty
     }
 
-    private var showsRolePicker: Bool { message.role == .user || message.role == .assistant }
-
     private var isSpeaking: Bool {
         app.speech.isPlaying(messageID: message.id) || app.speech.isLoading(messageID: message.id)
     }
@@ -97,10 +90,10 @@ struct MessageRow: View {
     var body: some View {
         VStack(alignment: isUser ? .trailing : .leading, spacing: 2) {
             content
-            if !model.isDraft, !isEditing {
+            if !model.isDraft {
                 actionRow
             }
-            if showUsageDetail, !isEditing {
+            if showUsageDetail {
                 MessageUsageDetails(message: message, model: model)
                     .padding(.top, 4)
             }
@@ -141,11 +134,11 @@ struct MessageRow: View {
 
     @ViewBuilder
     private var content: some View {
-        if isFraming && !isHeaderExpanded && !isEditing {
+        if isFraming && !isHeaderExpanded {
             collapsedStrip
-        } else if isUser && !isErrored && !isEditing {
+        } else if isUser && !isErrored {
             userBubble
-        } else if message.role == .assistant && !isErrored && !isEditing {
+        } else if message.role == .assistant && !isErrored {
             inner
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .personaRail(index: message.personaSlot)
@@ -167,8 +160,8 @@ struct MessageRow: View {
         }
     }
 
-    /// Errored turns, the inline editor, and expanded framing rows keep
-    /// a bubble: each is a state worth a boundary around it.
+    /// Errored turns and expanded framing rows keep a bubble: each is a
+    /// state worth a boundary around it.
     private var framedBubble: some View {
         inner
             .contextMenu { contextMenuItems }
@@ -176,18 +169,12 @@ struct MessageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background {
-                RoundedRectangle(cornerRadius: 12).fill(
-                    isEditing ? theme.accent.opacity(0.08)
-                        : isErrored ? SK.orange.opacity(0.08)
-                        : MK.card
-                )
+                RoundedRectangle(cornerRadius: 12).fill(isErrored ? SK.orange.opacity(0.08) : MK.card)
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 12).strokeBorder(
-                    isEditing ? theme.accent.opacity(0.45)
-                        : isErrored ? SK.orange.opacity(0.5)
-                        : SK.line,
-                    lineWidth: isEditing || isErrored ? 1.5 : 1
+                    isErrored ? SK.orange.opacity(0.5) : SK.line,
+                    lineWidth: isErrored ? 1.5 : 1
                 )
             )
     }
@@ -229,14 +216,14 @@ struct MessageRow: View {
             if headerHasContent {
                 headerRow
             }
-            if !isEditing, message.role == .assistant, message.hasThinking {
+            if message.role == .assistant, message.hasThinking {
                 ThinkingDisclosure(
                     phase: .settled(durationSec: message.thinkingDurationMs.map { Double($0) / 1000 }),
                     renderedText: message.thinkingRenderedText ?? "",
                     isExpanded: setBinding(\.expandedThinkingMessageIDs, message.id)
                 )
             }
-            if !isEditing, message.role == .assistant, !message.toolCalls.isEmpty {
+            if message.role == .assistant, !message.toolCalls.isEmpty {
                 ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { idx, call in
                     ToolCallSettledDisclosure(
                         call: call,
@@ -244,23 +231,21 @@ struct MessageRow: View {
                     )
                 }
             }
-            if !isEditing, !imageAttachments.isEmpty {
+            if !imageAttachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(imageAttachments) { MessageAttachmentImageMac(attachment: $0, messageID: message.id) }
                     }
                 }
             }
-            if !isEditing, !nonImageAttachments.isEmpty {
+            if !nonImageAttachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(nonImageAttachments) { MessageAttachmentChipMac(attachment: $0) }
                     }
                 }
             }
-            if isEditing {
-                inlineEditor
-            } else if isErrored {
+            if isErrored {
                 erroredBody
             } else if !message.uiFragments.isEmpty {
                 FragmentView(fragments: message.uiFragments, onAction: handleFragmentAction, onPluginAction: { plugin, action, params in
@@ -271,7 +256,7 @@ struct MessageRow: View {
             } else {
                 markdownBody
             }
-            if prefs.showTurnDetails, !isEditing {
+            if prefs.showTurnDetails {
                 detailsFooter
             }
         }
@@ -394,11 +379,12 @@ struct MessageRow: View {
             if showsModelLabel, let label = modelDisplayLabel {
                 if !isUser { Spacer(minLength: 6) }
                 HStack(spacing: 4) {
-                    Image(systemName: modelChanged && !prefs.showTurnDetails ? "arrow.left.arrow.right" : "cpu").font(.system(size: 9.5))
-                    Text(label).sk(11, SK.tertiary)
+                    if modelChanged && !prefs.showTurnDetails {
+                        Image(systemName: "arrow.left.arrow.right").font(.system(size: 9.5))
+                    }
+                    MKModelLabel(name: label, slug: model.logoSlug(providerID: message.providerID), size: 11, color: SK.tertiary)
                 }
                     .foregroundStyle(SK.tertiary)
-                    .lineLimit(1)
                     .truncationMode(.middle)
                     .help(modelChanged ? "This reply came from a different model than the one before it" : label)
             }
@@ -600,76 +586,12 @@ struct MessageRow: View {
         }
     }
 
-    // MARK: - Inline editor
+    // MARK: - Editing
 
-    private var inlineEditor: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if showsRolePicker {
-                    SKSegmented(options: [(PsmithMessageRole.user, "User"), (.assistant, "Assistant")], selection: $editRoleDraft)
-                }
-                Spacer(minLength: 0)
-                Text("Editing").sk(11, SK.tertiary)
-            }
-            SKTextArea(text: $editDraft, lines: 3)
-            HStack(spacing: 8) {
-                if showsRolePicker {
-                    Text("Save and Resend starts a new branch beside this one.").sk(11.5, SK.tertiary)
-                }
-                Spacer(minLength: 0)
-                Button("Cancel") { model.editingMessage = nil }
-                    .skButton()
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { saveEdit(thenResend: false) }
-                    .skButton()
-                    .disabled(editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if showsRolePicker {
-                    // Resend forks a new turn, which means nothing for
-                    // framing roles; those save content only.
-                    Button("Save and Resend") { saveEdit(thenResend: true) }
-                        .skButton(.primary)
-                        .disabled(editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isStreaming)
-                        .keyboardShortcut(.defaultAction)
-                        .help("Save the edit and send it again as a new branch beside the original.")
-                }
-            }
-        }
-        .onAppear {
-            editDraft = message.content
-            editRoleDraft = message.role == .assistant ? .assistant : .user
-        }
-    }
-
+    /// Opens the message in the column's editor (`MessageEditorPage`).
     private func startEdit() {
         model.selectingTextMessageID = nil
-        editDraft = message.content
-        editRoleDraft = message.role
         model.editingMessage = message
-    }
-
-    /// Save, or save and resend. Resending a user turn forks at the user
-    /// level (a sibling under the original's parent). Resending an
-    /// assistant turn keeps the edit in place and chains a new reply
-    /// after it, so two assistant turns in a row is intended.
-    private func saveEdit(thenResend: Bool) {
-        let trimmed = editDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        // The server refuses role writes on framing rows even when
-        // unchanged, so those send content only.
-        let role: PsmithMessageRole? = showsRolePicker ? editRoleDraft : nil
-        let id = message.id
-        model.editingMessage = nil
-        if thenResend, role == .assistant {
-            Task {
-                await model.editMessage(id: id, content: trimmed, role: .assistant)
-                await model.regenerateAssistant(parentMessageID: id)
-            }
-        } else if thenResend, role == .user {
-            let msg = message
-            Task { await model.resendBeside(msg, content: trimmed) }
-        } else {
-            Task { await model.editMessage(id: id, content: trimmed, role: role) }
-        }
     }
 
     // MARK: - Actions

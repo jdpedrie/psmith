@@ -167,6 +167,63 @@ struct MKPill: View {
 
 enum MKPillChevron { case none, closed, open }
 
+/// A model's name behind its provider's mark (board ParityLogos), the
+/// mark sized and tinted with the text. A provider with no bundled mark
+/// gets `ProviderLogo`'s globe. The header's model button and the
+/// Compress card's draw their own: they are controls with a board
+/// measure of their own (a 12pt mark, a 7pt gap).
+struct MKModelLabel: View {
+    let name: String
+    let slug: String?
+    var size: CGFloat = 13
+    var color: Color = SK.text
+    var weight: Font.Weight?
+
+    var body: some View {
+        HStack(spacing: (size * 0.4).rounded()) {
+            ProviderLogo(slug: slug, size: size)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(name).sk(size, color, weight: weight).lineLimit(1)
+        }
+    }
+}
+
+extension ConversationViewModel {
+    /// The mark for one of this conversation's providers.
+    func logoSlug(providerID: String?) -> String? {
+        guard let providerID else { return nil }
+        return ProviderLogo.slug(type: providerTypes[providerID], presetID: providerPresetIDs[providerID])
+    }
+
+    /// Every provider's mark, keyed by provider id, as the model lists take it.
+    var providerLogoSlugs: [String: String] {
+        providerTypes.reduce(into: [:]) { out, entry in
+            out[entry.key] = ProviderLogo.slug(type: entry.value, presetID: providerPresetIDs[entry.key])
+        }
+    }
+
+    /// The Compress card opens: filled from the profile once. A card that
+    /// comes back after a failed compress, or shows again after a page,
+    /// keeps what the user had in it, so nothing here runs on those paths.
+    func openCompressCard(profiles: ProfilesViewModel) {
+        guard !showingCompactView else { return }
+        showingCompactView = true
+        Task {
+            await profiles.loadAvailableModels()
+            await prepareCompactView()
+        }
+    }
+}
+
+extension ProfilesViewModel {
+    var providerLogoSlugs: [String: String] {
+        providerTypes.reduce(into: [:]) { out, entry in
+            out[entry.key] = ProviderLogo.slug(type: entry.value, presetID: providerPresetIDs[entry.key])
+        }
+    }
+}
+
 /// A card in the composer's place: review, archived, elicitation,
 /// compression. Same width and corner as the composer.
 struct MKSlotCard<Content: View>: View {

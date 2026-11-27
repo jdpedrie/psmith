@@ -79,6 +79,15 @@ public protocol Psmith_V1_EmbedderServiceClientInterface: Sendable {
     /// settings page when an active backfill is in flight.
     @available(iOS 13, *)
     func `getEmbedderStats`(request: Psmith_V1_GetEmbedderStatsRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_GetEmbedderStatsResponse>
+
+    /// DeleteStoredEmbeddings clears every stored vector on the calling
+    /// user's messages and reports how many it cleared. It leaves the
+    /// config row and the enabled flag alone: with the embedder still
+    /// enabled the worker embeds everything again, so a client that
+    /// wants the vectors gone for good follows up with
+    /// UpdateEmbedderConfig(enabled=false).
+    @available(iOS 13, *)
+    func `deleteStoredEmbeddings`(request: Psmith_V1_DeleteStoredEmbeddingsRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_DeleteStoredEmbeddingsResponse>
 }
 
 /// Concrete implementation of `Psmith_V1_EmbedderServiceClientInterface`.
@@ -119,6 +128,11 @@ public final class Psmith_V1_EmbedderServiceClient: Psmith_V1_EmbedderServiceCli
         return await self.client.unary(path: "/psmith.v1.EmbedderService/GetEmbedderStats", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `deleteStoredEmbeddings`(request: Psmith_V1_DeleteStoredEmbeddingsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_DeleteStoredEmbeddingsResponse> {
+        return await self.client.unary(path: "/psmith.v1.EmbedderService/DeleteStoredEmbeddings", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let getEmbedderConfig = Connect.MethodSpec(name: "GetEmbedderConfig", service: "psmith.v1.EmbedderService", type: .unary)
@@ -127,6 +141,7 @@ public final class Psmith_V1_EmbedderServiceClient: Psmith_V1_EmbedderServiceCli
             public static let testEmbedderConfig = Connect.MethodSpec(name: "TestEmbedderConfig", service: "psmith.v1.EmbedderService", type: .unary)
             public static let listEmbedderTypes = Connect.MethodSpec(name: "ListEmbedderTypes", service: "psmith.v1.EmbedderService", type: .unary)
             public static let getEmbedderStats = Connect.MethodSpec(name: "GetEmbedderStats", service: "psmith.v1.EmbedderService", type: .unary)
+            public static let deleteStoredEmbeddings = Connect.MethodSpec(name: "DeleteStoredEmbeddings", service: "psmith.v1.EmbedderService", type: .unary)
         }
     }
 }

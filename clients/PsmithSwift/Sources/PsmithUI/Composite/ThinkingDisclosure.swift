@@ -41,11 +41,16 @@ public struct ThinkingDisclosure: View {
     /// the ConversationViewModel — one Bool for the active stream and a
     /// per-message-id set for historical turns.
     @Binding var isExpanded: Bool
+    /// The text is still arriving: the open block keeps its newest line
+    /// in view and fades out at the top, where older lines scroll away.
+    let followsTail: Bool
+    @Environment(\.thinkingClock) private var clock
 
-    public init(phase: Phase, renderedText: String, isExpanded: Binding<Bool>) {
+    public init(phase: Phase, renderedText: String, isExpanded: Binding<Bool>, followsTail: Bool = false) {
         self.phase = phase
         self.renderedText = renderedText
         self._isExpanded = isExpanded
+        self.followsTail = followsTail
     }
 
     public var body: some View {
@@ -77,9 +82,13 @@ public struct ThinkingDisclosure: View {
             // Periodic redraw — the only way to advance an elapsed-time
             // label without writing a Timer + @State pair per row. 0.1s
             // is the user-visible update cadence the spec asks for.
-            TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
-                pillContent(label: "Thinking… (\(formatSeconds(ctx.date.timeIntervalSince(since))))",
-                            ticking: true)
+            if let clock {
+                pillContent(label: "Thinking… (\(formatSeconds(clock.timeIntervalSince(since))))", ticking: true)
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+                    pillContent(label: "Thinking… (\(formatSeconds(ctx.date.timeIntervalSince(since))))",
+                                ticking: true)
+                }
             }
         case .settled(let durationSec):
             pillContent(label: settledLabel(durationSec), ticking: false)
@@ -112,22 +121,7 @@ public struct ThinkingDisclosure: View {
             Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
         )
         .opacity(ticking ? 1.0 : 0.95)
-        // Tiny pulsing scale while live so the row reads as "still going"
-        // even when the seconds text increments only every 100ms. Disabled
-        // for settled rows where motion would be a distraction.
-        .scaleEffect(ticking ? livePulse : 1.0)
-        .animation(
-            ticking
-                ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-                : .default,
-            value: ticking
-        )
     }
-
-    /// Static — animation modifier supplies the "between 1.0 and 1.02" wave
-    /// without us having to drive a @State. We just declare a value the
-    /// .animation(...) interpolates from.
-    private var livePulse: Double { 1.0 }
 
     private func settledLabel(_ durationSec: Double?) -> String {
         guard let s = durationSec, s > 0 else { return "Thought" }
@@ -162,6 +156,23 @@ public struct ThinkingDisclosure: View {
                         .padding(.vertical, 2)
                 }
         }
+        .defaultScrollAnchor(followsTail ? .bottom : .top)
+        .scrollIndicators(followsTail ? .hidden : .automatic)
         .frame(maxHeight: 220)
+        .mask {
+            if followsTail {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16)],
+                               startPoint: .top, endPoint: .bottom)
+            } else {
+                Rectangle()
+            }
+        }
     }
+}
+
+public extension EnvironmentValues {
+    /// The time a ticking thinking pill counts to, in place of the wall
+    /// clock. Snapshot tests set it so "Thinking… (3.2s)" reads the same
+    /// on every run; the app leaves it nil.
+    @Entry var thinkingClock: Date? = nil
 }

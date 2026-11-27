@@ -19,10 +19,16 @@ struct ModelsProviderScreen: View {
     @State var confirmingRemove = false
     @State private var busy: Set<String> = []
     @State private var banner: (String, Color)?
+    @State private var couldNotOpenSignIn = false
+    /// A fixed sign-in phase, for rendering a state without running one.
+    var signInPreview: ProviderSignInPhase?
+    @Environment(\.providerSignInBrowser) private var browser
 
     init(provider: PsmithUserModelProvider, discovered: [PsmithDiscoveredModel] = [],
-         turnedOff: [PsmithUserModel] = [], confirmingRemove: Bool = false, autoload: Bool = true) {
+         turnedOff: [PsmithUserModel] = [], confirmingRemove: Bool = false, autoload: Bool = true,
+         signInPreview: ProviderSignInPhase? = nil) {
         initialProvider = provider
+        self.signInPreview = signInPreview
         _discovered = State(initialValue: discovered)
         _turnedOff = State(initialValue: turnedOff)
         _confirmingRemove = State(initialValue: confirmingRemove)
@@ -32,6 +38,18 @@ struct ModelsProviderScreen: View {
     /// The live row, so an edit or a defaults save made below shows here.
     private var provider: PsmithUserModelProvider {
         app.providers.providers.first { $0.id == initialProvider.id } ?? initialProvider
+    }
+
+    /// Set for a provider that spends a ChatGPT plan: its page shows the
+    /// sign-in where a key provider shows defaults and Remove.
+    private var planSignIn: PsmithProviderSignIn? {
+        provider.signIn?.knownKind == .chatGPT ? provider.signIn : nil
+    }
+
+    private var signInPhase: ProviderSignInPhase {
+        if let signInPreview { return signInPreview }
+        if couldNotOpenSignIn { return .failed(ProviderSignInPhase.couldNotOpenMessage) }
+        return app.providers.providerSignIn.phase(kind: .chatGPT, providerID: provider.id)
     }
 
     private var enabled: [PsmithUserModel] {
@@ -59,7 +77,17 @@ struct ModelsProviderScreen: View {
                     IKBanner(systemImage: "info.circle", text: banner.0, color: banner.1) { self.banner = nil }
                         .padding(.bottom, 10)
                 }
-                header
+                if let planSignIn {
+                    if planSignIn.needsSignIn {
+                        ProviderSignedOutCard(phase: signInPhase, onSignIn: signInAgain).padding(.bottom, 12)
+                    }
+                    header
+                    ProviderPlanSignIn(provider: provider, signIn: planSignIn, phase: signInPhase,
+                                       confirmingDisconnect: $confirmingRemove, onSignIn: signInAgain,
+                                       onDisconnect: remove)
+                } else {
+                    header
+                }
 
                 headLink("Models", "Find New") { ModelsDiscoverScreen(provider: provider) }
                 IKGroup {
@@ -83,43 +111,30 @@ struct ModelsProviderScreen: View {
                         .buttonStyle(.plain)
                     }
                 }
-                IKPageNote("Tap a model for its own call settings and prices. Swipe to delete one you added by hand.", settings: true)
+                IKPageNote(planSignIn == nil
+                           ? "Tap a model for its own call settings and prices. Swipe to delete one you added by hand."
+                           : "Tap a model for its own call settings.", settings: true)
 
-                headLink("Defaults for every \(provider.label) model", "All Defaults") { ProviderDefaultsScreen(provider: provider) }
-                IKGroup {
-                    let rows = defaultsSummary
-                    if rows.isEmpty {
-                        defaultsLink(IKRow("None set", value: "Model defaults apply", chevron: true))
-                    }
-                    ForEach(rows, id: \.0) { r in defaultsLink(IKRow(r.0, value: r.1, chevron: true)) }
-                }
-
-                Group {
-                    if confirmingRemove {
-                        IKConfirmCard(question: "Remove \(provider.label)?",
-                                      detail: removeDetail, confirmLabel: "Remove",
-                                      onCancel: { withAnimation(.snappy) { confirmingRemove = false } },
-                                      onConfirm: remove)
-                    } else {
-                        IKGroup {
-                            Button { withAnimation(.snappy) { confirmingRemove = true } } label: {
-                                IKRow("Remove \(provider.label)", titleColor: IK.red)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.top, 18)
+                if planSignIn == nil { defaultsAndRemove }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .ikSettingsPage(provider.label)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { ModelsProviderKeyScreen(mode: .edit(provider)) } label: {
-                    Text("Edit").font(.system(size: 16)).foregroundStyle(IK.text).padding(.horizontal, 4)
+            // A plan sign-in has no key or base URL to edit.
+            if planSignIn == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { ModelsProviderKeyScreen(mode: .edit(provider)) } label: {
+                        Text("Edit").font(.system(size: 16)).foregroundStyle(IK.text).padding(.horizontal, 4)
+                    }
                 }
+            }
+        }
+        .onDisappear {
+            // A failed sign-in belongs to the visit that saw it.
+            if case .failed = app.providers.providerSignIn.phase(kind: .chatGPT, providerID: provider.id) {
+                app.providers.providerSignIn.cancel()
             }
         }
         .task {
@@ -127,6 +142,35 @@ struct ModelsProviderScreen: View {
             await app.providers.selectProvider(provider.id)
             if let list = try? await app.providers.discoverModels(providerID: provider.id) { discovered = list }
         }
+    }
+
+    @ViewBuilder
+    private var defaultsAndRemove: some View {
+        headLink("Defaults for every \(provider.label) model", "All Defaults") { ProviderDefaultsScreen(provider: provider) }
+        IKGroup {
+            let rows = defaultsSummary
+            if rows.isEmpty {
+                defaultsLink(IKRow("None set", value: "Model defaults apply", chevron: true))
+            }
+            ForEach(rows, id: \.0) { r in defaultsLink(IKRow(r.0, value: r.1, chevron: true)) }
+        }
+
+        Group {
+            if confirmingRemove {
+                IKConfirmCard(question: "Remove \(provider.label)?",
+                              detail: removeDetail, confirmLabel: "Remove",
+                              onCancel: { withAnimation(.snappy) { confirmingRemove = false } },
+                              onConfirm: remove)
+            } else {
+                IKGroup {
+                    Button { withAnimation(.snappy) { confirmingRemove = true } } label: {
+                        IKRow("Remove \(provider.label)", titleColor: IK.red)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.top, 18)
     }
 
     private func headLink<D: View>(_ title: String, _ link: String, @ViewBuilder _ dest: @escaping () -> D) -> some View {
@@ -149,12 +193,18 @@ struct ModelsProviderScreen: View {
         let total = discovered.isEmpty && keptOff.isEmpty ? nil
             : Set(discovered.map(\.modelID)).union(enabled.map(\.modelID)).union(keptOff.map(\.modelID)).count
         return HStack(spacing: 12) {
-            IKLetterTile(letter: String(provider.label.prefix(1)).uppercased(), size: 44)
+            IKProviderTile(slug: ProviderLogo.slug(type: provider.type, presetID: provider.presetID), letter: String(provider.label.prefix(1)).uppercased(), size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.label).font(.system(size: 17, weight: .semibold)).foregroundStyle(IK.text)
                 HStack(spacing: 6) {
-                    Circle().fill(status.color).frame(width: 7, height: 7)
-                    Text("\(status.text) · \(enabled.count)\(total.map { " of \($0)" } ?? "") models on")
+                    let count = "\(enabled.count)\(total.map { " of \($0)" } ?? "") models on"
+                    if planSignIn == nil {
+                        Circle().fill(status.color).frame(width: 7, height: 7)
+                        Text("\(status.text) · \(count)")
+                    } else {
+                        // The Status row below says whether it's signed in.
+                        Text(count)
+                    }
                 }
                 .font(.system(size: 12.5)).foregroundStyle(IK.secondary).monospacedDigit()
             }
@@ -180,8 +230,10 @@ struct ModelsProviderScreen: View {
                         Text(m.displayName).font(.system(size: 16)).foregroundStyle(on ? IK.text : IK.secondary)
                         if m.favorite { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(IK.orange) }
                     }
-                    Text(detail(window: m.contextWindow, pricing: m.pricing, thinks: m.capabilities?.thinking == true))
-                        .font(.system(size: 12.5)).foregroundStyle(IK.secondary).monospacedDigit()
+                    let detail = detail(window: m.contextWindow, pricing: m.pricing, thinks: m.capabilities?.thinking == true)
+                    if !detail.isEmpty {
+                        Text(detail).font(.system(size: 12.5)).foregroundStyle(IK.secondary).monospacedDigit()
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -287,6 +339,16 @@ struct ModelsProviderScreen: View {
         case .success(let r): banner = ("\(m.displayName) failed: \(r.errorMessage)", IK.red)
         case .failure(let msg): banner = ("\(m.displayName) failed: \(msg)", IK.red)
         default: break
+        }
+    }
+
+    private func signInAgain() {
+        couldNotOpenSignIn = false
+        let id = provider.id
+        Task {
+            let outcome = await app.providers.providerSignIn.run(kind: .chatGPT, providerID: id,
+                                                                 in: browser ?? AuthSessionBrowser.shared)
+            if case .couldNotOpen = outcome { couldNotOpenSignIn = true }
         }
     }
 

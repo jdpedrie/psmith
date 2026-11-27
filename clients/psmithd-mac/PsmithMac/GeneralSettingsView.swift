@@ -78,7 +78,7 @@ struct GeneralSettingsView: View {
 
     private var contextWarning: some View {
         SKGroup("Context warning") {
-            SKRow("Warn at", detail: "Past this size the context shows beside the model under the message field. Click it to compress.") {
+            SKRow("Warn at", detail: "Past this size the context chip in a conversation’s header turns amber. Click the chip for the inspector’s Context tab, where Compress is.") {
                 SKPopup(value: warningLabel, minWidth: 150) {
                     Button("Off") { setWarning(0) }
                     ForEach(Self.warningPresets, id: \.self) { preset in

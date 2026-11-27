@@ -52,6 +52,24 @@ message UserModelProvider {
   // The model ids the last discovery found, so a client can count the ones
   // not yet enabled ("3 new") without asking the provider again.
   repeated string last_discovered_model_ids = 10;
+  // Set when the provider was connected by signing in rather than by
+  // pasting a key. See docs/design/provider-sign-in.md.
+  optional ProviderSignIn sign_in = 11;
+}
+
+// How a signed-in provider is connected, as Settings shows it. The tokens
+// themselves never leave the server.
+message ProviderSignIn {
+  // "openrouter" or "chatgpt".
+  string kind = 1;
+  // The account that signed in, when the provider reports one.
+  string account_email = 2;
+  // True when the stored tokens were rejected for good and the user has to
+  // sign in again before the provider can send.
+  bool needs_sign_in = 3;
+  // When the current access token expires. Unset for a kind whose
+  // credential doesn't expire (OpenRouter's key).
+  optional google.protobuf.Timestamp expires_at = 4;
 }
 
 // The outcome of the last connection test of a provider or MCP server, as
@@ -88,6 +106,12 @@ message ProviderTemplate {
   // client renders `bundleResource("Logos/<slug>.svg")`. Empty when no
   // logo is bundled (e.g. Custom OpenAI-compatible).
   optional string logo_slug = 8;
+  // sign_in, when present, names the sign-in kind this template offers
+  // through StartProviderSignIn ("openrouter", "chatgpt").
+  optional string sign_in = 9;
+  // True when signing in is the only way to add it: there is no key to
+  // paste (ChatGPT plan usage).
+  bool sign_in_only = 10;
 }
 
 // ---------------------------------------------------------------------------

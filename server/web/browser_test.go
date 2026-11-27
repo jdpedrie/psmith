@@ -29,6 +29,7 @@ import (
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	_ "github.com/jdpedrie/psmith/server/providers/anthropic"
 	"github.com/jdpedrie/psmith/server/storage"
 	"github.com/jdpedrie/psmith/server/store"
@@ -76,6 +77,17 @@ func chromePath() string {
 // opens a headless browser with the session cookie set.
 func newBrowserEnv(t *testing.T) *browserEnv {
 	t.Helper()
+	return newBrowserEnvAuth(t, nil)
+}
+
+// browserTestHost is a name the test browser resolves to this machine, for
+// pages that behave differently when psmithd isn't reached over loopback.
+const browserTestHost = "psmith.test"
+
+// newBrowserEnvAuth is newBrowserEnv with provider sign-in wired to mgr (nil
+// for none).
+func newBrowserEnvAuth(t *testing.T, mgr *providerauth.Manager) *browserEnv {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("browser test")
 	}
@@ -93,6 +105,9 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	authSvc := auth.NewService(q)
 	convos := conversations.NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default()).WithBus(bus)
 	models := modelproviders.NewService(q, cat, crypto.Nop{}, slog.Default()).WithBus(bus)
+	if mgr != nil {
+		models = models.WithProviderAuth(mgr)
+	}
 	profs := profiles.NewService(q, pool, crypto.Nop{}).WithBus(bus)
 	// As main() wires them: the terminal hooks are what publish the
 	// "conversation changed" event the page refreshes on.
@@ -105,7 +120,7 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 	filesSvc := files.NewService(q, st, []byte("test-signing-key-0123456789abcdef"), "")
 	h := New(Deps{Queries: q, Auth: authSvc, Conversations: convos, Models: models, Profiles: profs,
 		Supervisor: sup, Bus: bus, Preferences: preferencessvc.NewService(q), Streams: streamsvc.NewService(q, sup),
-		Files: filesSvc, Logger: slog.Default()})
+		Files: filesSvc, ProviderAuth: mgr, Logger: slog.Default()})
 	mux := http.NewServeMux()
 	h.Mount(mux)
 	srv := httptest.NewServer(mux)
@@ -125,7 +140,8 @@ func newBrowserEnv(t *testing.T) *browserEnv {
 		t.Fatalf("Login: %v", err)
 	}
 
-	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1440, 900))
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1440, 900),
+		chromedp.Flag("host-resolver-rules", "MAP "+browserTestHost+" 127.0.0.1"))
 	alloc, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(cancelAlloc)
 	bctx, cancelCtx := chromedp.NewContext(alloc)

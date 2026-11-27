@@ -26,12 +26,14 @@ type Querier interface {
 	// their result; the FK has no ON DELETE action, so null the pointer
 	// before the context row goes.
 	ClearStreamRunResultContext(ctx context.Context, resultContextID *uuid.UUID) error
-	// Drops a user's vectors produced by any model but the given one, after
-	// they change embedders. Vectors from different models live in different
-	// spaces and can't be searched together, so the old ones are useless;
-	// clearing them hands every row back to the backfill worker, which
-	// re-embeds it under the new model.
-	ClearUserEmbeddingsNotFromModel(ctx context.Context, arg ClearUserEmbeddingsNotFromModelParams) (int64, error)
+	// Drops every stored vector on a user's messages. All three columns go
+	// together: messages_embedding_triple_invariant refuses a partial clear.
+	ClearUserEmbeddings(ctx context.Context, userID uuid.UUID) (int64, error)
+	// Drops a user's vectors that the given model and dimension can't search:
+	// vectors from another model live in another space, and pgvector errors on
+	// a distance between two lengths. Clearing them hands every row back to
+	// the backfill worker, which embeds it again under the current settings.
+	ClearUserEmbeddingsNotMatching(ctx context.Context, arg ClearUserEmbeddingsNotMatchingParams) (int64, error)
 	// ConversationHarnessProvider returns the provider that owns this
 	// conversation's harness session, or NULL if it has never had one.
 	//
@@ -55,6 +57,9 @@ type Querier interface {
 	CountAssistantMessagesCapped(ctx context.Context, contextID uuid.UUID) (int64, error)
 	// For the "X calls in the last 7 days" chip on settings.
 	CountDeviceToolCallsByUser(ctx context.Context, arg CountDeviceToolCallsByUserParams) (int32, error)
+	// A user's messages that hold a stored vector, whichever model and
+	// dimension produced it.
+	CountEmbeddedMessages(ctx context.Context, userID uuid.UUID) (int32, error)
 	// Drives the "X / Y embedded" progress chip in the settings UI.
 	// Cheap even on millions of rows because the partial
 	// messages_unembedded_created_at index is exactly this predicate.
@@ -194,6 +199,7 @@ type Querier interface {
 	// treated as absent rather than deleted here: the sweep owns removal, and a
 	// send that finds nothing simply uploads again.
 	GetProviderFile(ctx context.Context, arg GetProviderFileParams) (ProviderFile, error)
+	GetServerSetting(ctx context.Context, key string) (string, error)
 	GetSessionWithUser(ctx context.Context, tokenHash string) (GetSessionWithUserRow, error)
 	GetStreamRunByID(ctx context.Context, id uuid.UUID) (StreamRun, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
@@ -261,6 +267,7 @@ type Querier interface {
 	// plugin inherited from this profile's parent chain (the explicit-
 	// subtract escape hatch for the merge resolver).
 	InsertProfilePlugin(ctx context.Context, arg InsertProfilePluginParams) (ProfilePlugin, error)
+	InsertServerSettingIfAbsent(ctx context.Context, arg InsertServerSettingIfAbsentParams) error
 	InsertStreamChunk(ctx context.Context, arg InsertStreamChunkParams) error
 	// Batch form, used by the supervisor's flush. This is the hottest write in the
 	// system: a long reply is hundreds of chunks, and one round-trip each held a
@@ -426,7 +433,11 @@ type Querier interface {
 	// embedder call per user) then oldest-first within the user — partial
 	// backfill makes monotonic progress against `created_at` and the
 	// "embedded up to YYYY-MM-DD" chip stays accurate.
-	ListUnembeddedMessages(ctx context.Context, limit int32) ([]ListUnembeddedMessagesRow, error)
+	//
+	// The skip lists are the worker's: users with no embedder, and messages
+	// an embedder refused. Without them the same rows fill every batch and
+	// nothing behind them is ever reached.
+	ListUnembeddedMessages(ctx context.Context, arg ListUnembeddedMessagesParams) ([]ListUnembeddedMessagesRow, error)
 	// IDs of users who haven't had the system profile templates seeded yet.
 	// Drives the server-startup backfill so existing users get the new templates
 	// on next restart without waiting for a login.
@@ -521,11 +532,15 @@ type Querier interface {
 	// direction, 2 = opposite. Smaller is better. We surface the raw
 	// distance so callers can threshold ("only return matches under 0.4").
 	//
-	// pgvector's HNSW index handles ORDER BY ... LIMIT efficiently even
-	// with the WHERE filter, provided the filter is selective enough to
-	// not prune away most candidates. For a single user that's free; if
-	// we ever scale to many users per Psmith instance the index would
-	// need partitioning, but that's a future-us problem.
+	//
+	// The column holds vectors of any length and `<=>` errors on two different
+	// lengths, so the distance sits inside a CASE on the row's dimension. A
+	// WHERE clause alone would leave the order of evaluation to the planner;
+	// CASE does not. A row of another dimension can't be reached by the query
+	// at all, whatever its embedding_model says.
+	//
+	// This is an exact scan of the caller's vectors, with no ANN index: see
+	// docs/design/embeddings-and-search.md.
 	SearchMessagesByEmbedding(ctx context.Context, arg SearchMessagesByEmbeddingParams) ([]SearchMessagesByEmbeddingRow, error)
 	// Archive (TRUE → archived_at = now()) or unarchive (FALSE → NULL).
 	// Archiving also clears the pin: pinned is an active-list concept, and

@@ -337,8 +337,8 @@ Snapshots: `HomeViewSnapshots.chatsComposingNew`, `ConversationViewSnapshots.dra
 ### Toolbar (detail section)
 1. **Title item** (leading, `.automatic`, shared background hidden): title (`.headline`, one line; "Untitled" or "New Conversation") over subtitle (`.caption`, secondary) = profile name, plus active context title or "Context N of M" when there's more than one context, joined by " · ". Leading padding 8, max width 520.
 2. Flexible spacer.
-3. **Model menu** (`.primaryAction`): label `cpu` + current model display name (or model id, or "Choose model"), menu indicator visible, help "Model for this conversation", disabled when no selectable models. Contents: optional harness notice text, Section "Favorites", one Section per provider (alphabetical), divider, **All Models…** (opens Model Picker sheet). Current model has a checkmark.
-4. **Context chip** (real conversations with a token count): `gauge.with.needle` + compact token count (monospaced). Normal = primary; past the user's warning threshold = orange; near the model's window = red. Help text explains and says "Click to compress." Click opens the inspector on its Context tab.
+3. **Model menu** (`.primaryAction`): label `cpu` + current model display name (or model id, or "Choose model"), menu indicator visible, help "Model for this conversation", disabled when no selectable models. Contents (`ModelMenuItems`): optional harness notice text, a disabled "Current: <model>" item, Section "Favorites", one Section per provider (alphabetical), divider, **All Models…** (opens Model Picker sheet). Every model item carries its provider's mark, and the current model the menu's own check.
+4. **Context chip** (real conversations with a token count): `gauge.with.needle` + compact token count (monospaced). Normal = primary; past the user's warning threshold = orange; near the model's window = red. Help text explains and says "Click for the context inspector, where you can compress." Click opens the inspector on its Context tab.
 5. **Inspector toggle**: `sidebar.trailing`, ⌥⌘I, help "Show the inspector (⌥⌘I)". Hidden for drafts.
 
 ### Inspector (trailing column)

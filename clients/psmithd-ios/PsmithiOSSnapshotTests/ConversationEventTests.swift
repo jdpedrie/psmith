@@ -67,6 +67,31 @@ final class ConversationEventTests: XCTestCase {
         XCTAssertNil(vm.pendingUserText)
     }
 
+    /// A tap on the message field keeps the keyboard when the composer
+    /// re-renders before the focus binding has caught up with the tap.
+    func testFieldKeepsFocusThroughAnUpdateRightAfterTheTap() throws {
+        let (vm, _) = mount(.init(draft: ""))
+        window?.makeKey()
+        let field = try XCTUnwrap(Self.find(PasteAwareTextField.InternalTextView.self, in: window))
+        XCTAssertTrue(field.becomeFirstResponder(), "the field refused focus")
+        // The same runloop turn as the tap: the binding still says unfocused.
+        vm.draft = "h"
+        window?.rootViewController?.view.setNeedsLayout()
+        settle(10)
+        XCTAssertTrue(field.isFirstResponder, "the field lost focus to an unrelated update")
+        // A tap on the transcript still drops it.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        settle()
+        XCTAssertFalse(field.isFirstResponder)
+    }
+
+    private static func find<T: UIView>(_ type: T.Type, in view: UIView?) -> T? {
+        guard let view else { return nil }
+        if let hit = view as? T { return hit }
+        for sub in view.subviews { if let hit = find(type, in: sub) { return hit } }
+        return nil
+    }
+
     func testSendIsRefusedWithNothingToSay() {
         let (vm, ui) = mount(.init(draft: "   "))
         let composer = Composer(model: vm, ui: ui)
@@ -107,6 +132,100 @@ final class ConversationEventTests: XCTestCase {
         ui.cancelCompress(model: vm)
         settle()
         XCTAssertFalse(vm.showingCompactView)
+    }
+
+    /// The compress card's grabber: the card follows the drag, stays up
+    /// past halfway, settles back short of it, and a tap toggles.
+    func testCompressCardFollowsItsGrabber() {
+        let ui = ConversationUIState()
+        ui.screenMeasured(708)
+        ui.slotMeasured(200)
+        XCTAssertEqual(ui.compressExtra, 0)
+
+        ui.compressDragChanged(up: 120)
+        XCTAssertEqual(ui.compressExtra, 120, "the card follows the finger")
+        ui.compressDragChanged(up: 900)
+        XCTAssertEqual(ui.compressExtra, 500, "and stops at the room there is")
+        ui.compressDragChanged(up: -40)
+        XCTAssertEqual(ui.compressExtra, 0, "and never shrinks below its rest size")
+
+        ui.compressDragChanged(up: 200)
+        ui.compressDragEnded(up: 200)
+        XCTAssertFalse(ui.compressExpanded, "short of halfway it settles back")
+        XCTAssertEqual(ui.compressExtra, 0)
+
+        ui.compressDragChanged(up: 300)
+        ui.compressDragEnded(up: 300)
+        XCTAssertTrue(ui.compressExpanded, "past halfway it stays up")
+        XCTAssertEqual(ui.compressExtra, 500)
+
+
+        // Pulled up, the transcript has given all its height to the card.
+        ui.slotMeasured(700)
+        XCTAssertEqual(ui.compressRoom, 500, "the grown card's height doesn't count against its own room")
+        XCTAssertEqual(ui.compressExtra, 500)
+        ui.compressDragChanged(up: -350)
+        ui.compressDragEnded(up: -350)
+        XCTAssertFalse(ui.compressExpanded, "dragged most of the way down it goes back")
+
+        ui.toggleCompressExpanded()
+        XCTAssertTrue(ui.compressExpanded)
+        ui.toggleCompressExpanded()
+        XCTAssertFalse(ui.compressExpanded)
+    }
+
+    /// While the card is up, the screen it measures against may shrink
+    /// (the keyboard) but not grow: a container that sizes to its content
+    /// reports the grown card as more screen.
+    func testGrownCompressCardDoesNotCountAsMoreScreen() {
+        let ui = ConversationUIState()
+        XCTAssertEqual(ui.compressRoom, 0, "no room is claimed before the slot is measured")
+        ui.screenMeasured(708)
+        ui.slotMeasured(200)
+        ui.toggleCompressExpanded()
+        XCTAssertEqual(ui.compressExtra, 500)
+        ui.screenMeasured(1_400)
+        XCTAssertEqual(ui.compressRoom, 500)
+        ui.screenMeasured(400)
+        XCTAssertEqual(ui.compressRoom, 192)
+    }
+
+    func testCompressCardGoesBackToRestWhenItCloses() {
+        let (vm, ui) = mount(.init())
+        ui.openCompress(model: vm)
+        ui.toggleCompressExpanded()
+        XCTAssertTrue(ui.compressExpanded)
+        ui.cancelCompress(model: vm)
+        XCTAssertFalse(ui.compressExpanded)
+        ui.openCompress(model: vm)
+        XCTAssertFalse(ui.compressExpanded, "it opens at rest every time")
+    }
+
+    // MARK: Thinking
+
+    /// Thinking shows while the model thinks unless folded; once the answer
+    /// starts it is closed unless opened.
+    func testLiveThinkingShowsUntilFoldedThenClosesWithTheAnswer() {
+        let started = Date().addingTimeInterval(-3)
+        let (vm, ui) = mount(.init(stream: Convo.stream(thinking: "Read the file first.", thinkingStarted: started)))
+        _ = ui
+        let reply = StreamingReply(model: vm)
+        XCTAssertTrue(reply.thinkingOpen, "thinking shows without a tap")
+        reply.toggleThinking()
+        XCTAssertTrue(vm.liveThinkingFolded)
+        XCTAssertFalse(StreamingReply(model: vm).thinkingOpen, "a tap folds it")
+        XCTAssertFalse(vm.streamingThinkingExpanded, "folding the live text doesn't open the finished one")
+    }
+
+    func testThinkingIsClosedOnceTheAnswerStarts() {
+        let now = Date()
+        let (vm, _) = mount(.init(stream: Convo.stream(text: "The answer", thinking: "Read the file first.",
+                                                      thinkingStarted: now.addingTimeInterval(-5),
+                                                      thinkingFinished: now.addingTimeInterval(-2))))
+        XCTAssertFalse(StreamingReply(model: vm).thinkingOpen)
+        StreamingReply(model: vm).toggleThinking()
+        XCTAssertTrue(vm.streamingThinkingExpanded)
+        XCTAssertTrue(StreamingReply(model: vm).thinkingOpen)
     }
 
     func testCompressStartsAndGivesTheSlotBack() {

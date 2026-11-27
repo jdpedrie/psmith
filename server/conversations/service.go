@@ -37,6 +37,7 @@ import (
 	"github.com/jdpedrie/psmith/server/pagetoken"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/protoconv"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/providerkit"
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/storage"
@@ -90,12 +91,21 @@ type Service struct {
 	// ConversationChanged events for subscribed clients (cross-client
 	// live sync). Same optional-wiring pattern as profiles.WithBus.
 	bus *events.Bus
+	// providerAuth may be nil; see WithProviderAuth.
+	providerAuth *providerauth.Manager
 }
 
 // WithBus returns the service with the event bus wired in. Optional —
 // existing callers (tests, fixtures) keep working with no bus.
 func (s *Service) WithBus(bus *events.Bus) *Service {
 	s.bus = bus
+	return s
+}
+
+// WithProviderAuth wires in token refresh for signed-in providers, so a send
+// through one doesn't open with an expired token.
+func (s *Service) WithProviderAuth(a *providerauth.Manager) *Service {
+	s.providerAuth = a
 	return s
 }
 
@@ -232,6 +242,7 @@ func (s *Service) opener() providerkit.Opener {
 		Queries: s.queries,
 		Cipher:  s.cipher,
 		Deps:    providers.Deps{Catalog: s.catalog, Logger: s.logger},
+		Auth:    s.providerAuth,
 	}
 }
 
@@ -1450,7 +1461,7 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[psmithv1
 	// Built before the user row is written, not after: which interfaces the
 	// driver satisfies decides whether this turn is possible at all, and a
 	// refusal has to land before anything is persisted.
-	driver, err := s.opener().Build(provRow)
+	driver, err := s.opener().Build(ctx, provRow)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("build driver: %w", err))
 	}
@@ -3243,7 +3254,7 @@ func (s *Service) Compact(ctx context.Context, req *connect.Request[psmithv1.Com
 	}
 
 	// Build the driver and call Send.
-	driver, err := s.opener().Build(provRow)
+	driver, err := s.opener().Build(ctx, provRow)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("build compression driver: %w", err))
 	}
@@ -3460,7 +3471,7 @@ func (s *Service) CountContextTokens(ctx context.Context, req *connect.Request[p
 	}
 
 	// Build driver, type-assert to TokenCounter.
-	driver, err := s.opener().Build(provRow)
+	driver, err := s.opener().Build(ctx, provRow)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("build driver: %w", err))
 	}

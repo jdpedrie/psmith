@@ -42,8 +42,18 @@ struct MessageLongPressGesture: UIGestureRecognizerRepresentable {
 extension View {
     /// Long-press (and its VoiceOver equivalent) opens the message's
     /// action menu. The only way any transcript row should attach one.
-    func messageActionsOnLongPress(_ action: @escaping () -> Void) -> some View {
-        gesture(MessageLongPressGesture(action: action))
-            .accessibilityAction(named: "Message actions", action)
+    ///
+    /// `enabled` is false while the row's text is being selected, and the
+    /// gesture is then not attached at all: the text view's own long-press
+    /// starts a selection at 0.5s, and this one, recognized at 0.4s, would
+    /// cancel it every time.
+    @ViewBuilder
+    func messageActionsOnLongPress(enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
+        if enabled {
+            gesture(MessageLongPressGesture(action: action))
+                .accessibilityAction(named: "Message actions", action)
+        } else {
+            self
+        }
     }
 }

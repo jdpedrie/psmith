@@ -27,6 +27,7 @@ struct MainWindowSnapshots {
         selected: String? = "c-scroll",
         messages: [PsmithMessage] = BoardProbe.thread,
         streamingText: String = "",
+        thinking: (text: String, finished: Bool)? = nil,
         isCompacting: Bool = false,
         configure: (ConversationViewModel, Navigator) -> Void = { _, _ in }
     ) -> some View {
@@ -38,19 +39,127 @@ struct MainWindowSnapshots {
             contexts: [SnapshotFixtures.context(id: "context-c-scroll-1", conversationID: "c-scroll", messageCount: 92, lastMessageTotalTokens: 151_000, cumulativeCostUsd: 1.92),
                        SnapshotFixtures.context(id: "context-c-scroll-2", conversationID: "c-scroll", parentContextID: "context-c-scroll-1", messageCount: 36, lastMessageTotalTokens: 82_140, cumulativeCostUsd: 0.4183)],
             tokenCount: 82_140,
-            streamRunID: streamingText.isEmpty ? nil : "run",
+            streamRunID: streamingText.isEmpty && thinking == nil ? nil : "run",
             streamingText: streamingText,
+            streamingThinking: thinking?.text ?? "",
+            streamingThinkingStartedAt: thinking == nil ? nil : Self.thinkingStart,
+            streamingThinkingFinishedAt: thinking?.finished == true ? Self.thinkingStart.addingTimeInterval(3.2) : nil,
             isCompacting: isCompacting)
         let navigator = Navigator()
         configure(model, navigator)
         return PsmithMacEnvironment(app: app, convos: convos, navigator: navigator, windowState: WindowState()) {
             BoardProbe.Window(convos: convos, model: selected == nil ? nil : model)
+                // A ticking pill reads the wall clock; this stops it.
+                .environment(\.thinkingClock, Self.thinkingStart.addingTimeInterval(3.2))
                 .environment(\.theme, .slate)
                 .background(Theme.slate.chrome)
         }
     }
 
+    private static let thinkingStart = Date(timeIntervalSince1970: 1_780_000_000)
+
+    private static let thinkingText = """
+        The question is about three rules, so answer in that order: entry, following, parking.
+
+        Entry first. The transcript is an eager stack, so the bottom anchor is exact on the first frame.
+
+        Following: while the viewport sits at the bottom, any growth re-pins it. A scroll gesture lets go at once.
+
+        Parking is the part that causes confusion. While a reply streams its row is clipped to one viewport.
+
+        Then check the sending rule against the code before stating it.
+        """
+
+    /// Two providers, so a reply from the second reads as a model change.
+    private static func twoProviders(_ m: ConversationViewModel) {
+        m.availableModels = [SnapshotFixtures.userModel(),
+                             SnapshotFixtures.userModel(providerID: "provider-google", modelID: "gemini-2.5-pro", displayName: "Gemini 2.5 Pro", favorite: false)]
+        m.providerLabels = ["provider-anthropic": "Anthropic", "provider-google": "Google AI"]
+        m.providerTypes = ["provider-anthropic": "anthropic", "provider-google": "google"]
+    }
+
     @Test func conversation() { assertViewSnapshots(window(), sizes: sizes) }
+
+    // MARK: Parity with iOS (boards Parity…)
+
+    /// Board ParityEdit: a message open in the column's editor.
+    @Test func editingAMessage() {
+        assertViewSnapshots(window { m, _ in m.editingMessage = BoardProbe.thread[2] }, sizes: sizes)
+    }
+
+    /// A framing row has no role to flip and nothing to resend.
+    @Test func editingASystemMessage() {
+        let system = PsmithMessage(id: "s0", contextID: "context-c-scroll-2", role: .system,
+                                   content: "You are a careful reviewer of scroll and layout code. Answer with the cause first, then the fix.")
+        assertViewSnapshots(window(messages: [system] + BoardProbe.thread) { m, _ in m.editingMessage = system }, sizes: sizes)
+    }
+
+    /// Board ParityLogos: the mark on the header chip, on the line above a
+    /// reply from a different model, in its usage panel, and on the
+    /// inspector's Model row.
+    @Test func providerMarksBesideModelNames() {
+        let ctx = "context-c-scroll-2"
+        let messages = [
+            BoardProbe.thread[0], BoardProbe.thread[1],
+            PsmithMessage(id: "g1", contextID: ctx, parentID: "m2", role: .user, content: "Summarize the fix in one line."),
+            PsmithMessage(id: "g2", contextID: ctx, parentID: "g1", role: .assistant,
+                          content: "End the stream wherever it is first seen, before the follow logic can pin.",
+                          providerID: "provider-google", modelID: "gemini-2.5-pro", usage: BoardProbe.usage(cachedPct: 0.94)),
+        ]
+        assertViewSnapshots(window(messages: messages) { m, n in
+            Self.twoProviders(m)
+            m.selectedProviderID = "provider-google"
+            m.selectedModelID = "gemini-2.5-pro"
+            n.inspectorShown = true
+            n.inspectorTab = .settings
+        }, sizes: sizes)
+    }
+
+    /// Board ParityModelPage: the conversation follows its profile, so no
+    /// row is checked and the Current row names the model in use.
+    @Test func modelPageNamesTheCurrentModel() {
+        assertViewSnapshots(window { m, n in
+            Self.twoProviders(m)
+            n.page = .models
+        }, sizes: sizes)
+    }
+
+    /// Board ParityThinking: thinking shows under the pill while it arrives.
+    @Test func thinkingShowsWhileTheModelThinks() {
+        assertViewSnapshots(window(messages: [BoardProbe.thread[0]], thinking: (Self.thinkingText, false)), sizes: sizes)
+    }
+
+    /// Folded by a click on the pill, for the rest of that reply.
+    @Test func thinkingFoldedWhileTheModelThinks() {
+        assertViewSnapshots(window(messages: [BoardProbe.thread[0]], thinking: (Self.thinkingText, false)) { m, _ in
+            m.liveThinkingFolded = true
+        }, sizes: sizes)
+    }
+
+    /// Once the answer starts the thinking closes to "Thought for 3.2s".
+    @Test func thinkingClosesWhenTheAnswerStarts() {
+        assertViewSnapshots(window(messages: [BoardProbe.thread[0]], streamingText: "Entry anchors at the newest message.",
+                                   thinking: (Self.thinkingText, true)), sizes: sizes)
+    }
+
+    /// Board ParityCompressFull: the card at the height of a column, its
+    /// Instructions box taking everything the card gained.
+    @Test func compressCardAtFullHeight() {
+        let app = SnapshotStubs.makeAppModel(profiles: BoardProbe.profiles, connectivityState: .online)
+        let model = SnapshotStubs.makeConversationViewModel(
+            conversation: Self.conversations[1], client: app.client, messages: BoardProbe.thread, tokenCount: 82_140,
+            showingCompactView: true,
+            compactPromptDraft: "Summarize the conversation so far for a fresh context. Keep decisions, open questions, names and numbers.\n\nKeep the two rejected designs and why each lost.\n\nDrop the back-and-forth about file paths.",
+            compactProviderID: "provider-anthropic", compactModelID: "claude-opus-4-7")
+        assertViewSnapshots(
+            CompressCard(model: model, room: 520, extra: .constant(0), full: .constant(true))
+                .padding(20)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .environment(app)
+                .environment(\.theme, .slate)
+                .background(Theme.slate.chrome),
+            sizes: [("column", CGSize(width: 760, height: 560))])
+    }
 
     @Test func inspectorContext() {
         assertViewSnapshots(window { _, n in n.inspectorShown = true; n.inspectorTab = .context }, sizes: sizes)

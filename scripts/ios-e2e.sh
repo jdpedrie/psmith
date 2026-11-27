@@ -28,10 +28,12 @@ SIM=${IOS_SIMULATOR:-iPhone 17 Pro}
 ADMIN_PASSWORD=admin-password-not-secret
 
 LLM_PORT=${PSMITH_E2E_LLM_PORT:-19099}
+AUTH_PORT=${PSMITH_E2E_AUTH_PORT:-19201}
 
 cleanup() {
 	[ -n "${PID:-}" ] && kill "$PID" 2>/dev/null || true
 	[ -n "${LLM_PID:-}" ] && kill "$LLM_PID" 2>/dev/null || true
+	[ -n "${AUTH_PID:-}" ] && kill "$AUTH_PID" 2>/dev/null || true
 	docker exec clark-postgres psql -U "$PGUSER" -d "${PGTESTDB_DB:-clark}" -qc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -45,8 +47,16 @@ go build -o bin/demo-seed-test ./cmd/demo-seed
 bin/demo-seed-test -llm-only -llm-port "$LLM_PORT" -chunk-delay "${PSMITH_E2E_CHUNK_DELAY:-80ms}" \
 	-slow-start "${PSMITH_E2E_SLOW_START:-4s}" >"${TMPDIR:-/tmp}/psmith-ios-e2e-llm.log" 2>&1 &
 LLM_PID=$!
+# Stand-ins for OpenRouter's and ChatGPT's sign-in, which psmithd uses in
+# place of the real ones. The sign-in tests steer it through /control.
+go build -o bin/fake-provider-auth-test ./cmd/fake-provider-auth
+bin/fake-provider-auth-test -addr "127.0.0.1:$AUTH_PORT" >"${TMPDIR:-/tmp}/psmith-ios-e2e-auth.log" 2>&1 &
+AUTH_PID=$!
+for _ in $(seq 1 100); do nc -z 127.0.0.1 "$AUTH_PORT" 2>/dev/null && break; sleep 0.1; done
+nc -z 127.0.0.1 "$AUTH_PORT" || { echo "fake-provider-auth did not start"; cat "${TMPDIR:-/tmp}/psmith-ios-e2e-auth.log"; exit 1; }
 PSMITH_DSN="$DSN" PSMITH_ADDR="127.0.0.1:$PORT" PSMITH_BOOTSTRAP_ADMIN_USERNAME=admin \
 	PSMITH_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASSWORD" PSMITH_CATALOG_REFRESH_INTERVAL=0 \
+	PSMITH_PROVIDER_AUTH_BASE="http://127.0.0.1:$AUTH_PORT" \
 	bin/psmithd-test >"${TMPDIR:-/tmp}/psmith-ios-e2e.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 100); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.1; done
@@ -77,6 +87,7 @@ rm -rf "$OUT/e2e"
 TEST_RUNNER_PSMITH_E2E_URL="http://127.0.0.1:$PORT" TEST_RUNNER_PSMITH_E2E_USER=admin \
 TEST_RUNNER_PSMITH_E2E_PASSWORD="$ADMIN_PASSWORD" \
 TEST_RUNNER_PSMITH_E2E_LLM="http://127.0.0.1:$LLM_PORT/v1" \
+TEST_RUNNER_PSMITH_E2E_PROVIDER_AUTH="http://127.0.0.1:$AUTH_PORT" \
 TEST_RUNNER_PSMITH_SNAP_OUT="$OUT" \
 xcodebuild test \
 	-project clients/psmithd-ios/PsmithiOS.xcodeproj -scheme PsmithiOS \

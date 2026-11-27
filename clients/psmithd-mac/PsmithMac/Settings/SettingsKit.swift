@@ -169,6 +169,7 @@ struct SKLabel: View {
     let title: String
     var detail: String?
     var titleColor: Color = SK.text
+    var detailColor: Color = SK.secondary
     /// Clamp the detail, for list rows whose full text lives elsewhere.
     var detailLines: Int?
 
@@ -177,7 +178,7 @@ struct SKLabel: View {
             Text(title).sk(13, titleColor).skOneLine(13)
             if let detail {
                 Text(detail)
-                    .sk(11.5, SK.secondary)
+                    .sk(11.5, detailColor)
                     .lineLimit(detailLines)
                     .skLineHeight(11.5, 1.35)
                     .fixedSize(horizontal: false, vertical: detailLines == nil)
@@ -192,11 +193,12 @@ struct SKRow<Control: View>: View {
     let title: String
     var detail: String?
     var titleColor: Color = SK.text
+    var detailColor: Color = SK.secondary
     @ViewBuilder var control: Control
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            SKLabel(title: title, detail: detail, titleColor: titleColor)
+            SKLabel(title: title, detail: detail, titleColor: titleColor, detailColor: detailColor)
             control
         }
         .padding(.vertical, 9)
@@ -675,11 +677,45 @@ struct SKConfirmStrip: View {
     }
 }
 
+/// After something is done in place, the choice it leaves: what happened,
+/// what each answer does, and the two answers. The row it replaces comes
+/// back when either is chosen.
+struct SKChoiceStrip: View {
+    let title: String
+    let detail: String
+    let secondaryLabel: String
+    let primaryLabel: String
+    let onSecondary: () -> Void
+    let onPrimary: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(SK.link)
+                .frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).sk(13, weight: .semibold)
+                Text(detail).sk(11.5, SK.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(secondaryLabel, action: onSecondary).skButton()
+            Button(primaryLabel, action: onPrimary).skButton(.primary)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(RoundedRectangle(cornerRadius: 10).fill(SK.accent.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(SK.accent.opacity(0.4), lineWidth: 1))
+    }
+}
+
 /// Unsaved changes to a server record: what changed, Discard, Save.
 struct SKSaveBar: View {
     let summary: String
     var note: String?
     var saving = false
+    /// False while a field holds a value the server would refuse.
+    var canSave = true
     let onDiscard: () -> Void
     let onSave: () -> Void
 
@@ -693,7 +729,7 @@ struct SKSaveBar: View {
             Button(saving ? "Saving…" : "Save", action: onSave)
                 .skButton(.primary)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(saving)
+                .disabled(saving || !canSave)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 20)

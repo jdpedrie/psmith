@@ -41,8 +41,6 @@ struct MessageRow: View {
                     onCancel: { ui.cancelDelete() },
                     onConfirm: { ui.confirmDelete(model: model) }
                 )
-            } else if isEditing {
-                MessageEditCard(message: message, model: model)
             } else {
                 content
             }
@@ -402,7 +400,7 @@ struct AssistantReply: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if modelChanged, let name = model.modelDisplayName(providerID: message.providerID, modelID: message.modelID) {
-                Label(name, systemImage: "cpu")
+                IKModelName(name: "\(name) from here", slug: model.ikLogoSlug(message.providerID))
                     .font(.system(size: 12.5))
                     .foregroundStyle(IK.tertiary)
             }
@@ -426,7 +424,7 @@ struct AssistantReply: View {
                 }
             }
             .contentShape(Rectangle())
-            .messageActionsOnLongPress(onLongPress)
+            .messageActionsOnLongPress(enabled: !isSelecting, onLongPress)
             if let fork = ui.pendingFork, fork.messageID == message.id {
                 ForkConfirmCard(text: fork.text) { ui.pendingFork = nil } onConfirm: {
                     ui.pendingFork = nil
@@ -637,7 +635,11 @@ struct UsagePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "cpu").font(.system(size: 13))
+                if ProviderLogo.hasMark(model.ikLogoSlug(message.providerID)) {
+                    ProviderLogo(slug: model.ikLogoSlug(message.providerID), size: 13)
+                } else {
+                    Image(systemName: "cpu").font(.system(size: 13))
+                }
                 Text(headline).font(.system(size: 13.5)).lineLimit(1)
             }
             .foregroundStyle(IK.strong)
@@ -783,7 +785,8 @@ struct FailedReplyCard: View {
                 RoleCaps(text: "FAILED", color: IK.orange)
                 Spacer(minLength: 0)
                 if let name = model.modelDisplayName(providerID: message.providerID, modelID: message.modelID) {
-                    Text(name).font(.system(size: 12.5)).foregroundStyle(IK.tertiary).lineLimit(1)
+                    IKModelName(name: name, slug: model.ikLogoSlug(message.providerID), markSize: 12)
+                        .font(.system(size: 12.5)).foregroundStyle(IK.tertiary)
                 }
             }
             if let err = message.errorText, !err.isEmpty {
@@ -906,11 +909,12 @@ struct HeaderMessageStrip: View {
     }
 }
 
-// MARK: - Edit in place
+// MARK: - Edit
 
-/// The message becomes its own editor (MessageStates). Your messages and
-/// replies can swap role; Save keeps the branch, Save and Resend forks
-/// a new one from the edit.
+/// The message's editor (EditMessageLarge): it takes the screen under the
+/// title bar, over the transcript, which keeps its place underneath. Your
+/// messages and replies can swap role; Save keeps the branch, Save and
+/// Resend forks a new one from the edit.
 struct MessageEditCard: View {
     let message: PsmithMessage
     let model: ConversationViewModel
@@ -932,18 +936,27 @@ struct MessageEditCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if swapsRole {
-                RolePicker(role: $role)
+            HStack(spacing: 10) {
+                if swapsRole {
+                    RolePicker(role: $role)
+                }
+                Spacer(minLength: 0)
+                Text("\(draft.count.formatted()) character\(draft.count == 1 ? "" : "s")")
+                    .font(.system(size: 12.5)).foregroundStyle(IK.tertiary).monospacedDigit()
             }
-            TextField("Message", text: $draft, axis: .vertical)
+            // A text editor, not a field: it scrolls inside a fixed frame,
+            // where a growing field would push the buttons off screen.
+            TextEditor(text: $draft)
                 .font(.system(size: 16))
                 .lineSpacing(22 - 19.09)
-                .lineLimit(2...12)
+                .scrollContentBackground(.hidden)
                 .focused($focused)
                 .foregroundStyle(IK.text)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(IK.well))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .frame(maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 12).fill(IK.well))
+                .accessibilityLabel("Edit message")
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 Button("Cancel") { model.editingMessage = nil }.ikButton(.text)
@@ -954,8 +967,9 @@ struct MessageEditCard: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(theme.accent.opacity(0.10)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(theme.accent.opacity(0.6), lineWidth: 1.5))
+        .frame(maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 18).fill(theme.accent.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.accent.opacity(0.6), lineWidth: 1.5))
     }
 
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }

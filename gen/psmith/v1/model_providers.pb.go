@@ -2787,6 +2787,241 @@ func (x *ProbeUserModelResponse) GetContradicted() []string {
 	return nil
 }
 
+type StartProviderSignInRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "openrouter" or "chatgpt".
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Where the provider sends the browser afterwards. Empty asks for the
+	// provider's copy-the-code page (OpenRouter) or the default loopback
+	// address the user pastes back (ChatGPT).
+	RedirectUri string `protobuf:"bytes,2,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
+	// Set to sign an existing provider in again; Complete then updates it
+	// instead of creating one.
+	ProviderId    *string `protobuf:"bytes,3,opt,name=provider_id,json=providerId,proto3,oneof" json:"provider_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartProviderSignInRequest) Reset() {
+	*x = StartProviderSignInRequest{}
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartProviderSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartProviderSignInRequest) ProtoMessage() {}
+
+func (x *StartProviderSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartProviderSignInRequest.ProtoReflect.Descriptor instead.
+func (*StartProviderSignInRequest) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_model_providers_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *StartProviderSignInRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *StartProviderSignInRequest) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
+}
+
+func (x *StartProviderSignInRequest) GetProviderId() string {
+	if x != nil && x.ProviderId != nil {
+		return *x.ProviderId
+	}
+	return ""
+}
+
+type StartProviderSignInResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	FlowId string                 `protobuf:"bytes,1,opt,name=flow_id,json=flowId,proto3" json:"flow_id,omitempty"`
+	// The address to open in the user's browser.
+	AuthorizeUrl string `protobuf:"bytes,2,opt,name=authorize_url,json=authorizeUrl,proto3" json:"authorize_url,omitempty"`
+	// The redirect address in effect, which is the default when the request
+	// left it empty.
+	RedirectUri   string                 `protobuf:"bytes,3,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartProviderSignInResponse) Reset() {
+	*x = StartProviderSignInResponse{}
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartProviderSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartProviderSignInResponse) ProtoMessage() {}
+
+func (x *StartProviderSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartProviderSignInResponse.ProtoReflect.Descriptor instead.
+func (*StartProviderSignInResponse) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_model_providers_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *StartProviderSignInResponse) GetFlowId() string {
+	if x != nil {
+		return x.FlowId
+	}
+	return ""
+}
+
+func (x *StartProviderSignInResponse) GetAuthorizeUrl() string {
+	if x != nil {
+		return x.AuthorizeUrl
+	}
+	return ""
+}
+
+func (x *StartProviderSignInResponse) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
+}
+
+func (x *StartProviderSignInResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type CompleteProviderSignInRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	FlowId string                 `protobuf:"bytes,1,opt,name=flow_id,json=flowId,proto3" json:"flow_id,omitempty"`
+	// The address the browser was sent back to, query string included, or
+	// the bare code when the provider showed one to copy.
+	Callback      string `protobuf:"bytes,2,opt,name=callback,proto3" json:"callback,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteProviderSignInRequest) Reset() {
+	*x = CompleteProviderSignInRequest{}
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteProviderSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteProviderSignInRequest) ProtoMessage() {}
+
+func (x *CompleteProviderSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteProviderSignInRequest.ProtoReflect.Descriptor instead.
+func (*CompleteProviderSignInRequest) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_model_providers_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *CompleteProviderSignInRequest) GetFlowId() string {
+	if x != nil {
+		return x.FlowId
+	}
+	return ""
+}
+
+func (x *CompleteProviderSignInRequest) GetCallback() string {
+	if x != nil {
+		return x.Callback
+	}
+	return ""
+}
+
+type CompleteProviderSignInResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Provider      *UserModelProvider     `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteProviderSignInResponse) Reset() {
+	*x = CompleteProviderSignInResponse{}
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteProviderSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteProviderSignInResponse) ProtoMessage() {}
+
+func (x *CompleteProviderSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_model_providers_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteProviderSignInResponse.ProtoReflect.Descriptor instead.
+func (*CompleteProviderSignInResponse) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_model_providers_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *CompleteProviderSignInResponse) GetProvider() *UserModelProvider {
+	if x != nil {
+		return x.Provider
+	}
+	return nil
+}
+
 var File_psmith_v1_model_providers_proto protoreflect.FileDescriptor
 
 const file_psmith_v1_model_providers_proto_rawDesc = "" +
@@ -3003,13 +3238,30 @@ const file_psmith_v1_model_providers_proto_rawDesc = "" +
 	"\aresults\x18\x01 \x03(\v2 .psmith.v1.CapabilityProbeResultR\aresults\x12@\n" +
 	"\fcapabilities\x18\x02 \x01(\v2\x1c.psmith.v1.ModelCapabilitiesR\fcapabilities\x12\x18\n" +
 	"\aenabled\x18\x03 \x03(\tR\aenabled\x12\"\n" +
-	"\fcontradicted\x18\x04 \x03(\tR\fcontradicted*\xa4\x01\n" +
+	"\fcontradicted\x18\x04 \x03(\tR\fcontradicted\"\x89\x01\n" +
+	"\x1aStartProviderSignInRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12!\n" +
+	"\fredirect_uri\x18\x02 \x01(\tR\vredirectUri\x12$\n" +
+	"\vprovider_id\x18\x03 \x01(\tH\x00R\n" +
+	"providerId\x88\x01\x01B\x0e\n" +
+	"\f_provider_id\"\xb9\x01\n" +
+	"\x1bStartProviderSignInResponse\x12\x17\n" +
+	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12#\n" +
+	"\rauthorize_url\x18\x02 \x01(\tR\fauthorizeUrl\x12!\n" +
+	"\fredirect_uri\x18\x03 \x01(\tR\vredirectUri\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"T\n" +
+	"\x1dCompleteProviderSignInRequest\x12\x17\n" +
+	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12\x1a\n" +
+	"\bcallback\x18\x02 \x01(\tR\bcallback\"Z\n" +
+	"\x1eCompleteProviderSignInResponse\x128\n" +
+	"\bprovider\x18\x01 \x01(\v2\x1c.psmith.v1.UserModelProviderR\bprovider*\xa4\x01\n" +
 	"\fProbeOutcome\x12\x1d\n" +
 	"\x19PROBE_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17PROBE_OUTCOME_SUPPORTED\x10\x01\x12\x1d\n" +
 	"\x19PROBE_OUTCOME_UNSUPPORTED\x10\x02\x12\x1e\n" +
 	"\x1aPROBE_OUTCOME_INCONCLUSIVE\x10\x03\x12\x19\n" +
-	"\x15PROBE_OUTCOME_SKIPPED\x10\x042\x96\x11\n" +
+	"\x15PROBE_OUTCOME_SKIPPED\x10\x042\xeb\x12\n" +
 	"\x15ModelProvidersService\x12^\n" +
 	"\x11ListProviderTypes\x12#.psmith.v1.ListProviderTypesRequest\x1a$.psmith.v1.ListProviderTypesResponse\x12j\n" +
 	"\x15ListProviderTemplates\x12'.psmith.v1.ListProviderTemplatesRequest\x1a(.psmith.v1.ListProviderTemplatesResponse\x12p\n" +
@@ -3031,7 +3283,9 @@ const file_psmith_v1_model_providers_proto_rawDesc = "" +
 	"\rTestUserModel\x12\x1f.psmith.v1.TestUserModelRequest\x1a .psmith.v1.TestUserModelResponse\x12U\n" +
 	"\x0eProbeUserModel\x12 .psmith.v1.ProbeUserModelRequest\x1a!.psmith.v1.ProbeUserModelResponse\x12d\n" +
 	"\x13RefreshModelCatalog\x12%.psmith.v1.RefreshModelCatalogRequest\x1a&.psmith.v1.RefreshModelCatalogResponse\x12[\n" +
-	"\x10GetCatalogStatus\x12\".psmith.v1.GetCatalogStatusRequest\x1a#.psmith.v1.GetCatalogStatusResponse\x12^\n" +
+	"\x10GetCatalogStatus\x12\".psmith.v1.GetCatalogStatusRequest\x1a#.psmith.v1.GetCatalogStatusResponse\x12d\n" +
+	"\x13StartProviderSignIn\x12%.psmith.v1.StartProviderSignInRequest\x1a&.psmith.v1.StartProviderSignInResponse\x12m\n" +
+	"\x16CompleteProviderSignIn\x12(.psmith.v1.CompleteProviderSignInRequest\x1a).psmith.v1.CompleteProviderSignInResponse\x12^\n" +
 	"\x11ListProviderCosts\x12#.psmith.v1.ListProviderCostsRequest\x1a$.psmith.v1.ListProviderCostsResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
 
 var (
@@ -3047,7 +3301,7 @@ func file_psmith_v1_model_providers_proto_rawDescGZIP() []byte {
 }
 
 var file_psmith_v1_model_providers_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_psmith_v1_model_providers_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
+var file_psmith_v1_model_providers_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
 var file_psmith_v1_model_providers_proto_goTypes = []any{
 	(ProbeOutcome)(0),                        // 0: psmith.v1.ProbeOutcome
 	(*ListProviderTypesRequest)(nil),         // 1: psmith.v1.ListProviderTypesRequest
@@ -3098,103 +3352,113 @@ var file_psmith_v1_model_providers_proto_goTypes = []any{
 	(*CapabilityProbeResult)(nil),            // 46: psmith.v1.CapabilityProbeResult
 	(*ProbeUserModelRequest)(nil),            // 47: psmith.v1.ProbeUserModelRequest
 	(*ProbeUserModelResponse)(nil),           // 48: psmith.v1.ProbeUserModelResponse
-	(*ProviderType)(nil),                     // 49: psmith.v1.ProviderType
-	(*ProviderTemplate)(nil),                 // 50: psmith.v1.ProviderTemplate
-	(*UserModelProvider)(nil),                // 51: psmith.v1.UserModelProvider
-	(*UserModel)(nil),                        // 52: psmith.v1.UserModel
-	(*CallSettings)(nil),                     // 53: psmith.v1.CallSettings
-	(*ModelPricing)(nil),                     // 54: psmith.v1.ModelPricing
-	(*ModelCapabilities)(nil),                // 55: psmith.v1.ModelCapabilities
-	(MetadataSource)(0),                      // 56: psmith.v1.MetadataSource
-	(*timestamppb.Timestamp)(nil),            // 57: google.protobuf.Timestamp
+	(*StartProviderSignInRequest)(nil),       // 49: psmith.v1.StartProviderSignInRequest
+	(*StartProviderSignInResponse)(nil),      // 50: psmith.v1.StartProviderSignInResponse
+	(*CompleteProviderSignInRequest)(nil),    // 51: psmith.v1.CompleteProviderSignInRequest
+	(*CompleteProviderSignInResponse)(nil),   // 52: psmith.v1.CompleteProviderSignInResponse
+	(*ProviderType)(nil),                     // 53: psmith.v1.ProviderType
+	(*ProviderTemplate)(nil),                 // 54: psmith.v1.ProviderTemplate
+	(*UserModelProvider)(nil),                // 55: psmith.v1.UserModelProvider
+	(*UserModel)(nil),                        // 56: psmith.v1.UserModel
+	(*CallSettings)(nil),                     // 57: psmith.v1.CallSettings
+	(*ModelPricing)(nil),                     // 58: psmith.v1.ModelPricing
+	(*ModelCapabilities)(nil),                // 59: psmith.v1.ModelCapabilities
+	(MetadataSource)(0),                      // 60: psmith.v1.MetadataSource
+	(*timestamppb.Timestamp)(nil),            // 61: google.protobuf.Timestamp
 }
 var file_psmith_v1_model_providers_proto_depIdxs = []int32{
-	49, // 0: psmith.v1.ListProviderTypesResponse.types:type_name -> psmith.v1.ProviderType
-	50, // 1: psmith.v1.ListProviderTemplatesResponse.templates:type_name -> psmith.v1.ProviderTemplate
-	51, // 2: psmith.v1.CreateUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
-	51, // 3: psmith.v1.ListUserModelProvidersResponse.providers:type_name -> psmith.v1.UserModelProvider
-	51, // 4: psmith.v1.GetUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
-	52, // 5: psmith.v1.GetUserModelProviderResponse.enabled_models:type_name -> psmith.v1.UserModel
-	52, // 6: psmith.v1.GetUserModelProviderResponse.disabled_models:type_name -> psmith.v1.UserModel
-	53, // 7: psmith.v1.UpdateUserModelProviderRequest.default_settings:type_name -> psmith.v1.CallSettings
-	51, // 8: psmith.v1.UpdateUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
+	53, // 0: psmith.v1.ListProviderTypesResponse.types:type_name -> psmith.v1.ProviderType
+	54, // 1: psmith.v1.ListProviderTemplatesResponse.templates:type_name -> psmith.v1.ProviderTemplate
+	55, // 2: psmith.v1.CreateUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
+	55, // 3: psmith.v1.ListUserModelProvidersResponse.providers:type_name -> psmith.v1.UserModelProvider
+	55, // 4: psmith.v1.GetUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
+	56, // 5: psmith.v1.GetUserModelProviderResponse.enabled_models:type_name -> psmith.v1.UserModel
+	56, // 6: psmith.v1.GetUserModelProviderResponse.disabled_models:type_name -> psmith.v1.UserModel
+	57, // 7: psmith.v1.UpdateUserModelProviderRequest.default_settings:type_name -> psmith.v1.CallSettings
+	55, // 8: psmith.v1.UpdateUserModelProviderResponse.provider:type_name -> psmith.v1.UserModelProvider
 	17, // 9: psmith.v1.DiscoverModelsResponse.models:type_name -> psmith.v1.DiscoveredModel
-	54, // 10: psmith.v1.DiscoveredModel.pricing:type_name -> psmith.v1.ModelPricing
-	55, // 11: psmith.v1.DiscoveredModel.capabilities:type_name -> psmith.v1.ModelCapabilities
-	56, // 12: psmith.v1.DiscoveredModel.metadata_source:type_name -> psmith.v1.MetadataSource
-	52, // 13: psmith.v1.EnableModelsResponse.enabled:type_name -> psmith.v1.UserModel
-	52, // 14: psmith.v1.ListUserModelsResponse.models:type_name -> psmith.v1.UserModel
-	51, // 15: psmith.v1.UserModelEntry.provider:type_name -> psmith.v1.UserModelProvider
-	52, // 16: psmith.v1.UserModelEntry.model:type_name -> psmith.v1.UserModel
+	58, // 10: psmith.v1.DiscoveredModel.pricing:type_name -> psmith.v1.ModelPricing
+	59, // 11: psmith.v1.DiscoveredModel.capabilities:type_name -> psmith.v1.ModelCapabilities
+	60, // 12: psmith.v1.DiscoveredModel.metadata_source:type_name -> psmith.v1.MetadataSource
+	56, // 13: psmith.v1.EnableModelsResponse.enabled:type_name -> psmith.v1.UserModel
+	56, // 14: psmith.v1.ListUserModelsResponse.models:type_name -> psmith.v1.UserModel
+	55, // 15: psmith.v1.UserModelEntry.provider:type_name -> psmith.v1.UserModelProvider
+	56, // 16: psmith.v1.UserModelEntry.model:type_name -> psmith.v1.UserModel
 	25, // 17: psmith.v1.ListAllUserModelsResponse.entries:type_name -> psmith.v1.UserModelEntry
-	52, // 18: psmith.v1.ToggleUserModelFavoriteResponse.model:type_name -> psmith.v1.UserModel
-	53, // 19: psmith.v1.UpdateUserModelRequest.default_settings:type_name -> psmith.v1.CallSettings
-	54, // 20: psmith.v1.UpdateUserModelRequest.pricing:type_name -> psmith.v1.ModelPricing
-	55, // 21: psmith.v1.UpdateUserModelRequest.capabilities:type_name -> psmith.v1.ModelCapabilities
-	52, // 22: psmith.v1.UpdateUserModelResponse.user_model:type_name -> psmith.v1.UserModel
-	52, // 23: psmith.v1.RefreshUserModelMetadataResponse.user_model:type_name -> psmith.v1.UserModel
-	54, // 24: psmith.v1.AddManualModelRequest.pricing:type_name -> psmith.v1.ModelPricing
-	55, // 25: psmith.v1.AddManualModelRequest.capabilities:type_name -> psmith.v1.ModelCapabilities
-	53, // 26: psmith.v1.AddManualModelRequest.default_settings:type_name -> psmith.v1.CallSettings
-	52, // 27: psmith.v1.AddManualModelResponse.user_model:type_name -> psmith.v1.UserModel
-	53, // 28: psmith.v1.TestUserModelRequest.call_settings:type_name -> psmith.v1.CallSettings
-	57, // 29: psmith.v1.RefreshModelCatalogResponse.fetched_at:type_name -> google.protobuf.Timestamp
-	57, // 30: psmith.v1.GetCatalogStatusResponse.last_refresh_at:type_name -> google.protobuf.Timestamp
-	57, // 31: psmith.v1.ListProviderCostsRequest.since:type_name -> google.protobuf.Timestamp
-	57, // 32: psmith.v1.ListProviderCostsRequest.until:type_name -> google.protobuf.Timestamp
+	56, // 18: psmith.v1.ToggleUserModelFavoriteResponse.model:type_name -> psmith.v1.UserModel
+	57, // 19: psmith.v1.UpdateUserModelRequest.default_settings:type_name -> psmith.v1.CallSettings
+	58, // 20: psmith.v1.UpdateUserModelRequest.pricing:type_name -> psmith.v1.ModelPricing
+	59, // 21: psmith.v1.UpdateUserModelRequest.capabilities:type_name -> psmith.v1.ModelCapabilities
+	56, // 22: psmith.v1.UpdateUserModelResponse.user_model:type_name -> psmith.v1.UserModel
+	56, // 23: psmith.v1.RefreshUserModelMetadataResponse.user_model:type_name -> psmith.v1.UserModel
+	58, // 24: psmith.v1.AddManualModelRequest.pricing:type_name -> psmith.v1.ModelPricing
+	59, // 25: psmith.v1.AddManualModelRequest.capabilities:type_name -> psmith.v1.ModelCapabilities
+	57, // 26: psmith.v1.AddManualModelRequest.default_settings:type_name -> psmith.v1.CallSettings
+	56, // 27: psmith.v1.AddManualModelResponse.user_model:type_name -> psmith.v1.UserModel
+	57, // 28: psmith.v1.TestUserModelRequest.call_settings:type_name -> psmith.v1.CallSettings
+	61, // 29: psmith.v1.RefreshModelCatalogResponse.fetched_at:type_name -> google.protobuf.Timestamp
+	61, // 30: psmith.v1.GetCatalogStatusResponse.last_refresh_at:type_name -> google.protobuf.Timestamp
+	61, // 31: psmith.v1.ListProviderCostsRequest.since:type_name -> google.protobuf.Timestamp
+	61, // 32: psmith.v1.ListProviderCostsRequest.until:type_name -> google.protobuf.Timestamp
 	45, // 33: psmith.v1.ListProviderCostsResponse.providers:type_name -> psmith.v1.ProviderCost
 	0,  // 34: psmith.v1.CapabilityProbeResult.outcome:type_name -> psmith.v1.ProbeOutcome
 	46, // 35: psmith.v1.ProbeUserModelResponse.results:type_name -> psmith.v1.CapabilityProbeResult
-	55, // 36: psmith.v1.ProbeUserModelResponse.capabilities:type_name -> psmith.v1.ModelCapabilities
-	1,  // 37: psmith.v1.ModelProvidersService.ListProviderTypes:input_type -> psmith.v1.ListProviderTypesRequest
-	3,  // 38: psmith.v1.ModelProvidersService.ListProviderTemplates:input_type -> psmith.v1.ListProviderTemplatesRequest
-	5,  // 39: psmith.v1.ModelProvidersService.CreateUserModelProvider:input_type -> psmith.v1.CreateUserModelProviderRequest
-	7,  // 40: psmith.v1.ModelProvidersService.ListUserModelProviders:input_type -> psmith.v1.ListUserModelProvidersRequest
-	9,  // 41: psmith.v1.ModelProvidersService.GetUserModelProvider:input_type -> psmith.v1.GetUserModelProviderRequest
-	11, // 42: psmith.v1.ModelProvidersService.UpdateUserModelProvider:input_type -> psmith.v1.UpdateUserModelProviderRequest
-	13, // 43: psmith.v1.ModelProvidersService.DeleteUserModelProvider:input_type -> psmith.v1.DeleteUserModelProviderRequest
-	15, // 44: psmith.v1.ModelProvidersService.DiscoverModels:input_type -> psmith.v1.DiscoverModelsRequest
-	18, // 45: psmith.v1.ModelProvidersService.EnableModels:input_type -> psmith.v1.EnableModelsRequest
-	20, // 46: psmith.v1.ModelProvidersService.DisableModels:input_type -> psmith.v1.DisableModelsRequest
-	22, // 47: psmith.v1.ModelProvidersService.ListUserModels:input_type -> psmith.v1.ListUserModelsRequest
-	24, // 48: psmith.v1.ModelProvidersService.ListAllUserModels:input_type -> psmith.v1.ListAllUserModelsRequest
-	27, // 49: psmith.v1.ModelProvidersService.ToggleUserModelFavorite:input_type -> psmith.v1.ToggleUserModelFavoriteRequest
-	29, // 50: psmith.v1.ModelProvidersService.UpdateUserModel:input_type -> psmith.v1.UpdateUserModelRequest
-	31, // 51: psmith.v1.ModelProvidersService.RefreshUserModelMetadata:input_type -> psmith.v1.RefreshUserModelMetadataRequest
-	33, // 52: psmith.v1.ModelProvidersService.AddManualModel:input_type -> psmith.v1.AddManualModelRequest
-	35, // 53: psmith.v1.ModelProvidersService.TestUserModelProvider:input_type -> psmith.v1.TestUserModelProviderRequest
-	37, // 54: psmith.v1.ModelProvidersService.TestUserModel:input_type -> psmith.v1.TestUserModelRequest
-	47, // 55: psmith.v1.ModelProvidersService.ProbeUserModel:input_type -> psmith.v1.ProbeUserModelRequest
-	39, // 56: psmith.v1.ModelProvidersService.RefreshModelCatalog:input_type -> psmith.v1.RefreshModelCatalogRequest
-	41, // 57: psmith.v1.ModelProvidersService.GetCatalogStatus:input_type -> psmith.v1.GetCatalogStatusRequest
-	43, // 58: psmith.v1.ModelProvidersService.ListProviderCosts:input_type -> psmith.v1.ListProviderCostsRequest
-	2,  // 59: psmith.v1.ModelProvidersService.ListProviderTypes:output_type -> psmith.v1.ListProviderTypesResponse
-	4,  // 60: psmith.v1.ModelProvidersService.ListProviderTemplates:output_type -> psmith.v1.ListProviderTemplatesResponse
-	6,  // 61: psmith.v1.ModelProvidersService.CreateUserModelProvider:output_type -> psmith.v1.CreateUserModelProviderResponse
-	8,  // 62: psmith.v1.ModelProvidersService.ListUserModelProviders:output_type -> psmith.v1.ListUserModelProvidersResponse
-	10, // 63: psmith.v1.ModelProvidersService.GetUserModelProvider:output_type -> psmith.v1.GetUserModelProviderResponse
-	12, // 64: psmith.v1.ModelProvidersService.UpdateUserModelProvider:output_type -> psmith.v1.UpdateUserModelProviderResponse
-	14, // 65: psmith.v1.ModelProvidersService.DeleteUserModelProvider:output_type -> psmith.v1.DeleteUserModelProviderResponse
-	16, // 66: psmith.v1.ModelProvidersService.DiscoverModels:output_type -> psmith.v1.DiscoverModelsResponse
-	19, // 67: psmith.v1.ModelProvidersService.EnableModels:output_type -> psmith.v1.EnableModelsResponse
-	21, // 68: psmith.v1.ModelProvidersService.DisableModels:output_type -> psmith.v1.DisableModelsResponse
-	23, // 69: psmith.v1.ModelProvidersService.ListUserModels:output_type -> psmith.v1.ListUserModelsResponse
-	26, // 70: psmith.v1.ModelProvidersService.ListAllUserModels:output_type -> psmith.v1.ListAllUserModelsResponse
-	28, // 71: psmith.v1.ModelProvidersService.ToggleUserModelFavorite:output_type -> psmith.v1.ToggleUserModelFavoriteResponse
-	30, // 72: psmith.v1.ModelProvidersService.UpdateUserModel:output_type -> psmith.v1.UpdateUserModelResponse
-	32, // 73: psmith.v1.ModelProvidersService.RefreshUserModelMetadata:output_type -> psmith.v1.RefreshUserModelMetadataResponse
-	34, // 74: psmith.v1.ModelProvidersService.AddManualModel:output_type -> psmith.v1.AddManualModelResponse
-	36, // 75: psmith.v1.ModelProvidersService.TestUserModelProvider:output_type -> psmith.v1.TestUserModelProviderResponse
-	38, // 76: psmith.v1.ModelProvidersService.TestUserModel:output_type -> psmith.v1.TestUserModelResponse
-	48, // 77: psmith.v1.ModelProvidersService.ProbeUserModel:output_type -> psmith.v1.ProbeUserModelResponse
-	40, // 78: psmith.v1.ModelProvidersService.RefreshModelCatalog:output_type -> psmith.v1.RefreshModelCatalogResponse
-	42, // 79: psmith.v1.ModelProvidersService.GetCatalogStatus:output_type -> psmith.v1.GetCatalogStatusResponse
-	44, // 80: psmith.v1.ModelProvidersService.ListProviderCosts:output_type -> psmith.v1.ListProviderCostsResponse
-	59, // [59:81] is the sub-list for method output_type
-	37, // [37:59] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	59, // 36: psmith.v1.ProbeUserModelResponse.capabilities:type_name -> psmith.v1.ModelCapabilities
+	61, // 37: psmith.v1.StartProviderSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	55, // 38: psmith.v1.CompleteProviderSignInResponse.provider:type_name -> psmith.v1.UserModelProvider
+	1,  // 39: psmith.v1.ModelProvidersService.ListProviderTypes:input_type -> psmith.v1.ListProviderTypesRequest
+	3,  // 40: psmith.v1.ModelProvidersService.ListProviderTemplates:input_type -> psmith.v1.ListProviderTemplatesRequest
+	5,  // 41: psmith.v1.ModelProvidersService.CreateUserModelProvider:input_type -> psmith.v1.CreateUserModelProviderRequest
+	7,  // 42: psmith.v1.ModelProvidersService.ListUserModelProviders:input_type -> psmith.v1.ListUserModelProvidersRequest
+	9,  // 43: psmith.v1.ModelProvidersService.GetUserModelProvider:input_type -> psmith.v1.GetUserModelProviderRequest
+	11, // 44: psmith.v1.ModelProvidersService.UpdateUserModelProvider:input_type -> psmith.v1.UpdateUserModelProviderRequest
+	13, // 45: psmith.v1.ModelProvidersService.DeleteUserModelProvider:input_type -> psmith.v1.DeleteUserModelProviderRequest
+	15, // 46: psmith.v1.ModelProvidersService.DiscoverModels:input_type -> psmith.v1.DiscoverModelsRequest
+	18, // 47: psmith.v1.ModelProvidersService.EnableModels:input_type -> psmith.v1.EnableModelsRequest
+	20, // 48: psmith.v1.ModelProvidersService.DisableModels:input_type -> psmith.v1.DisableModelsRequest
+	22, // 49: psmith.v1.ModelProvidersService.ListUserModels:input_type -> psmith.v1.ListUserModelsRequest
+	24, // 50: psmith.v1.ModelProvidersService.ListAllUserModels:input_type -> psmith.v1.ListAllUserModelsRequest
+	27, // 51: psmith.v1.ModelProvidersService.ToggleUserModelFavorite:input_type -> psmith.v1.ToggleUserModelFavoriteRequest
+	29, // 52: psmith.v1.ModelProvidersService.UpdateUserModel:input_type -> psmith.v1.UpdateUserModelRequest
+	31, // 53: psmith.v1.ModelProvidersService.RefreshUserModelMetadata:input_type -> psmith.v1.RefreshUserModelMetadataRequest
+	33, // 54: psmith.v1.ModelProvidersService.AddManualModel:input_type -> psmith.v1.AddManualModelRequest
+	35, // 55: psmith.v1.ModelProvidersService.TestUserModelProvider:input_type -> psmith.v1.TestUserModelProviderRequest
+	37, // 56: psmith.v1.ModelProvidersService.TestUserModel:input_type -> psmith.v1.TestUserModelRequest
+	47, // 57: psmith.v1.ModelProvidersService.ProbeUserModel:input_type -> psmith.v1.ProbeUserModelRequest
+	39, // 58: psmith.v1.ModelProvidersService.RefreshModelCatalog:input_type -> psmith.v1.RefreshModelCatalogRequest
+	41, // 59: psmith.v1.ModelProvidersService.GetCatalogStatus:input_type -> psmith.v1.GetCatalogStatusRequest
+	49, // 60: psmith.v1.ModelProvidersService.StartProviderSignIn:input_type -> psmith.v1.StartProviderSignInRequest
+	51, // 61: psmith.v1.ModelProvidersService.CompleteProviderSignIn:input_type -> psmith.v1.CompleteProviderSignInRequest
+	43, // 62: psmith.v1.ModelProvidersService.ListProviderCosts:input_type -> psmith.v1.ListProviderCostsRequest
+	2,  // 63: psmith.v1.ModelProvidersService.ListProviderTypes:output_type -> psmith.v1.ListProviderTypesResponse
+	4,  // 64: psmith.v1.ModelProvidersService.ListProviderTemplates:output_type -> psmith.v1.ListProviderTemplatesResponse
+	6,  // 65: psmith.v1.ModelProvidersService.CreateUserModelProvider:output_type -> psmith.v1.CreateUserModelProviderResponse
+	8,  // 66: psmith.v1.ModelProvidersService.ListUserModelProviders:output_type -> psmith.v1.ListUserModelProvidersResponse
+	10, // 67: psmith.v1.ModelProvidersService.GetUserModelProvider:output_type -> psmith.v1.GetUserModelProviderResponse
+	12, // 68: psmith.v1.ModelProvidersService.UpdateUserModelProvider:output_type -> psmith.v1.UpdateUserModelProviderResponse
+	14, // 69: psmith.v1.ModelProvidersService.DeleteUserModelProvider:output_type -> psmith.v1.DeleteUserModelProviderResponse
+	16, // 70: psmith.v1.ModelProvidersService.DiscoverModels:output_type -> psmith.v1.DiscoverModelsResponse
+	19, // 71: psmith.v1.ModelProvidersService.EnableModels:output_type -> psmith.v1.EnableModelsResponse
+	21, // 72: psmith.v1.ModelProvidersService.DisableModels:output_type -> psmith.v1.DisableModelsResponse
+	23, // 73: psmith.v1.ModelProvidersService.ListUserModels:output_type -> psmith.v1.ListUserModelsResponse
+	26, // 74: psmith.v1.ModelProvidersService.ListAllUserModels:output_type -> psmith.v1.ListAllUserModelsResponse
+	28, // 75: psmith.v1.ModelProvidersService.ToggleUserModelFavorite:output_type -> psmith.v1.ToggleUserModelFavoriteResponse
+	30, // 76: psmith.v1.ModelProvidersService.UpdateUserModel:output_type -> psmith.v1.UpdateUserModelResponse
+	32, // 77: psmith.v1.ModelProvidersService.RefreshUserModelMetadata:output_type -> psmith.v1.RefreshUserModelMetadataResponse
+	34, // 78: psmith.v1.ModelProvidersService.AddManualModel:output_type -> psmith.v1.AddManualModelResponse
+	36, // 79: psmith.v1.ModelProvidersService.TestUserModelProvider:output_type -> psmith.v1.TestUserModelProviderResponse
+	38, // 80: psmith.v1.ModelProvidersService.TestUserModel:output_type -> psmith.v1.TestUserModelResponse
+	48, // 81: psmith.v1.ModelProvidersService.ProbeUserModel:output_type -> psmith.v1.ProbeUserModelResponse
+	40, // 82: psmith.v1.ModelProvidersService.RefreshModelCatalog:output_type -> psmith.v1.RefreshModelCatalogResponse
+	42, // 83: psmith.v1.ModelProvidersService.GetCatalogStatus:output_type -> psmith.v1.GetCatalogStatusResponse
+	50, // 84: psmith.v1.ModelProvidersService.StartProviderSignIn:output_type -> psmith.v1.StartProviderSignInResponse
+	52, // 85: psmith.v1.ModelProvidersService.CompleteProviderSignIn:output_type -> psmith.v1.CompleteProviderSignInResponse
+	44, // 86: psmith.v1.ModelProvidersService.ListProviderCosts:output_type -> psmith.v1.ListProviderCostsResponse
+	63, // [63:87] is the sub-list for method output_type
+	39, // [39:63] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_psmith_v1_model_providers_proto_init() }
@@ -3210,13 +3474,14 @@ func file_psmith_v1_model_providers_proto_init() {
 	file_psmith_v1_model_providers_proto_msgTypes[36].OneofWrappers = []any{}
 	file_psmith_v1_model_providers_proto_msgTypes[41].OneofWrappers = []any{}
 	file_psmith_v1_model_providers_proto_msgTypes[42].OneofWrappers = []any{}
+	file_psmith_v1_model_providers_proto_msgTypes[48].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psmith_v1_model_providers_proto_rawDesc), len(file_psmith_v1_model_providers_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   48,
+			NumMessages:   52,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

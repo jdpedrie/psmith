@@ -181,4 +181,48 @@ struct SelectionModeTests {
         #expect(hosted.window.firstResponder === view)
         #expect(hosted.model.selectingTextMessageID == "msg-assistant-1")
     }
+
+    /// Select Text from a message's menu, then the text view is the one
+    /// that hears the mouse: nothing on the row sits over it or takes the
+    /// press first. (On iOS a row gesture did, and selection never started.)
+    ///
+    /// Asked of the view tree, not played through the mouse: a text view
+    /// tracks a press in its own loop, reading the rest of the gesture from
+    /// the app's event queue, and events queued for it stop the test
+    /// process's run loop some seconds later.
+    @Test
+    func afterSelectTextFromTheMenuTheTextViewTakesTheMouseAndCanSelectAndCopy() throws {
+        let hosted = hostConversation()
+        defer { hosted.window.orderOut(nil) }
+        // What the menu's Select Text does.
+        hosted.model.selectingTextMessageID = "msg-assistant-1"
+        hosted.settle()
+        let view = try #require(hosted.selectionView)
+        let layout = try #require(view.layoutManager), container = try #require(view.textContainer)
+        let text = view.string as NSString
+        #expect(view.isSelectable)
+        #expect(hosted.window.firstResponder === view, "⌘C and ⌘A go to the text view without a click")
+
+        // A press anywhere on the text lands on the text view itself.
+        let root = try #require(hosted.window.contentView)
+        for index in [0, text.length / 2, text.length - 1] {
+            let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
+            let r = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            let inWindow = view.convert(NSPoint(x: r.midX + view.textContainerOrigin.x, y: r.midY + view.textContainerOrigin.y), to: nil)
+            let hit = root.hitTest(root.superview?.convert(inWindow, from: nil) ?? inWindow)
+            #expect(hit === view, "character \(index) is covered by \(String(describing: hit.map { type(of: $0) }))")
+        }
+
+        // What a double-click selects there, and that it can be copied.
+        let word = text.range(of: "plan")
+        try #require(word.location != NSNotFound, "the sample has the word")
+        let proposed = view.selectionRange(forProposedRange: NSRange(location: word.location + 1, length: 0), granularity: .selectByWord)
+        #expect(text.substring(with: proposed) == "plan")
+        view.setSelectedRange(proposed)
+        let copy = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        #expect(view.validateMenuItem(copy), "Copy is on with a selection")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(!view.validateMenuItem(copy), "and off without one")
+        #expect(hosted.model.selectingTextMessageID == "msg-assistant-1", "still in selection mode")
+    }
 }

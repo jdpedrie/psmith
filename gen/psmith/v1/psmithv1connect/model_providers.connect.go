@@ -96,6 +96,12 @@ const (
 	// ModelProvidersServiceGetCatalogStatusProcedure is the fully-qualified name of the
 	// ModelProvidersService's GetCatalogStatus RPC.
 	ModelProvidersServiceGetCatalogStatusProcedure = "/psmith.v1.ModelProvidersService/GetCatalogStatus"
+	// ModelProvidersServiceStartProviderSignInProcedure is the fully-qualified name of the
+	// ModelProvidersService's StartProviderSignIn RPC.
+	ModelProvidersServiceStartProviderSignInProcedure = "/psmith.v1.ModelProvidersService/StartProviderSignIn"
+	// ModelProvidersServiceCompleteProviderSignInProcedure is the fully-qualified name of the
+	// ModelProvidersService's CompleteProviderSignIn RPC.
+	ModelProvidersServiceCompleteProviderSignInProcedure = "/psmith.v1.ModelProvidersService/CompleteProviderSignIn"
 	// ModelProvidersServiceListProviderCostsProcedure is the fully-qualified name of the
 	// ModelProvidersService's ListProviderCosts RPC.
 	ModelProvidersServiceListProviderCostsProcedure = "/psmith.v1.ModelProvidersService/ListProviderCosts"
@@ -174,6 +180,13 @@ type ModelProvidersServiceClient interface {
 	// configured provider — including providers with zero events to date so
 	// the UI can render "$0.0000" rather than silently hiding them. Drives
 	// the iOS Settings → Cost screen.
+	// Begins connecting a provider by signing in. Returns the address to open
+	// in a browser; the client catches the redirect and passes it to
+	// CompleteProviderSignIn. See docs/design/provider-sign-in.md.
+	StartProviderSignIn(context.Context, *connect.Request[v1.StartProviderSignInRequest]) (*connect.Response[v1.StartProviderSignInResponse], error)
+	// Finishes a sign-in: exchanges the code and creates the provider, or
+	// updates the one named at Start.
+	CompleteProviderSignIn(context.Context, *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error)
 	ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error)
 }
 
@@ -314,6 +327,18 @@ func NewModelProvidersServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(modelProvidersServiceMethods.ByName("GetCatalogStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		startProviderSignIn: connect.NewClient[v1.StartProviderSignInRequest, v1.StartProviderSignInResponse](
+			httpClient,
+			baseURL+ModelProvidersServiceStartProviderSignInProcedure,
+			connect.WithSchema(modelProvidersServiceMethods.ByName("StartProviderSignIn")),
+			connect.WithClientOptions(opts...),
+		),
+		completeProviderSignIn: connect.NewClient[v1.CompleteProviderSignInRequest, v1.CompleteProviderSignInResponse](
+			httpClient,
+			baseURL+ModelProvidersServiceCompleteProviderSignInProcedure,
+			connect.WithSchema(modelProvidersServiceMethods.ByName("CompleteProviderSignIn")),
+			connect.WithClientOptions(opts...),
+		),
 		listProviderCosts: connect.NewClient[v1.ListProviderCostsRequest, v1.ListProviderCostsResponse](
 			httpClient,
 			baseURL+ModelProvidersServiceListProviderCostsProcedure,
@@ -346,6 +371,8 @@ type modelProvidersServiceClient struct {
 	probeUserModel           *connect.Client[v1.ProbeUserModelRequest, v1.ProbeUserModelResponse]
 	refreshModelCatalog      *connect.Client[v1.RefreshModelCatalogRequest, v1.RefreshModelCatalogResponse]
 	getCatalogStatus         *connect.Client[v1.GetCatalogStatusRequest, v1.GetCatalogStatusResponse]
+	startProviderSignIn      *connect.Client[v1.StartProviderSignInRequest, v1.StartProviderSignInResponse]
+	completeProviderSignIn   *connect.Client[v1.CompleteProviderSignInRequest, v1.CompleteProviderSignInResponse]
 	listProviderCosts        *connect.Client[v1.ListProviderCostsRequest, v1.ListProviderCostsResponse]
 }
 
@@ -454,6 +481,16 @@ func (c *modelProvidersServiceClient) GetCatalogStatus(ctx context.Context, req 
 	return c.getCatalogStatus.CallUnary(ctx, req)
 }
 
+// StartProviderSignIn calls psmith.v1.ModelProvidersService.StartProviderSignIn.
+func (c *modelProvidersServiceClient) StartProviderSignIn(ctx context.Context, req *connect.Request[v1.StartProviderSignInRequest]) (*connect.Response[v1.StartProviderSignInResponse], error) {
+	return c.startProviderSignIn.CallUnary(ctx, req)
+}
+
+// CompleteProviderSignIn calls psmith.v1.ModelProvidersService.CompleteProviderSignIn.
+func (c *modelProvidersServiceClient) CompleteProviderSignIn(ctx context.Context, req *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error) {
+	return c.completeProviderSignIn.CallUnary(ctx, req)
+}
+
 // ListProviderCosts calls psmith.v1.ModelProvidersService.ListProviderCosts.
 func (c *modelProvidersServiceClient) ListProviderCosts(ctx context.Context, req *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error) {
 	return c.listProviderCosts.CallUnary(ctx, req)
@@ -532,6 +569,13 @@ type ModelProvidersServiceHandler interface {
 	// configured provider — including providers with zero events to date so
 	// the UI can render "$0.0000" rather than silently hiding them. Drives
 	// the iOS Settings → Cost screen.
+	// Begins connecting a provider by signing in. Returns the address to open
+	// in a browser; the client catches the redirect and passes it to
+	// CompleteProviderSignIn. See docs/design/provider-sign-in.md.
+	StartProviderSignIn(context.Context, *connect.Request[v1.StartProviderSignInRequest]) (*connect.Response[v1.StartProviderSignInResponse], error)
+	// Finishes a sign-in: exchanges the code and creates the provider, or
+	// updates the one named at Start.
+	CompleteProviderSignIn(context.Context, *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error)
 	ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error)
 }
 
@@ -668,6 +712,18 @@ func NewModelProvidersServiceHandler(svc ModelProvidersServiceHandler, opts ...c
 		connect.WithSchema(modelProvidersServiceMethods.ByName("GetCatalogStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	modelProvidersServiceStartProviderSignInHandler := connect.NewUnaryHandler(
+		ModelProvidersServiceStartProviderSignInProcedure,
+		svc.StartProviderSignIn,
+		connect.WithSchema(modelProvidersServiceMethods.ByName("StartProviderSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
+	modelProvidersServiceCompleteProviderSignInHandler := connect.NewUnaryHandler(
+		ModelProvidersServiceCompleteProviderSignInProcedure,
+		svc.CompleteProviderSignIn,
+		connect.WithSchema(modelProvidersServiceMethods.ByName("CompleteProviderSignIn")),
+		connect.WithHandlerOptions(opts...),
+	)
 	modelProvidersServiceListProviderCostsHandler := connect.NewUnaryHandler(
 		ModelProvidersServiceListProviderCostsProcedure,
 		svc.ListProviderCosts,
@@ -718,6 +774,10 @@ func NewModelProvidersServiceHandler(svc ModelProvidersServiceHandler, opts ...c
 			modelProvidersServiceRefreshModelCatalogHandler.ServeHTTP(w, r)
 		case ModelProvidersServiceGetCatalogStatusProcedure:
 			modelProvidersServiceGetCatalogStatusHandler.ServeHTTP(w, r)
+		case ModelProvidersServiceStartProviderSignInProcedure:
+			modelProvidersServiceStartProviderSignInHandler.ServeHTTP(w, r)
+		case ModelProvidersServiceCompleteProviderSignInProcedure:
+			modelProvidersServiceCompleteProviderSignInHandler.ServeHTTP(w, r)
 		case ModelProvidersServiceListProviderCostsProcedure:
 			modelProvidersServiceListProviderCostsHandler.ServeHTTP(w, r)
 		default:
@@ -811,6 +871,14 @@ func (UnimplementedModelProvidersServiceHandler) RefreshModelCatalog(context.Con
 
 func (UnimplementedModelProvidersServiceHandler) GetCatalogStatus(context.Context, *connect.Request[v1.GetCatalogStatusRequest]) (*connect.Response[v1.GetCatalogStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.GetCatalogStatus is not implemented"))
+}
+
+func (UnimplementedModelProvidersServiceHandler) StartProviderSignIn(context.Context, *connect.Request[v1.StartProviderSignInRequest]) (*connect.Response[v1.StartProviderSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.StartProviderSignIn is not implemented"))
+}
+
+func (UnimplementedModelProvidersServiceHandler) CompleteProviderSignIn(context.Context, *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.CompleteProviderSignIn is not implemented"))
 }
 
 func (UnimplementedModelProvidersServiceHandler) ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error) {

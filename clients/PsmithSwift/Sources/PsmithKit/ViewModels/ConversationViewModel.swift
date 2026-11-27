@@ -188,6 +188,11 @@ public final class ConversationViewModel {
     /// snapping shut on the StreamingRow → MessageRow view-tree swap.
     public var streamingThinkingExpanded: Bool = false
 
+    /// The live reply's thinking, folded away by the user while the model
+    /// is still thinking. Clients that show thinking as it arrives read
+    /// this; it lasts for the one reply.
+    public var liveThinkingFolded: Bool = false
+
     /// Open/closed state for thinking disclosures on historical messages,
     /// keyed by message id. A `Set` of "currently expanded ids" is the
     /// minimal shape — absence == collapsed (the common case). Persisted
@@ -1423,10 +1428,18 @@ public final class ConversationViewModel {
     public func prepareCompactView() async {
         preparingCompactView = true
         defer { preparingCompactView = false }
+        // The form is on screen while the profile loads. Whatever the user
+        // changes in that time is theirs and the profile's values yield.
+        let guideAtStart = compactPromptDraft
+        let providerAtStart = compactProviderID
+        let modelAtStart = compactModelID
         do {
             let (_, resolved) = try await client.profiles.get(id: conversation.profileID, resolve: true)
             guard let resolved else { return }
-            compactPromptDraft = resolved.compressionGuide ?? ""
+            if compactPromptDraft == guideAtStart {
+                compactPromptDraft = resolved.compressionGuide ?? ""
+            }
+            guard compactProviderID == providerAtStart, compactModelID == modelAtStart else { return }
             if let p = resolved.compressionProviderID, !p.isEmpty,
                let m = resolved.compressionModelID, !m.isEmpty {
                 compactProviderID = p
@@ -2047,6 +2060,7 @@ public final class ConversationViewModel {
             expandedThinkingMessageIDs.insert(resultID)
         }
         streamingThinkingExpanded = false
+        liveThinkingFolded = false
 
         // ---- Atomic streamed-to-settled swap ----
         //

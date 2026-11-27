@@ -66,6 +66,8 @@ designed to be reusable but no iOS app exists yet.
   - `ConversationViewModelTests.swift`
   - `ProfilesViewModelTests.swift`
   - `ProvidersViewModelTests.swift`
+  - `ProviderSignInTests.swift` (sign-in end to end against `cmd/fake-provider-auth`; see `TestPsmithdServer.sharedWithProviderAuth()`)
+  - `LoopbackCallbackListenerTests.swift`
   - `IntegrationFlowTests.swift` (cross-ViewModel flows)
 
 ### Coverage matrix
@@ -457,6 +459,12 @@ Event tests in an offscreen titled window (a borderless window drops synthetic s
 
 `SelectionModeTests` (same target) deliver real mouse and key events to an offscreen window hosting the conversation: a drag across paragraphs enters selection mode and selects across them with key focus, Escape and a click into the composer leave the mode, and a composer update does not pull focus out of a selection.
 
+`SelectionModeTests` also enter selection mode the way the message menu does and check that the text view is the one that hears the mouse: a press on any character hit-tests to the text view, it holds the keyboard, a word selects, and Copy is on with a selection. This one asks the view tree and does not play the mouse. A text view tracks a press in its own loop and reads the rest of the gesture from the app's event queue; events queued for it stop the test process's run loop a few seconds later, and the run ends without a result.
+
+`ParityTests` (same target) drive the behaviours on the canvas's "Proposed 25 Nov: parity with iOS" row with real mouse and key events, finding each control through the accessibility tree and clicking it where it is: the Compress card's top edge dragged and double-clicked, its corner button, Compress closing an open page; the column editor taking the keyboard, Return as a new line, ⌘Return saving, Escape returning to the same transcript; the inspector's warning line opening Settings on General; thinking shown while the model thinks and folded by a click; the Current row surviving a filter on the model page; the embedder's delete asking in its row, the what-next choice, the Dimensions range. The header menu's items are read from an `NSHostingMenu` of `ModelMenuItems`, so their marks, check and disabled Current item are tested without opening a menu. SwiftUI drag and tap gestures don't hear synthetic events in the titled rig window, so the drag test hosts the reading pane in a plain borderless one.
+
+`ParitySnapshots` hold the Embedder boards, the model list's pinned Current row, and `MKModelLabel`.
+
 `ComposerTextViewTests` (same target) cover what a static snapshot cannot: the composer starts empty and is typed into, and the pane reaches its real width after the first layout. They host the conversation in an offscreen window, type through the text view's own input entry point, resize the window, and assert on frames: one line tall and full width at rest, a line per line typed up to eight then scrolling, wrapping at the pane's width after the window grows or shrinks, and back to one line when send clears the draft; key focus on opening the conversation and through a send. A snapshot with a preset draft passes with the text container stuck at a stale width; these fail.
 
 Interaction is where the Mac client's AppKit-backed views have broken, three times in a row in the composer alone, and none of it shows in a still image. A view that takes input gets a behavior test that drives it with events, not only a snapshot.
@@ -616,7 +624,7 @@ screen over time instead.
   | Suite | Covers |
   |---|---|
   | `NewConversationE2ETests` | The draft: profile and model picks survive the model page, the first send creates the conversation |
-  | `ConversationE2ETests` | Sending after a pushed page pops, slow first chunk, send during the first load, two quick sends, foregrounding mid-stream, a failed reply, Stop, Copy, Regenerate and the branch switcher, edit and resend (fork, including at the first message), edit and save, delete and delete from here, a pasted image, compress then confirm or delete the summary |
+  | `ConversationE2ETests` | Sending after a pushed page pops, slow first chunk, send during the first load, two quick sends, foregrounding mid-stream, a failed reply, Stop, Copy, Regenerate and the branch switcher, edit and resend (fork, including at the first message), edit and save, delete and delete from here, a pasted image, compress then confirm or delete the summary, Compress from Info (both pops), the compress card pulled up, the model label's hold, the full-height editor, Info's warning link |
   | `ChatsE2ETests` | The list and search, a conversation made elsewhere arriving by push, pin, rename, archive and unarchive, delete, bulk select, opening a row and sending, sending while the list refreshes, new conversation from the list |
   | `ConversationPagesE2ETests` | Info and its tabs, pin and archive and delete from Info, new context, Call settings, the model picker, the full-text reader, rename from the title |
   | `SettingsE2ETests` | Every Settings page: change a value, read it back from the server (or the phone's store for the device-only pages), rebuild the page and see it |
@@ -658,7 +666,7 @@ screen over time instead.
   |---|---|
   | `MainWindowE2ETests` | The title bar never drawing the conversation's title, search, opening a row, pin, rename, archive and unarchive, delete, hiding the list, a new conversation keeping its profile and model through the Models page, the start screen scrolling with many profiles |
   | `ConversationE2ETests` | Sending (watched), two turns, delete one message, delete from here, edit and save, edit and resend, regenerate and the branch switcher, Stop |
-  | `PagesE2ETests` | The inspector and its tabs, switching and deleting contexts, Call settings save and discard, a plugin off for one conversation, the Models page, full text, the image page; each ends with a watched send |
+  | `PagesE2ETests` | The inspector and its tabs, switching and deleting contexts, Call settings save and discard, a plugin off for one conversation, the Models page, the Compress card keeping its instructions and model through a page, full text, the image page; most end with a watched send |
   | `SettingsE2ETests` | Every Settings pane against the server: models and providers, profiles, plugins, servers, usage, Langfuse, embedder, speech, device tools, appearance, general |
   | `AccountsE2ETests` | Sign-in, a refused password, the Accounts pane, first-run onboarding for a new user |
 

@@ -32,6 +32,18 @@ public struct PsmithProviderTemplate: Sendable, Identifiable, Hashable, Codable 
     /// SVG asset (`Logos/<slug>.svg`). Nil when no logo is available
     /// (custom OpenAI-compatible).
     public let logoSlug: String?
+    /// The sign-in kind this template offers ("openrouter", "chatgpt"),
+    /// as the server names it. Nil when a key is the only way in.
+    public let signIn: String?
+    /// True when there is no key to paste: signing in is the only way
+    /// to add it (ChatGPT plan usage).
+    public let signInOnly: Bool
+
+    /// `signIn` as a kind this client can run, nil for none or for a
+    /// kind a newer server offers that this build doesn't know.
+    public var signInKind: PsmithProviderSignInKind? {
+        signIn.flatMap(PsmithProviderSignInKind.init(rawValue:))
+    }
 
     public init(
         catalogProviderID: String,
@@ -41,7 +53,9 @@ public struct PsmithProviderTemplate: Sendable, Identifiable, Hashable, Codable 
         envKey: String? = nil,
         docURL: String? = nil,
         presetID: String? = nil,
-        logoSlug: String? = nil
+        logoSlug: String? = nil,
+        signIn: String? = nil,
+        signInOnly: Bool = false
     ) {
         self.catalogProviderID = catalogProviderID
         self.name = name
@@ -51,6 +65,8 @@ public struct PsmithProviderTemplate: Sendable, Identifiable, Hashable, Codable 
         self.docURL = docURL
         self.presetID = presetID
         self.logoSlug = logoSlug
+        self.signIn = signIn
+        self.signInOnly = signInOnly
     }
 }
 
@@ -64,6 +80,47 @@ extension PsmithProviderTemplate {
         docURL            = p.hasDocURL    ? p.docURL    : nil
         presetID          = p.hasPresetID  ? p.presetID  : nil
         logoSlug          = p.hasLogoSlug  ? p.logoSlug  : nil
+        signIn            = p.hasSignIn && !p.signIn.isEmpty ? p.signIn : nil
+        signInOnly        = p.signInOnly
+    }
+}
+
+/// The sign-in kinds this client can run through `StartProviderSignIn`.
+/// Raw values are the server's names.
+public enum PsmithProviderSignInKind: String, Sendable, Hashable, Codable, CaseIterable {
+    case openRouter = "openrouter"
+    case chatGPT = "chatgpt"
+}
+
+/// How a signed-in provider is connected.
+public struct PsmithProviderSignIn: Sendable, Hashable, Codable {
+    /// "openrouter" or "chatgpt", as the server names it.
+    public let kind: String
+    /// The account that signed in. Nil when the provider reports none
+    /// (OpenRouter).
+    public let accountEmail: String?
+    /// True when the saved sign-in was rejected for good: the provider
+    /// can't send until the user signs in again.
+    public let needsSignIn: Bool
+    /// When the current access token expires. Nil for a credential that
+    /// doesn't expire (OpenRouter's key). The server refreshes on its
+    /// own, so a past date is not by itself a reason to sign in again.
+    public let expiresAt: Date?
+
+    public var knownKind: PsmithProviderSignInKind? { PsmithProviderSignInKind(rawValue: kind) }
+
+    public init(kind: String, accountEmail: String? = nil, needsSignIn: Bool = false, expiresAt: Date? = nil) {
+        self.kind = kind
+        self.accountEmail = accountEmail
+        self.needsSignIn = needsSignIn
+        self.expiresAt = expiresAt
+    }
+
+    init(from p: Psmith_V1_ProviderSignIn) {
+        kind = p.kind
+        accountEmail = p.accountEmail.isEmpty ? nil : p.accountEmail
+        needsSignIn = p.needsSignIn
+        expiresAt = p.hasExpiresAt ? p.expiresAt.date : nil
     }
 }
 
@@ -88,6 +145,9 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
     /// "custom" configs without a preset id. Used by the UI to render
     /// the right provider logo and a friendly display name.
     public let presetID: String?
+    /// Set when the provider was connected by signing in. Its tokens
+    /// stay on the server; this is only what Settings shows.
+    public let signIn: PsmithProviderSignIn?
 
     public init(
         id: String,
@@ -97,7 +157,8 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
         updatedAt: Date,
         defaultSettings: PsmithCallSettings? = nil,
         baseURL: String? = nil,
-        presetID: String? = nil
+        presetID: String? = nil,
+        signIn: PsmithProviderSignIn? = nil
     ) {
         self.id = id
         self.type = type
@@ -107,6 +168,7 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
         self.defaultSettings = defaultSettings
         self.baseURL = baseURL
         self.presetID = presetID
+        self.signIn = signIn
     }
 }
 
@@ -121,6 +183,7 @@ extension PsmithUserModelProvider {
         let dict = Self.parseConfig(p.config)
         baseURL = (dict["base_url"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         presetID = (dict["preset_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        signIn = p.hasSignIn ? PsmithProviderSignIn(from: p.signIn) : nil
     }
 
     /// Parses the JSON config blob into a dictionary. Returns an empty

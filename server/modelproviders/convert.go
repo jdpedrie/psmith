@@ -12,6 +12,7 @@ import (
 	"github.com/jdpedrie/psmith/server/modelmeta"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/protoconv"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/store"
 )
@@ -49,6 +50,10 @@ func (s *Service) storeProviderToProto(p store.UserModelProvider) *psmithv1.User
 		)
 		cfg = nil
 	}
+	// A signed-in provider's tokens stay on the server; the client gets a
+	// description of the sign-in instead.
+	signIn := signInProto(cfg)
+	cfg = providerauth.Redact(cfg)
 	out := &psmithv1.UserModelProvider{
 		Id:          p.ID.String(),
 		Type:        p.Type,
@@ -70,6 +75,7 @@ func (s *Service) storeProviderToProto(p store.UserModelProvider) *psmithv1.User
 		}
 	}
 	out.LastDiscoveredModelIds = p.LastDiscoveredModelIds
+	out.SignIn = signIn
 	return out
 }
 

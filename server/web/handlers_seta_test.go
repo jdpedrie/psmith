@@ -19,6 +19,7 @@ import (
 	"github.com/jdpedrie/psmith/server/modelmeta"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/jdpedrie/psmith/server/testutil"
 )
@@ -36,10 +37,19 @@ type saEnv struct {
 
 func newSAEnv(t *testing.T, admin bool) *saEnv {
 	t.Helper()
+	return newSAEnvAuth(t, admin, nil)
+}
+
+// newSAEnvAuth is newSAEnv with provider sign-in wired to mgr (nil for none).
+func newSAEnvAuth(t *testing.T, admin bool, mgr *providerauth.Manager) *saEnv {
+	t.Helper()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
 	models := modelproviders.NewService(q, modelmeta.NewLiveCatalog(nil), crypto.Nop{}, slog.Default())
-	h := New(Deps{Queries: q, Auth: auth.NewService(q), Models: models, Preferences: preferencessvc.NewService(q), Logger: slog.Default()})
+	if mgr != nil {
+		models = models.WithProviderAuth(mgr)
+	}
+	h := New(Deps{Queries: q, Auth: auth.NewService(q), Models: models, Preferences: preferencessvc.NewService(q), ProviderAuth: mgr, Logger: slog.Default()})
 	ctx := context.Background()
 	uid, _ := uuid.NewV7()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("old-pass"), bcrypt.MinCost)

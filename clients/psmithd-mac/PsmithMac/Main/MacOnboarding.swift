@@ -150,7 +150,13 @@ struct MacOnboarding: View {
                                         if on { selectedModelIDs.insert(m.modelID) } else { selectedModelIDs.remove(m.modelID) }
                                     }))
                                     .disabled(m.alreadyEnabled)
-                                SKLabel(title: m.displayName, detail: m.alreadyEnabled ? "\(m.modelID) · already enabled" : m.modelID)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    MKModelLabel(name: m.displayName, slug: selectedTemplate?.logoSlug).frame(height: 13 * 1.19)
+                                    Text(m.alreadyEnabled ? "\(m.modelID) · already enabled" : m.modelID)
+                                        .sk(11.5, SK.secondary)
+                                        .skLineHeight(11.5, 1.35)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }

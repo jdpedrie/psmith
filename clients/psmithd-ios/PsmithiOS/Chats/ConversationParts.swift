@@ -33,6 +33,9 @@ final class ConversationUIState {
     /// fork confirm that replaces the choice in place.
     var pendingFork: (messageID: String, text: String)?
     var page: ConversationPage?
+    /// Compress was asked for from a pushed page. Popping that page builds
+    /// a fresh view model, so the ask waits here for it.
+    var compressRequested = false
 
     func requestDelete(_ message: PsmithMessage, cascade: Bool = false) {
         confirmingDelete = DeleteRequest(messageID: message.id, cascade: cascade)
@@ -51,14 +54,85 @@ final class ConversationUIState {
         if usageExpanded.contains(id) { usageExpanded.remove(id) } else { usageExpanded.insert(id) }
     }
 
+    // MARK: Compress card height
+
+    /// The compress card pulled up over the transcript.
+    var compressExpanded = false
+    /// A drag on the card's grabber in progress: points pulled up.
+    var compressDrag: CGFloat?
+    /// The screen's height under the title bar.
+    private(set) var screenHeight: CGFloat = 0
+
+    /// A container that sizes to its content hands the grown card's height
+    /// straight back as "the screen". So while the card is grown the
+    /// screen may only get smaller (the keyboard coming up), never larger.
+    func screenMeasured(_ height: CGFloat) {
+        if compressExtra == 0 || height < screenHeight { screenHeight = height }
+    }
+    /// The bottom slot's height with the card at rest: what it measures,
+    /// less what the card has gained. Growing the card moves both by the
+    /// same amount, so this holds still.
+    private(set) var slotRestHeight: CGFloat = 0
+
+    func slotMeasured(_ height: CGFloat) {
+        let rest = max(0, height - compressExtra)
+        if abs(rest - slotRestHeight) >= 1 { slotRestHeight = rest }
+    }
+
+    /// Everything the card could gain: the screen less the slot at rest.
+    /// Nothing until the slot has been measured at rest.
+    var compressRoom: CGFloat {
+        slotRestHeight > 0 ? max(0, screenHeight - slotRestHeight - 8) : 0
+    }
+
+    /// Extra height for the card's Instructions field.
+    var compressExtra: CGFloat {
+        let base = compressExpanded ? compressRoom : 0
+        let extra = min(max(base + (compressDrag ?? 0), 0), compressRoom)
+        return extra
+    }
+
+    func compressDragChanged(up: CGFloat) { compressDrag = up }
+
+    /// Past halfway it stays where it was headed; short of it, it goes back.
+    func compressDragEnded(up: CGFloat) {
+        let landed = compressExtra
+        compressDrag = nil
+        compressExpanded = landed > compressRoom / 2
+    }
+
+    func toggleCompressExpanded() {
+        compressDrag = nil
+        compressExpanded.toggle()
+    }
+
     func openCompress(model: ConversationViewModel) {
+        compressExpanded = false
+        compressDrag = nil
         trayOpen = false
         model.compactError = nil
         model.showingCompactView = true
         Task { await model.prepareCompactView() }
     }
 
+    /// Compress from a pushed page: pops it, and the conversation opens
+    /// the card once it is back on screen.
+    func requestCompressFromPage() {
+        compressRequested = true
+        page = nil
+    }
+
+    /// Opens the card a pushed page asked for, on the model now on screen.
+    func openRequestedCompress(model: ConversationViewModel) {
+        guard compressRequested else { return }
+        compressRequested = false
+        guard !model.isDraft, !model.isCompacting, !model.hasPendingCompression else { return }
+        openCompress(model: model)
+    }
+
     func cancelCompress(model: ConversationViewModel) {
+        compressExpanded = false
+        compressDrag = nil
         model.showingCompactView = false
     }
 
@@ -67,6 +141,8 @@ final class ConversationUIState {
         let guide = model.compactPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let provider = model.compactProviderID
         let mid = model.compactModelID
+        compressExpanded = false
+        compressDrag = nil
         model.showingCompactView = false
         Task { await model.compact(guide: guide, providerID: provider, modelID: mid) }
     }

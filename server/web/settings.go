@@ -15,6 +15,7 @@ import (
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/auth"
+	"github.com/jdpedrie/psmith/server/providerauth"
 )
 
 // --- view models ---
@@ -187,11 +188,20 @@ func saModelName(display, id string) string {
 
 func (h *Handler) handleProvider(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	h.renderProviderPage(w, r, http.StatusOK, r.PathValue("id"), providerPageState{
-		KeyEditing: q.Get("key") != "",
-		Confirming: q.Get("remove") != "",
-		DelModel:   q.Get("delmodel"),
-	})
+	id := r.PathValue("id")
+	st := providerPageState{
+		KeyEditing:    q.Get("key") != "",
+		Confirming:    q.Get("remove") != "",
+		Disconnecting: q.Get("disconnect") != "",
+		DelModel:      q.Get("delmodel"),
+	}
+	if flow := q.Get("flow"); flow != "" {
+		st.Paste = h.pasteCard(r, flow, "", id)
+	}
+	if pend, ok := h.pendingSignIn(r, q.Get("failed")); ok && pend.providerID == id {
+		st.Error = pend.errMsg
+	}
+	h.renderProviderPage(w, r, http.StatusOK, id, st)
 }
 
 type providerPageState struct {
@@ -201,6 +211,9 @@ type providerPageState struct {
 	TestModel  string // the model whose row shows Test
 	Test       *testVM
 	Error      string
+	// For a provider connected by a sign-in this server renews.
+	Disconnecting bool     // Disconnect is waiting for its confirm
+	Paste         *pasteVM // a sign-in again waiting for its address
 }
 
 func (h *Handler) renderProviderPage(w http.ResponseWriter, r *http.Request, status int, id string, st providerPageState) {
@@ -210,6 +223,9 @@ func (h *Handler) renderProviderPage(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	vm.KeyEditing, vm.Confirming, vm.Error = st.KeyEditing, st.Confirming, st.Error
+	if vm.SignIn != nil {
+		vm.SignIn.Disconnecting, vm.Paste = st.Disconnecting, st.Paste
+	}
 	for i := range vm.Models {
 		m := &vm.Models[i]
 		m.Confirming = !m.On && m.ID == st.DelModel
@@ -238,6 +254,22 @@ func (h *Handler) loadProviderPage(r *http.Request, id string) (providerPageVM, 
 	if prov.GetType() == "openai-compatible" {
 		vm.Compatible, vm.BaseURL, vm.Catalog = true, cfg.BaseURL, cfg.Catalog
 		vm.Catalogs = h.catalogOptions(r, cfg.Catalog)
+	}
+	if si := prov.GetSignIn(); si != nil {
+		if si.GetKind() == providerauth.KindChatGPT {
+			_, caught := signInRedirect(si.GetKind(), r)
+			vm.SignIn = &provSignInVM{
+				Service:     "ChatGPT",
+				Account:     si.GetAccountEmail(),
+				NeedsSignIn: si.GetNeedsSignIn(),
+				Button:      signInCopyFor(si.GetKind(), prov.GetLabel(), !caught).Button,
+				NewTab:      !caught,
+			}
+		} else if cfg.APIKey == "" {
+			// The key a sign-in saved never leaves the server, so there
+			// is no prefix or tail to show.
+			vm.KeyMasked = strings.Repeat("•", 12)
+		}
 	}
 	if st, ok := lastTest(prov); ok {
 		vm.Test = st.vm(time.Now())

@@ -114,6 +114,38 @@ struct IKBadge: View {
     }
 }
 
+/// A provider's mark on a rounded tile, or its first letter when there is
+/// no bundled mark (a custom endpoint).
+struct IKProviderTile: View {
+    let slug: String?
+    let letter: String
+    var size: CGFloat = 32
+    var body: some View {
+        if ProviderLogo.hasMark(slug) {
+            ProviderLogo(slug: slug, size: (size * 0.56).rounded())
+                .foregroundStyle(IK.strong)
+                .frame(width: size, height: size)
+                .background(RoundedRectangle(cornerRadius: size > 40 ? 12 : 9).fill(IK.wash(0.08)))
+        } else {
+            IKLetterTile(letter: letter, size: size)
+        }
+    }
+}
+
+/// A model's name led by its provider's mark, for a line of running text.
+struct IKModelName: View {
+    let name: String
+    let slug: String?
+    var markSize: CGFloat = 13
+    var spacing: CGFloat = 5
+    var body: some View {
+        HStack(spacing: spacing) {
+            if ProviderLogo.hasMark(slug) { ProviderLogo(slug: slug, size: markSize) }
+            Text(name).lineLimit(1)
+        }
+    }
+}
+
 /// A provider's letter tile: 32pt in lists, 44pt in a header card.
 struct IKLetterTile: View {
     let letter: String
@@ -195,6 +227,8 @@ extension IKPageRow where Trailing == EmptyView {
 /// The page section head with an optional trailing link or count.
 struct IKPageHead: View {
     let text: String
+    /// A provider's mark ahead of the text; nil or unknown draws nothing.
+    var logoSlug: String?
     var trailing: String?
     var trailingBold = false
     var trailingColor: Color?
@@ -204,6 +238,9 @@ struct IKPageHead: View {
 
     var body: some View {
         HStack {
+            if ProviderLogo.hasMark(logoSlug) {
+                ProviderLogo(slug: logoSlug, size: 13).foregroundStyle(IK.tertiary).padding(.trailing, -2)
+            }
             Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(IK.tertiary)
             Spacer(minLength: 0)
             if let trailing {

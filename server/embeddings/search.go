@@ -34,10 +34,7 @@ type Searcher struct {
 	resolver Resolver
 }
 
-// NewSearcher wires the deps. The Resolver's Build is responsible
-// for matching the dimension to `messages.embedding` (768 today); a
-// mismatch surfaces at Search time as an `embedder dim mismatch`
-// error.
+// NewSearcher wires the deps.
 func NewSearcher(pool *pgxpool.Pool, resolver Resolver) *Searcher {
 	return &Searcher{q: store.New(pool), resolver: resolver}
 }
@@ -77,13 +74,14 @@ func (s *Searcher) Search(ctx context.Context, query string, opts SearchOptions)
 	if len(vecs) != 1 {
 		return nil, fmt.Errorf("search: embedder returned %d vectors", len(vecs))
 	}
-	v := pgvector.NewVector(vecs[0])
-	model := embedder.Model()
+	if err := CheckDimensions(vecs, embedder.Dimensions()); err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
 	rows, err := s.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
-		Embedding:      &v,
+		Embedding:      pgvector.NewVector(vecs[0]),
 		UserID:         opts.UserID,
-		EmbeddingModel: &model,
-		Limit:          int32(limit),
+		EmbeddingModel: embedder.Model(),
+		MaxRows:        int32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)

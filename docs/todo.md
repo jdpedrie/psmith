@@ -6,6 +6,21 @@ The architecture doc's "Open threads" section captures the *strategic* deferrals
 
 ---
 
+## Provider sign-in (shipped 2026-11-17, never run against the real providers)
+
+Design: [design/provider-sign-in.md](design/provider-sign-in.md). Server, web, PsmithKit, Mac and iOS are in, all tested against `server/providerauth/authtest`.
+
+- Nobody has run either flow against real OpenRouter or ChatGPT. The stand-in is strict about PKCE, one-use codes, rotating refresh tokens and signed ID tokens, but it is our reading of the docs. The first real sign-in is the test of that reading. Most likely to differ: the error body on a dead refresh token, whether `client_id` comes back on the callback for a new registration, and whether OpenRouter accepts an `http://` callback that isn't localhost.
+- iOS on a real device is unverified: whether the loopback listener survives while the system sign-in sheet is up, and the non-private sheet with Safari's cookies and its consent prompt. The simulator runs the real sheet in a private session.
+- Plan usage rejects hosted tools and the Files API. The `chatgpt` preset drops sampling settings and never stores, but nothing yet stops the image generation plugin or a file upload from being tried on a plan provider. They fail upstream with `subscription_sharing_unsupported_capability`.
+- The conversation settings card should say which settings a plan provider ignores (temperature, top-p, output length).
+- A tool loop that makes a second upstream request more than an hour after the first reuses the driver it was built with, and so an expired token. Rebuild the driver per request inside the loop if that shows up.
+- Web: a second ChatGPT account can't be added, because Add provider hides a tile once that provider exists. The server labels a second account with its email; only the tile rule blocks it.
+- Web: signing in again from a browser on another machine shows the paste card on the provider page. No board covers that state.
+- iOS: a ChatGPT provider's detail has no rename. The board drops Edit, and the label is the only thing it would have edited.
+- iOS: onboarding hides sign-in-only presets, because its key step can't add them. No board for sign-in during onboarding.
+- Mac: a ChatGPT provider's Connection tab drops the model catalog row. The template's catalog id is `chatgpt` and the row stores `openai`.
+
 ## Web redesign
 
 The web client is rebuilt to the "Psmith web design" canvas ([clients/web-redesign/plan.md](clients/web-redesign/plan.md), [clients/web.md](clients/web.md)). What's left:
@@ -29,6 +44,14 @@ The iOS app is rebuilt to the "Psmith iOS redesign" canvas ([clients/ios-redesig
 - **Light mode on the Mac** is still undesigned (see "Mac main window rebuild").
 - **E2E for elicitation and plugin fragments** waits on a fake model that calls tools (`cmd/demo-seed`).
 
+
+- **25 Nov changes, built to the "Proposed 25 Nov" boards.** The composer's model is a label (tap focuses the field, touch and hold opens the picker), the picker keeps a Current group through a search, the compress card grows by its grabber, editing a message takes the screen, thinking shows while it happens, Info's warning line opens General, and the embedder screen deletes stored embeddings in place. Loose ends:
+  - Live thinking has no end-to-end test. The fake model in `cmd/demo-seed` emits no thinking, so `ThinkingLive` is covered by its probe render and two event tests that read the open state. Revisit when the fake model can think.
+  - Deleting stored embeddings has no end-to-end test on iOS for the same reason as the Mac: nothing is ever stored on the E2E server. `SettingsEventTests` press the real buttons against a held state.
+  - The compress card's drag is tested as arithmetic on `ConversationUIState` and by an E2E test that taps the grabber and reads frames. Nothing drives a real finger drag on the grabber.
+  - Select Text failed because the row's menu long-press (0.4s) beat the text view's own (0.5s). The menu gesture is now left off the row while its text is being selected. A real hold in the simulator selects a word and raises Copy (checked 26 Nov), but no test can do that: SwiftUI doesn't build these recognizers in the test host. The E2E test only checks that the text view appears, holds a selection and goes away. Not tried on a phone. Selection mode still shows the reply's markdown markers (`##`, `-`) as text.
+  - `ConversationScreen` holds the title bar's clearance still within 2 points. With a short transcript (an SE-size screen under a tall compress card) the clearance and the bar's height chased each other by a point forever. The dead band stops it; the cause, a margin that depends on the bar it moves under, is still there.
+  - The web client has no control for `DeleteStoredEmbeddings` and doesn't show `embedded_count`.
 
 ## Mac Settings rebuild
 
@@ -59,8 +82,13 @@ The main window is built to the boards on the "Main window" page of the redesign
 
 ## Embeddings
 
-- **Only 768-dimension models can be stored.** `messages.embedding` is `vector(768)` with an HNSW index, which needs a fixed length, so `UpdateEmbedderConfig` refuses any other size rather than letting every write fail. Supporting others needs a schema change: a column per size, or an untyped column with a partial index per size.
-- A model change clears the user's vectors from other models and the backfill worker re-embeds everything. A worker batch in flight with the old model can still land a few old vectors after the clear; the next save clears those.
+- **Vector search is an exact scan.** `messages.embedding` is an untyped `vector` so each user can pick a dimension, and pgvector can't put an ANN index on that. The scan costs about 0.45 seconds per 50,000 vectors at 1536 dimensions. If a deployment outgrows it, add a partial expression index per dimension in use (`halfvec` above 2000) and a query per size. See "Why there is no ANN index" in [design/embeddings-and-search.md](design/embeddings-and-search.md).
+- **The openai embedding driver doesn't send `dimensions`.** The configured dimension has to be the model's native length. text-embedding-3 models can shorten their output on request (1536 down to 512, say); sending the parameter would allow that, but Ollama and other compatible servers have to be checked first, since some reject fields they don't know.
+- A model or dimension change clears the user's vectors that no longer match and the backfill worker re-embeds everything. A worker batch in flight with the old embedder can still land a few stale vectors after the clear, and the same goes for `DeleteStoredEmbeddings`. Search never reads a stale one. The next save clears them. Closing the race needs the worker's write to check the config it embedded under.
+- After a user turns the embedder on, the worker can take up to a minute to notice. A user with pending messages and no embedder is set aside for `NoEmbedderRetry`, and saving a config invalidates the resolver cache but not the worker's skip list.
+- Neither the Mac nor the web settings page has a control for `DeleteStoredEmbeddings` or shows `embedded_count`. The RPC, `EmbedderRepository.deleteStoredEmbeddings()` and `EmbedderViewModel.deleteStoredEmbeddings()` are in place.
+- **A refused reasoning summary is remembered per driver instance, and drivers are built per send.** An OpenAI account in an unverified organization pays one doomed request on every thinking send. Persist the refusal on the provider row (or cache it in `providerkit.Opener`) and clear it when the key changes.
+- With `PSMITH_EMBEDDER` set, a user can't turn embedding off: a disabled row falls back to the server default. `worker_active` reports this honestly, but the switch in settings does nothing for that user.
 
 ## Main system priorities — what's not done yet
 
@@ -391,6 +419,12 @@ Captured after surveying the `pluginapi` capability set. Two entries that lived 
 When you defer something, add a one-bullet entry here with: package/file, what was skipped, why, and (if known) when to revisit. When you complete an item, delete it.
 
 Companion to the [design docs](README.md#design): strategic threads are discussed in the relevant subsystem doc; tactical implementation TODOs live here.
+
+## Mac parity with iOS (25 Nov)
+
+- **Deleting stored embeddings has no end-to-end test** (`clients/psmithd-mac/PsmithMac/Settings/IntegrationsPane.swift`, `EmbedderDetail`). The Mac E2E server's fake model has no embeddings endpoint, so nothing is ever stored and the row stays off there. `ParityTests` drive the ask, the cancel and both what-next answers against a seeded view model; the step from a successful delete to the what-next strip is covered only by reading. Revisit when `cmd/demo-seed` serves `/v1/embeddings`.
+- **The header model menu is tested through `NSHostingMenu`, not the open menu.** Menu tracking needs the real screen. The items' marks, check and disabled Current item are read from the NSMenu SwiftUI builds for `ModelMenuItems`; how AppKit tints the template marks in a highlighted row is not looked at. The Compress card's model menu builds its items inline and has no such test.
+- **Light mode for the new boards.** The canvas says light mode isn't designed for the Mac windows; the parity boards follow that and are dark only.
 
 ## Test flakes
 

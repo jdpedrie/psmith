@@ -26,6 +26,7 @@ import (
 	"github.com/jdpedrie/psmith/server/events"
 	"github.com/jdpedrie/psmith/server/modelmeta"
 	"github.com/jdpedrie/psmith/server/profiles"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/providerkit"
 	"github.com/jdpedrie/psmith/server/providers"
 	openaidriver "github.com/jdpedrie/psmith/server/providers/openai"
@@ -43,6 +44,8 @@ type Service struct {
 	// union (see liveUnionTypes). A field rather than a global so tests
 	// can whitelist their fake driver types per-service.
 	liveUnion map[string]bool
+	// auth may be nil; see WithProviderAuth.
+	auth *providerauth.Manager
 	// bus may be nil — when set, provider/model mutations publish
 	// ProviderChanged events for subscribed clients (cross-client
 	// live sync). Same optional-wiring pattern as profiles.WithBus.
@@ -53,6 +56,13 @@ type Service struct {
 // existing callers (tests, fixtures) keep working with no bus.
 func (s *Service) WithBus(bus *events.Bus) *Service {
 	s.bus = bus
+	return s
+}
+
+// WithProviderAuth wires in provider sign-in. Without it the sign-in RPCs
+// answer Unimplemented and signed-in providers can't refresh.
+func (s *Service) WithProviderAuth(a *providerauth.Manager) *Service {
+	s.auth = a
 	return s
 }
 
@@ -100,6 +110,7 @@ func (s *Service) opener() providerkit.Opener {
 		Queries: s.queries,
 		Cipher:  s.cipher,
 		Deps:    providers.Deps{Catalog: s.catalog, Logger: s.logger},
+		Auth:    s.auth,
 	}
 }
 
@@ -201,6 +212,10 @@ func (s *Service) ListProviderTemplates(ctx context.Context, _ *connect.Request[
 			ApiBase:           strPtr(p.BaseURL),
 			PresetId:          strPtr(string(p.ID)),
 			LogoSlug:          strPtr(p.LogoSlug),
+			SignInOnly:        p.SignInOnly,
+		}
+		if p.SignIn != "" {
+			t.SignIn = strPtr(p.SignIn)
 		}
 		// Catalog enrichment: env var hint + docs URL when models.dev has
 		// the provider on file. Live catalog lookup, lazy-fetched.
@@ -370,6 +385,7 @@ func (s *Service) DeleteUserModelProvider(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, err
 	}
+	s.revokeSignIn(ctx, row)
 	if err := s.queries.DeleteUserModelProvider(ctx, row.ID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -413,7 +429,7 @@ func (s *Service) discoverModels(ctx context.Context, req *connect.Request[psmit
 		enabledSet[m.ModelID] = m.Enabled
 	}
 
-	cfg, err := s.resolveProviderConfig(row)
+	cfg, err := s.opener().FreshConfig(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -427,6 +443,13 @@ func (s *Service) discoverModels(ctx context.Context, req *connect.Request[psmit
 	// run into. Fall back to live discovery only for providers with no
 	// catalog hint at all (LM Studio, Ollama, custom endpoints).
 	catalogProviderID := configCatalogProviderID(row.Type, cfg)
+	// A plan lists a subset of the provider's models, and which subset is
+	// the account's business. The catalog would offer every OpenAI model,
+	// most of which a plan send then rejects, so here the live listing is
+	// the source of truth and the catalog only enriches it (in the driver).
+	if o, ok := providerauth.ReadOAuth(cfg); ok && o.Kind == providerauth.KindChatGPT {
+		catalogProviderID = ""
+	}
 	if catalogProviderID != "" {
 		cms, lookupErr := s.catalog.ListModelsByProvider(ctx, catalogProviderID)
 		if lookupErr != nil {
@@ -462,7 +485,7 @@ func (s *Service) discoverModels(ctx context.Context, req *connect.Request[psmit
 		return connect.NewResponse(&psmithv1.DiscoverModelsResponse{Models: out}), nil
 	}
 
-	driver, err := s.opener().Build(row)
+	driver, err := s.opener().Build(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("build driver: %w", err))
 	}
@@ -518,7 +541,7 @@ func (s *Service) EnableModels(ctx context.Context, req *connect.Request[psmithv
 		return connect.NewResponse(&psmithv1.EnableModelsResponse{}), nil
 	}
 
-	cfg, err := s.resolveProviderConfig(row)
+	cfg, err := s.opener().FreshConfig(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

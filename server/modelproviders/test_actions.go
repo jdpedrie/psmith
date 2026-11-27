@@ -49,7 +49,7 @@ func (s *Service) TestUserModelProvider(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	driver, err := s.opener().Build(row)
+	driver, err := s.opener().Build(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
@@ -93,7 +93,7 @@ func (s *Service) TestUserModel(ctx context.Context, req *connect.Request[psmith
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("model_id is required"))
 	}
 
-	driver, err := s.opener().Build(row)
+	driver, err := s.opener().Build(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}

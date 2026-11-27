@@ -14,14 +14,19 @@ struct ConversationInfoScreen: View {
     @State var tab: Tab = .context
     /// Snapshot tests mount the page with its data already in place.
     var autoload = true
+    /// Compress lives under the conversation's composer, so the page
+    /// hands the ask back and gets popped.
+    var onCompress: () -> Void = {}
 
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
     @State private var prepared = false
     @State var staging = PluginStaging()
 
-    init(model: ConversationViewModel, tab: Tab = .context, autoload: Bool = true, staging: PluginStaging? = nil) {
+    init(model: ConversationViewModel, tab: Tab = .context, autoload: Bool = true, staging: PluginStaging? = nil,
+         onCompress: @escaping () -> Void = {}) {
         self.model = model
+        self.onCompress = onCompress
         _tab = State(initialValue: tab)
         self.autoload = autoload
         _staging = State(initialValue: staging ?? PluginStaging())
@@ -37,7 +42,7 @@ struct ConversationInfoScreen: View {
                         .padding(.top, 14)
                 }
                 switch tab {
-                case .context: InfoContextTab(model: model)
+                case .context: InfoContextTab(model: model, onCompress: onCompress)
                 case .settings: InfoSettingsTab(model: model)
                 case .plugins: InfoPluginsTab(model: model, staging: staging)
                 }
@@ -69,6 +74,7 @@ struct ConversationInfoScreen: View {
 
 struct InfoContextTab: View {
     @Bindable var model: ConversationViewModel
+    var onCompress: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(ConversationsModel.self) private var convos
     @Environment(\.theme) private var theme
@@ -77,9 +83,11 @@ struct InfoContextTab: View {
     @State var confirmingContextDelete: String?
     @State var confirmingConversationDelete = false
     @State private var creatingContext = false
+    @State private var showingGeneral = false
 
-    init(model: ConversationViewModel, confirmingContextDelete: String? = nil) {
+    init(model: ConversationViewModel, confirmingContextDelete: String? = nil, onCompress: @escaping () -> Void = {}) {
         self.model = model
+        self.onCompress = onCompress
         _confirmingContextDelete = State(initialValue: confirmingContextDelete)
     }
 
@@ -103,6 +111,11 @@ struct InfoContextTab: View {
             IKPageGroup {
                 IKPageRow(title: "Cache hits, last 10 replies") { value(cacheHits) }
                 IKPageRow(title: "Branches") { value(branches) }
+                IKPageRow(title: "Model") {
+                    IKModelName(name: model.ikModel?.displayName ?? model.ikModelID ?? "None",
+                                slug: model.ikLogoSlug(model.ikProviderID), markSize: 14, spacing: 6)
+                        .font(.system(size: 15.5)).foregroundStyle(IK.secondary)
+                }
                 IKPageRow(title: "Profile") {
                     HStack(spacing: 6) {
                         if let p = profile { IKDot(color: ProfileColor.color(for: p.id, theme: theme)) }
@@ -122,6 +135,7 @@ struct InfoContextTab: View {
         .navigationDestination(isPresented: $creatingContext) {
             NewContextScreen(model: model) { creatingContext = false; dismiss() }
         }
+        .navigationDestination(isPresented: $showingGeneral) { SettingsGeneral() }
     }
 
     // MARK: Gauge
@@ -151,15 +165,26 @@ struct InfoContextTab: View {
             .frame(height: 6)
             .padding(.top, 10)
             HStack {
-                Text(warnText)
+                // The size is an account setting; this is where people
+                // look for it.
+                Button { showingGeneral = true } label: {
+                    HStack(spacing: 4) {
+                        Text(warnText)
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(theme.accentInk)
+                    .frame(height: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(warnText). Change in General settings")
                 Spacer(minLength: 8)
                 Text("\(IKFormat.cost(activeCost)) here · \(IKFormat.cost(model.conversationCost)) in all")
             }
             .font(.system(size: 12.5)).foregroundStyle(IK.secondary).monospacedDigit()
-            .padding(.top, 10)
+            .padding(.top, 2)
             IKWashButton(title: "Compress into a New Context", systemImage: "arrow.up.and.down.text.horizontal") {
-                model.showingCompactView = true
-                dismiss()
+                onCompress()
             }
             .padding(.top, 12)
             .disabled(model.isStreaming || model.isCompacting || model.hasPendingCompression)

@@ -45,7 +45,7 @@ func (r *userScopedResolver) ResolveModel(ctx context.Context, providerIDStr, mo
 		return host.ResolvedModel{}, fmt.Errorf("provider_resolver: provider %s not found", providerID)
 	}
 
-	cfgBytes, err := r.svc.resolveProviderConfig(provRow)
+	cfgBytes, err := r.svc.opener().FreshConfig(ctx, provRow)
 	if err != nil {
 		return host.ResolvedModel{}, err
 	}

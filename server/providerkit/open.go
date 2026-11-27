@@ -17,11 +17,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jdpedrie/psmith/server/crypto"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/store"
 )
@@ -40,13 +42,24 @@ var ErrNotStateless = errors.New("providerkit: driver is not a stateless provide
 // Queries is the slice of the store this package needs.
 type Queries interface {
 	GetUserModelProvider(ctx context.Context, id uuid.UUID) (store.UserModelProvider, error)
+	UpdateUserModelProviderEncryptedConfig(ctx context.Context, arg store.UpdateUserModelProviderEncryptedConfigParams) error
 }
+
+// refreshLocks serializes token refreshes per provider. A refresh token
+// rotates on use, so two requests refreshing the same provider at once would
+// each spend it and one would be left holding a dead token. Package-level
+// because an Opener is built per call.
+var refreshLocks sync.Map // uuid.UUID -> *sync.Mutex
 
 // Opener builds drivers from stored provider rows.
 type Opener struct {
 	Queries Queries
 	Cipher  crypto.Cipher
 	Deps    providers.Deps
+	// Auth refreshes signed-in providers' tokens before a driver is built.
+	// Nil skips that, which is right only where no signed-in provider can
+	// appear.
+	Auth *providerauth.Manager
 }
 
 // Config decrypts a provider row's config, tolerating the legacy plaintext
@@ -90,14 +103,15 @@ func (o Opener) Open(ctx context.Context, id, ownerID uuid.UUID) (providers.Prov
 	if err != nil {
 		return nil, store.UserModelProvider{}, err
 	}
-	drv, err := o.Build(row)
+	drv, err := o.Build(ctx, row)
 	return drv, row, err
 }
 
 // Build constructs a driver from an already-loaded row, for callers that
-// needed the row for something else first.
-func (o Opener) Build(row store.UserModelProvider) (providers.Provider, error) {
-	cfg, err := o.Config(row)
+// needed the row for something else first. A signed-in provider whose token
+// is about to expire is refreshed first.
+func (o Opener) Build(ctx context.Context, row store.UserModelProvider) (providers.Provider, error) {
+	cfg, err := o.FreshConfig(ctx, row)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +120,62 @@ func (o Opener) Build(row store.UserModelProvider) (providers.Provider, error) {
 		return nil, fmt.Errorf("build driver: %w", err)
 	}
 	return drv, nil
+}
+
+// FreshConfig is Config with a signed-in provider's access token refreshed
+// when it is close to expiry, and the new tokens stored.
+func (o Opener) FreshConfig(ctx context.Context, row store.UserModelProvider) ([]byte, error) {
+	cfg, err := o.Config(row)
+	if err != nil {
+		return nil, err
+	}
+	if o.Auth == nil {
+		return cfg, nil
+	}
+	oauth, ok := providerauth.ReadOAuth(cfg)
+	if !ok {
+		return cfg, nil
+	}
+	if oauth.NeedsSignIn {
+		return nil, providerauth.ErrSignInRequired
+	}
+	if !o.Auth.NeedsRefresh(oauth) {
+		return cfg, nil
+	}
+
+	lock, _ := refreshLocks.LoadOrStore(row.ID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+	// Whoever held the lock before us may have refreshed already; the row
+	// we were handed predates that.
+	current, err := o.Queries.GetUserModelProvider(ctx, row.ID)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err = o.Config(current)
+	if err != nil {
+		return nil, err
+	}
+	fresh, changed, refreshErr := o.Auth.EnsureFresh(ctx, cfg)
+	if changed {
+		enc, err := o.Cipher.Encrypt(fresh)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt provider config: %w", err)
+		}
+		if err := o.Queries.UpdateUserModelProviderEncryptedConfig(ctx, store.UpdateUserModelProviderEncryptedConfigParams{
+			ID:              row.ID,
+			ConfigEncrypted: enc,
+		}); err != nil {
+			// The provider has already rotated the refresh token. Failing
+			// here, rather than sending with a token we couldn't keep,
+			// makes the loss visible now and not in an hour.
+			return nil, fmt.Errorf("store refreshed sign-in: %w", err)
+		}
+	}
+	if refreshErr != nil {
+		return nil, refreshErr
+	}
+	return fresh, nil
 }
 
 // OpenStateless is Open plus the interface assertion almost every caller

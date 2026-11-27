@@ -638,7 +638,10 @@ type GetEmbedderStatsResponse struct {
 	// (config row exists + enabled=true OR a server-default embedder
 	// is wired). When false, unembedded_count is the steady state —
 	// no progress will be made until the user configures one.
-	WorkerActive  bool `protobuf:"varint,2,opt,name=worker_active,json=workerActive,proto3" json:"worker_active,omitempty"`
+	WorkerActive bool `protobuf:"varint,2,opt,name=worker_active,json=workerActive,proto3" json:"worker_active,omitempty"`
+	// Number of the calling user's messages that hold a stored vector,
+	// whichever model and dimension produced it.
+	EmbeddedCount int32 `protobuf:"varint,3,opt,name=embedded_count,json=embeddedCount,proto3" json:"embedded_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -685,6 +688,94 @@ func (x *GetEmbedderStatsResponse) GetWorkerActive() bool {
 		return x.WorkerActive
 	}
 	return false
+}
+
+func (x *GetEmbedderStatsResponse) GetEmbeddedCount() int32 {
+	if x != nil {
+		return x.EmbeddedCount
+	}
+	return 0
+}
+
+type DeleteStoredEmbeddingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteStoredEmbeddingsRequest) Reset() {
+	*x = DeleteStoredEmbeddingsRequest{}
+	mi := &file_psmith_v1_embedder_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteStoredEmbeddingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteStoredEmbeddingsRequest) ProtoMessage() {}
+
+func (x *DeleteStoredEmbeddingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_embedder_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteStoredEmbeddingsRequest.ProtoReflect.Descriptor instead.
+func (*DeleteStoredEmbeddingsRequest) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_embedder_proto_rawDescGZIP(), []int{13}
+}
+
+type DeleteStoredEmbeddingsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Number of messages whose stored vector was cleared.
+	ClearedCount  int32 `protobuf:"varint,1,opt,name=cleared_count,json=clearedCount,proto3" json:"cleared_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteStoredEmbeddingsResponse) Reset() {
+	*x = DeleteStoredEmbeddingsResponse{}
+	mi := &file_psmith_v1_embedder_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteStoredEmbeddingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteStoredEmbeddingsResponse) ProtoMessage() {}
+
+func (x *DeleteStoredEmbeddingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_embedder_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteStoredEmbeddingsResponse.ProtoReflect.Descriptor instead.
+func (*DeleteStoredEmbeddingsResponse) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_embedder_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *DeleteStoredEmbeddingsResponse) GetClearedCount() int32 {
+	if x != nil {
+		return x.ClearedCount
+	}
+	return 0
 }
 
 var File_psmith_v1_embedder_proto protoreflect.FileDescriptor
@@ -738,17 +829,22 @@ const file_psmith_v1_embedder_proto_rawDesc = "" +
 	"\x18ListEmbedderTypesRequest\"1\n" +
 	"\x19ListEmbedderTypesResponse\x12\x14\n" +
 	"\x05types\x18\x01 \x03(\tR\x05types\"\x19\n" +
-	"\x17GetEmbedderStatsRequest\"j\n" +
+	"\x17GetEmbedderStatsRequest\"\x91\x01\n" +
 	"\x18GetEmbedderStatsResponse\x12)\n" +
 	"\x10unembedded_count\x18\x01 \x01(\x05R\x0funembeddedCount\x12#\n" +
-	"\rworker_active\x18\x02 \x01(\bR\fworkerActive2\xe3\x04\n" +
+	"\rworker_active\x18\x02 \x01(\bR\fworkerActive\x12%\n" +
+	"\x0eembedded_count\x18\x03 \x01(\x05R\rembeddedCount\"\x1f\n" +
+	"\x1dDeleteStoredEmbeddingsRequest\"E\n" +
+	"\x1eDeleteStoredEmbeddingsResponse\x12#\n" +
+	"\rcleared_count\x18\x01 \x01(\x05R\fclearedCount2\xd2\x05\n" +
 	"\x0fEmbedderService\x12^\n" +
 	"\x11GetEmbedderConfig\x12#.psmith.v1.GetEmbedderConfigRequest\x1a$.psmith.v1.GetEmbedderConfigResponse\x12g\n" +
 	"\x14UpdateEmbedderConfig\x12&.psmith.v1.UpdateEmbedderConfigRequest\x1a'.psmith.v1.UpdateEmbedderConfigResponse\x12g\n" +
 	"\x14DeleteEmbedderConfig\x12&.psmith.v1.DeleteEmbedderConfigRequest\x1a'.psmith.v1.DeleteEmbedderConfigResponse\x12a\n" +
 	"\x12TestEmbedderConfig\x12$.psmith.v1.TestEmbedderConfigRequest\x1a%.psmith.v1.TestEmbedderConfigResponse\x12^\n" +
 	"\x11ListEmbedderTypes\x12#.psmith.v1.ListEmbedderTypesRequest\x1a$.psmith.v1.ListEmbedderTypesResponse\x12[\n" +
-	"\x10GetEmbedderStats\x12\".psmith.v1.GetEmbedderStatsRequest\x1a#.psmith.v1.GetEmbedderStatsResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
+	"\x10GetEmbedderStats\x12\".psmith.v1.GetEmbedderStatsRequest\x1a#.psmith.v1.GetEmbedderStatsResponse\x12m\n" +
+	"\x16DeleteStoredEmbeddings\x12(.psmith.v1.DeleteStoredEmbeddingsRequest\x1a).psmith.v1.DeleteStoredEmbeddingsResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
 
 var (
 	file_psmith_v1_embedder_proto_rawDescOnce sync.Once
@@ -762,26 +858,28 @@ func file_psmith_v1_embedder_proto_rawDescGZIP() []byte {
 	return file_psmith_v1_embedder_proto_rawDescData
 }
 
-var file_psmith_v1_embedder_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_psmith_v1_embedder_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_psmith_v1_embedder_proto_goTypes = []any{
-	(*EmbedderConfig)(nil),               // 0: psmith.v1.EmbedderConfig
-	(*GetEmbedderConfigRequest)(nil),     // 1: psmith.v1.GetEmbedderConfigRequest
-	(*GetEmbedderConfigResponse)(nil),    // 2: psmith.v1.GetEmbedderConfigResponse
-	(*UpdateEmbedderConfigRequest)(nil),  // 3: psmith.v1.UpdateEmbedderConfigRequest
-	(*UpdateEmbedderConfigResponse)(nil), // 4: psmith.v1.UpdateEmbedderConfigResponse
-	(*DeleteEmbedderConfigRequest)(nil),  // 5: psmith.v1.DeleteEmbedderConfigRequest
-	(*DeleteEmbedderConfigResponse)(nil), // 6: psmith.v1.DeleteEmbedderConfigResponse
-	(*TestEmbedderConfigRequest)(nil),    // 7: psmith.v1.TestEmbedderConfigRequest
-	(*TestEmbedderConfigResponse)(nil),   // 8: psmith.v1.TestEmbedderConfigResponse
-	(*ListEmbedderTypesRequest)(nil),     // 9: psmith.v1.ListEmbedderTypesRequest
-	(*ListEmbedderTypesResponse)(nil),    // 10: psmith.v1.ListEmbedderTypesResponse
-	(*GetEmbedderStatsRequest)(nil),      // 11: psmith.v1.GetEmbedderStatsRequest
-	(*GetEmbedderStatsResponse)(nil),     // 12: psmith.v1.GetEmbedderStatsResponse
-	(*timestamppb.Timestamp)(nil),        // 13: google.protobuf.Timestamp
+	(*EmbedderConfig)(nil),                 // 0: psmith.v1.EmbedderConfig
+	(*GetEmbedderConfigRequest)(nil),       // 1: psmith.v1.GetEmbedderConfigRequest
+	(*GetEmbedderConfigResponse)(nil),      // 2: psmith.v1.GetEmbedderConfigResponse
+	(*UpdateEmbedderConfigRequest)(nil),    // 3: psmith.v1.UpdateEmbedderConfigRequest
+	(*UpdateEmbedderConfigResponse)(nil),   // 4: psmith.v1.UpdateEmbedderConfigResponse
+	(*DeleteEmbedderConfigRequest)(nil),    // 5: psmith.v1.DeleteEmbedderConfigRequest
+	(*DeleteEmbedderConfigResponse)(nil),   // 6: psmith.v1.DeleteEmbedderConfigResponse
+	(*TestEmbedderConfigRequest)(nil),      // 7: psmith.v1.TestEmbedderConfigRequest
+	(*TestEmbedderConfigResponse)(nil),     // 8: psmith.v1.TestEmbedderConfigResponse
+	(*ListEmbedderTypesRequest)(nil),       // 9: psmith.v1.ListEmbedderTypesRequest
+	(*ListEmbedderTypesResponse)(nil),      // 10: psmith.v1.ListEmbedderTypesResponse
+	(*GetEmbedderStatsRequest)(nil),        // 11: psmith.v1.GetEmbedderStatsRequest
+	(*GetEmbedderStatsResponse)(nil),       // 12: psmith.v1.GetEmbedderStatsResponse
+	(*DeleteStoredEmbeddingsRequest)(nil),  // 13: psmith.v1.DeleteStoredEmbeddingsRequest
+	(*DeleteStoredEmbeddingsResponse)(nil), // 14: psmith.v1.DeleteStoredEmbeddingsResponse
+	(*timestamppb.Timestamp)(nil),          // 15: google.protobuf.Timestamp
 }
 var file_psmith_v1_embedder_proto_depIdxs = []int32{
-	13, // 0: psmith.v1.EmbedderConfig.created_at:type_name -> google.protobuf.Timestamp
-	13, // 1: psmith.v1.EmbedderConfig.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 0: psmith.v1.EmbedderConfig.created_at:type_name -> google.protobuf.Timestamp
+	15, // 1: psmith.v1.EmbedderConfig.updated_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: psmith.v1.GetEmbedderConfigResponse.config:type_name -> psmith.v1.EmbedderConfig
 	0,  // 3: psmith.v1.UpdateEmbedderConfigResponse.config:type_name -> psmith.v1.EmbedderConfig
 	1,  // 4: psmith.v1.EmbedderService.GetEmbedderConfig:input_type -> psmith.v1.GetEmbedderConfigRequest
@@ -790,14 +888,16 @@ var file_psmith_v1_embedder_proto_depIdxs = []int32{
 	7,  // 7: psmith.v1.EmbedderService.TestEmbedderConfig:input_type -> psmith.v1.TestEmbedderConfigRequest
 	9,  // 8: psmith.v1.EmbedderService.ListEmbedderTypes:input_type -> psmith.v1.ListEmbedderTypesRequest
 	11, // 9: psmith.v1.EmbedderService.GetEmbedderStats:input_type -> psmith.v1.GetEmbedderStatsRequest
-	2,  // 10: psmith.v1.EmbedderService.GetEmbedderConfig:output_type -> psmith.v1.GetEmbedderConfigResponse
-	4,  // 11: psmith.v1.EmbedderService.UpdateEmbedderConfig:output_type -> psmith.v1.UpdateEmbedderConfigResponse
-	6,  // 12: psmith.v1.EmbedderService.DeleteEmbedderConfig:output_type -> psmith.v1.DeleteEmbedderConfigResponse
-	8,  // 13: psmith.v1.EmbedderService.TestEmbedderConfig:output_type -> psmith.v1.TestEmbedderConfigResponse
-	10, // 14: psmith.v1.EmbedderService.ListEmbedderTypes:output_type -> psmith.v1.ListEmbedderTypesResponse
-	12, // 15: psmith.v1.EmbedderService.GetEmbedderStats:output_type -> psmith.v1.GetEmbedderStatsResponse
-	10, // [10:16] is the sub-list for method output_type
-	4,  // [4:10] is the sub-list for method input_type
+	13, // 10: psmith.v1.EmbedderService.DeleteStoredEmbeddings:input_type -> psmith.v1.DeleteStoredEmbeddingsRequest
+	2,  // 11: psmith.v1.EmbedderService.GetEmbedderConfig:output_type -> psmith.v1.GetEmbedderConfigResponse
+	4,  // 12: psmith.v1.EmbedderService.UpdateEmbedderConfig:output_type -> psmith.v1.UpdateEmbedderConfigResponse
+	6,  // 13: psmith.v1.EmbedderService.DeleteEmbedderConfig:output_type -> psmith.v1.DeleteEmbedderConfigResponse
+	8,  // 14: psmith.v1.EmbedderService.TestEmbedderConfig:output_type -> psmith.v1.TestEmbedderConfigResponse
+	10, // 15: psmith.v1.EmbedderService.ListEmbedderTypes:output_type -> psmith.v1.ListEmbedderTypesResponse
+	12, // 16: psmith.v1.EmbedderService.GetEmbedderStats:output_type -> psmith.v1.GetEmbedderStatsResponse
+	14, // 17: psmith.v1.EmbedderService.DeleteStoredEmbeddings:output_type -> psmith.v1.DeleteStoredEmbeddingsResponse
+	11, // [11:18] is the sub-list for method output_type
+	4,  // [4:11] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -815,7 +915,7 @@ func file_psmith_v1_embedder_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psmith_v1_embedder_proto_rawDesc), len(file_psmith_v1_embedder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

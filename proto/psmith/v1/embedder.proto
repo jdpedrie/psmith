@@ -69,6 +69,14 @@ service EmbedderService {
   // shape and how many are already embedded. Polled by the
   // settings page when an active backfill is in flight.
   rpc GetEmbedderStats(GetEmbedderStatsRequest) returns (GetEmbedderStatsResponse);
+
+  // DeleteStoredEmbeddings clears every stored vector on the calling
+  // user's messages and reports how many it cleared. It leaves the
+  // config row and the enabled flag alone: with the embedder still
+  // enabled the worker embeds everything again, so a client that
+  // wants the vectors gone for good follows up with
+  // UpdateEmbedderConfig(enabled=false).
+  rpc DeleteStoredEmbeddings(DeleteStoredEmbeddingsRequest) returns (DeleteStoredEmbeddingsResponse);
 }
 
 message EmbedderConfig {
@@ -139,4 +147,13 @@ message GetEmbedderStatsResponse {
   // is wired). When false, unembedded_count is the steady state —
   // no progress will be made until the user configures one.
   bool worker_active = 2;
+  // Number of the calling user's messages that hold a stored vector,
+  // whichever model and dimension produced it.
+  int32 embedded_count = 3;
+}
+
+message DeleteStoredEmbeddingsRequest {}
+message DeleteStoredEmbeddingsResponse {
+  // Number of messages whose stored vector was cleared.
+  int32 cleared_count = 1;
 }

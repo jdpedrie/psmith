@@ -11,7 +11,13 @@ struct ModelPickerScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
+    @State private var query: String
+
+    /// `query` seeds the search field, for renders of the searching state.
+    init(model: ConversationViewModel, query: String = "") {
+        self.model = model
+        _query = State(initialValue: query)
+    }
 
     var body: some View {
         ScrollView {
@@ -23,21 +29,27 @@ struct ModelPickerScreen: View {
                 if query.isEmpty {
                     IKPageGroup {
                         Button { Task { await useProfileModel() } } label: {
-                            row(title: "Use the profile’s model", detail: profileDetail, selected: !model.ikPinsModel && false)
+                            row(title: "Use the profile’s model", detail: profileDetail, selected: !model.ikPinsModel)
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.top, 14)
-
-                    if !recent.isEmpty {
-                        IKPageHead(text: "Recent")
-                        IKPageGroup {
-                            ForEach(recent, id: \.id) { m in modelButton(m, withProvider: true) }
-                        }
+                }
+                // First, and through a search: the model in use never
+                // scrolls or filters out of sight.
+                if let current {
+                    IKPageHead(text: "Current")
+                    IKPageGroup { modelButton(current, withProvider: true) }
+                }
+                if query.isEmpty, !recent.isEmpty {
+                    IKPageHead(text: "Recent")
+                    IKPageGroup {
+                        ForEach(recent, id: \.id) { m in modelButton(m, withProvider: true) }
                     }
                 }
                 ForEach(groups, id: \.providerID) { g in
-                    IKPageHead(text: g.label, trailing: "\(g.total) enabled")
+                    IKPageHead(text: g.label, logoSlug: model.ikLogoSlug(g.providerID),
+                               trailing: query.isEmpty ? "\(g.total) enabled" : "\(g.models.count) of \(g.total) match")
                     IKPageGroup {
                         ForEach(g.models, id: \.id) { m in modelButton(m, withProvider: false) }
                     }
@@ -89,22 +101,33 @@ struct ModelPickerScreen: View {
             || (model.providerLabels[m.providerID]?.lowercased().contains(q) ?? false)
     }
 
-    /// The current pick first, then the models replies in this conversation
-    /// came from, newest first, three at most.
+    private func key(_ m: PsmithUserModel) -> String { "\(m.providerID)/\(m.modelID)" }
+
+    /// The model the next send runs on.
+    private var current: PsmithUserModel? {
+        guard let p = model.selectedProviderID, let m = model.selectedModelID else { return nil }
+        return model.selectableModels.first { $0.providerID == p && $0.modelID == m }
+            ?? model.availableModels.first { $0.providerID == p && $0.modelID == m }
+    }
+
+    /// The models replies in this conversation came from, newest first,
+    /// two at most, without the current one.
     private var recent: [PsmithUserModel] {
         var keys: [String] = []
-        if let p = model.selectedProviderID, let m = model.selectedModelID { keys.append("\(p)/\(m)") }
+        let skip = current.map(key)
         for msg in model.messages.reversed() where msg.role == .assistant {
-            if let p = msg.providerID, let m = msg.modelID, !keys.contains("\(p)/\(m)") { keys.append("\(p)/\(m)") }
+            if let p = msg.providerID, let m = msg.modelID, "\(p)/\(m)" != skip, !keys.contains("\(p)/\(m)") {
+                keys.append("\(p)/\(m)")
+            }
         }
-        return keys.compactMap { k in model.selectableModels.first { "\($0.providerID)/\($0.modelID)" == k } }
-            .prefix(3).map { $0 }
+        return keys.compactMap { k in model.selectableModels.first { key($0) == k } }.prefix(2).map { $0 }
     }
 
     private struct Group { let providerID: String; let label: String; let total: Int; let models: [PsmithUserModel] }
 
     private var groups: [Group] {
-        let shown = query.isEmpty ? Set(recent.map { "\($0.providerID)/\($0.modelID)" }) : []
+        var shown = query.isEmpty ? Set(recent.map(key)) : []
+        if let current { shown.insert(key(current)) }
         let byProvider = Dictionary(grouping: model.selectableModels, by: \.providerID)
         return byProvider.keys.sorted { (model.providerLabels[$0] ?? $0).localizedCaseInsensitiveCompare(model.providerLabels[$1] ?? $1) == .orderedAscending }
             .compactMap { pid in
@@ -139,7 +162,8 @@ struct ModelPickerScreen: View {
             }
         } label: {
             row(title: m.displayName, detail: needs.isEmpty ? nil : "Needs \(needs.joined(separator: ", "))",
-                meta: meta(m, withProvider: withProvider), tags: withProvider ? [] : tags(m), selected: selected)
+                meta: meta(m, withProvider: withProvider), tags: withProvider ? [] : tags(m),
+                slug: model.ikLogoSlug(m.providerID), selected: selected)
         }
         .buttonStyle(.plain)
         .disabled(!needs.isEmpty)
@@ -166,8 +190,14 @@ struct ModelPickerScreen: View {
         return out
     }
 
-    private func row(title: String, detail: String? = nil, meta: String? = nil, tags: [String] = [], selected: Bool) -> some View {
+    private func row(title: String, detail: String? = nil, meta: String? = nil, tags: [String] = [],
+                     slug: String? = nil, selected: Bool) -> some View {
         HStack(spacing: 10) {
+            if ProviderLogo.hasMark(slug) {
+                ProviderLogo(slug: slug, size: 16).foregroundStyle(IK.strong)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(IK.wash(0.08)))
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 16, weight: selected ? .semibold : .regular)).foregroundStyle(IK.text)
                     .ikLineHeight(16, 21)

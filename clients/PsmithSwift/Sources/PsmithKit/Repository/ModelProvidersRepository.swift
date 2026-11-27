@@ -2,7 +2,9 @@ import Foundation
 import Connect
 
 public final class ModelProvidersRepository: Sendable {
-    private let client: Psmith_V1_ModelProvidersServiceClientInterface
+    // Internal, not private: tests read the raw provider message to check
+    // what the server leaves out of a signed-in provider's config.
+    let client: Psmith_V1_ModelProvidersServiceClientInterface
     private let cache: PsmithCache?
 
     public init(
@@ -116,6 +118,40 @@ public final class ModelProvidersRepository: Sendable {
         req.id = id
         let resp = await client.deleteUserModelProvider(request: req, headers: [:])
         if resp.message == nil, let err = resp.error { throw PsmithError.from(err) }
+    }
+
+    /// Begins a sign-in. `redirectURI` is where the provider sends the
+    /// browser afterwards; `providerID` signs an existing provider in
+    /// again, so Complete updates it instead of creating one.
+    public func startProviderSignIn(
+        kind: PsmithProviderSignInKind,
+        redirectURI: String,
+        providerID: String? = nil
+    ) async throws -> PsmithProviderSignInStart {
+        var req = Psmith_V1_StartProviderSignInRequest()
+        req.kind = kind.rawValue
+        req.redirectUri = redirectURI
+        if let providerID { req.providerID = providerID }
+        let resp = await client.startProviderSignIn(request: req, headers: [:])
+        guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("start provider sign-in") }
+        guard let url = URL(string: msg.authorizeURL) else { throw PsmithError.missingPayload("authorize_url") }
+        return PsmithProviderSignInStart(
+            flowID: msg.flowID,
+            authorizeURL: url,
+            redirectURI: msg.redirectUri,
+            expiresAt: msg.hasExpiresAt ? msg.expiresAt.date : nil
+        )
+    }
+
+    /// Finishes a sign-in. `callback` is the address the browser was sent
+    /// back to, query string included, or a bare code.
+    public func completeProviderSignIn(flowID: String, callback: String) async throws -> PsmithUserModelProvider {
+        var req = Psmith_V1_CompleteProviderSignInRequest()
+        req.flowID = flowID
+        req.callback = callback
+        let resp = await client.completeProviderSignIn(request: req, headers: [:])
+        guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("complete provider sign-in") }
+        return PsmithUserModelProvider(from: msg.provider)
     }
 
     public func discoverModels(providerID: String) async throws -> [PsmithDiscoveredModel] {
@@ -434,5 +470,23 @@ public struct PsmithProviderCost: Sendable, Hashable, Identifiable, Codable {
             totalCostUsd: p.totalCostUsd,
             eventCount: p.eventCount
         )
+    }
+}
+
+/// What `StartProviderSignIn` hands back: the flow to complete and the
+/// address to open in a browser.
+public struct PsmithProviderSignInStart: Sendable, Hashable {
+    public let flowID: String
+    public let authorizeURL: URL
+    /// The redirect address in effect.
+    public let redirectURI: String
+    /// When the server forgets the flow.
+    public let expiresAt: Date?
+
+    public init(flowID: String, authorizeURL: URL, redirectURI: String, expiresAt: Date?) {
+        self.flowID = flowID
+        self.authorizeURL = authorizeURL
+        self.redirectURI = redirectURI
+        self.expiresAt = expiresAt
     }
 }

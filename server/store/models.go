@@ -207,6 +207,12 @@ type ProviderFile struct {
 	ExpiresAt           *time.Time
 }
 
+type ServerSetting struct {
+	Key       string
+	Value     string
+	CreatedAt time.Time
+}
+
 type Session struct {
 	TokenHash   string
 	UserID      uuid.UUID

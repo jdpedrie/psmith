@@ -99,6 +99,29 @@ func isSamplingConstraintError(err error) bool {
 	return rejection
 }
 
+// isThinkingDisplayError reports whether an API error is a rejection of
+// the `display` field on the thinking config. Anthropic's own API takes the
+// field in both shapes on every model that thinks, so this is for the
+// Anthropic-compatible gateways a base_url can point at, which may validate
+// against an older schema. Send checks it before isThinkingShapeError: a
+// complaint about "thinking.adaptive.display" also reads as a shape error,
+// and flipping the shape would not fix it.
+func isThinkingDisplayError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "display") {
+		return false
+	}
+	for _, rejection := range []string{"not permitted", "not supported", "unsupported", "unknown", "unexpected", "unrecognized", "invalid", "not allowed"} {
+		if strings.Contains(msg, rejection) {
+			return true
+		}
+	}
+	return false
+}
+
 // thinkingRequestConfig applies the chosen thinking shape to the outgoing
 // request. Both shapes are typed since sdk v1.56. The adaptive shape takes
 // the effort level verbatim: the API's vocabulary (low through xhigh) is
@@ -108,13 +131,25 @@ func isSamplingConstraintError(err error) bool {
 // asked for 4096 tokens of answer at high effort still gets 4096 tokens of
 // answer. Nobody sizes max_tokens for the budget by hand any more, because
 // the budget is no longer something a user can see.
-func thinkingRequestConfig(params *sdk.MessageNewParams, adaptive bool, effort providers.ThinkingEffort) {
+//
+// summarize asks for `display: "summarized"`. Opus 4.7 and everything
+// after it default to "omitted": thinking blocks arrive with empty text,
+// and a user who turned thinking on sees nothing. Older models default to
+// "summarized" and accept the field, so asking everywhere is safe.
+func thinkingRequestConfig(params *sdk.MessageNewParams, adaptive bool, effort providers.ThinkingEffort, summarize bool) {
 	if adaptive {
-		params.Thinking = sdk.ThinkingConfigParamUnion{OfAdaptive: &sdk.ThinkingConfigAdaptiveParam{}}
+		cfg := &sdk.ThinkingConfigAdaptiveParam{}
+		if summarize {
+			cfg.Display = sdk.ThinkingConfigAdaptiveDisplaySummarized
+		}
+		params.Thinking = sdk.ThinkingConfigParamUnion{OfAdaptive: cfg}
 		params.OutputConfig = sdk.OutputConfigParam{Effort: sdk.OutputConfigEffort(effort)}
 		return
 	}
 	budget := providers.BudgetTokensForEffort(effort)
 	params.Thinking = sdk.ThinkingConfigParamOfEnabled(int64(budget))
+	if summarize {
+		params.Thinking.OfEnabled.Display = sdk.ThinkingConfigEnabledDisplaySummarized
+	}
 	params.MaxTokens += int64(budget)
 }

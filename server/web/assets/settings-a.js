@@ -67,6 +67,35 @@
 		});
 	});
 
+	// --- sign-in in a new tab ----------------------------------------------------
+	// When this server can't catch the provider's redirect, the sign-in opens
+	// in a new tab and this page moves on to the card that takes the address.
+	// The tab has to open inside the click or the browser blocks it, so it
+	// opens blank and gets its address once the server has started the flow.
+	document.addEventListener("click", function (e) {
+		var b = e.target.closest && e.target.closest("button[data-signin-tab]");
+		if (!b || !b.form || !window.fetch || !window.URLSearchParams) return;
+		e.preventDefault();
+		var form = b.form;
+		var action = b.getAttribute("formaction") || form.getAttribute("action");
+		var tab = window.open("about:blank", "_blank");
+		var body = new URLSearchParams(new FormData(form));
+		body.set("tab", "1");
+		var plain = function () {
+			if (tab) tab.close();
+			form.setAttribute("action", action);
+			form.submit();
+		};
+		fetch(action, { method: "POST", body: body, credentials: "same-origin" })
+			.then(function (res) { return res.ok ? res.json() : null; })
+			.then(function (j) {
+				if (!j || !j.authorize_url || !j.next) return plain();
+				if (tab) { tab.opener = null; tab.location = j.authorize_url; }
+				location.assign(j.next);
+			})
+			.catch(plain);
+	});
+
 	// --- reset a field to not set --------------------------------------------
 	document.addEventListener("click", function (e) {
 		var b = e.target.closest("[data-reset]");

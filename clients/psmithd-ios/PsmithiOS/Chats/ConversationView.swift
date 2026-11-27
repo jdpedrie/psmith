@@ -113,6 +113,7 @@ struct ConversationView: View {
                 // draft has nothing on the server to reload, so rebuilding
                 // it threw away the profile and model just chosen.
                 if model == nil { await setUpNewConversation() }
+                if let model { ui.openRequestedCompress(model: model) }
                 return
             }
             // A fresh view model per appearance: the scroll machinery is
@@ -123,6 +124,10 @@ struct ConversationView: View {
             // Parsed markdown from the previous conversation goes; this
             // one's lands back as soon as its first load returns.
             MarkdownCache.shared.clear()
+            // The compress card is the outgoing model's state. Coming back
+            // from a pushed page may or may not rebuild the model, so an
+            // open card, or one a page just asked for, moves to the new one.
+            let carryCompress = (model?.showingCompactView ?? false) || ui.compressRequested
             let liveNotifier = notifier
             let m = ConversationViewModel(
                 conversation: existing ?? conversation,
@@ -142,6 +147,10 @@ struct ConversationView: View {
             // the network load replaces it at the inverted list's rest
             // edge, where the swap is invisible.
             await m.hydrateFromCache()
+            if carryCompress {
+                ui.compressRequested = false
+                ui.openCompress(model: m)
+            }
             self.model = m
             onModel?(m, ui)
             await m.load()
@@ -260,6 +269,19 @@ struct ConversationScreen: View {
     }
 
     var body: some View {
+        ZStack {
+            // The height on offer, measured beside the screen and not from
+            // it: the screen's own stack grows with a pulled-up compress
+            // card, so its height can't say how much room there is.
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { ui.screenMeasured($0) }
+            screen
+        }
+    }
+
+    private var cardPulledUp: Bool { model.showingCompactView && ui.compressExtra > 0 }
+
+    private var screen: some View {
         VStack(spacing: 0) {
             Group {
                 if showsDraftStart {
@@ -270,12 +292,31 @@ struct ConversationScreen: View {
             }
             .opacity(ui.renaming ? 0.45 : 1)
             .allowsHitTesting(!ui.renaming)
+            // The transcript has a floor. Under a pulled-up compress card
+            // it gives way and clips, so the card's buttons stay on screen.
+            .frame(minHeight: cardPulledUp ? 0 : nil)
+            .mask { Rectangle().padding(cardPulledUp ? 0 : -3000) }
             bottomSlot
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { ui.slotMeasured($0) }
                 .padding(.horizontal, 12)
                 .padding(.bottom, ui.trayOpen ? 0 : 0)
                 .opacity(ui.renaming ? 0.45 : 1)
                 .allowsHitTesting(!ui.renaming)
         }
+        // Over the transcript, not in place of it: Cancel lands back on
+        // the same message without a scroll.
+        .overlay {
+            if let editing = model.editingMessage {
+                MessageEditCard(message: editing, model: model)
+                    .id(editing.id)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
+                    .background(theme.chrome)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: model.editingMessage?.id)
         .background(theme.chrome.ignoresSafeArea())
         .onReceive(NotificationCenter.default.publisher(for: OutboundQueue.didChangeNotification)) { _ in
             queueTick &+= 1
@@ -300,6 +341,11 @@ struct ConversationScreen: View {
         .animation(.snappy(duration: 0.25), value: model.isDraft)
         .animation(.snappy(duration: 0.25), value: ui.trayOpen)
         .animation(.snappy(duration: 0.25), value: model.showingCompactView)
+        // A pushed page asked for Compress. This covers the pop that keeps
+        // the model; the setup task covers the one that rebuilds it.
+        .onChange(of: ui.compressRequested, initial: true) { _, asked in
+            if asked { ui.openRequestedCompress(model: model) }
+        }
         .overlay {
             if let msg = model.actionMenuMessage {
                 MessageActionMenu(message: msg, model: model, ui: ui)
@@ -323,7 +369,7 @@ struct ConversationScreen: View {
     @ViewBuilder
     private func destination(_ page: ConversationPage) -> some View {
         switch page {
-        case .info: ConversationInfoScreen(model: model)
+        case .info: ConversationInfoScreen(model: model, onCompress: { ui.requestCompressFromPage() })
         case .models: ModelPickerScreen(model: model)
         case .callSettings: CallSettingsScreen(model: model)
         case .fullText(let title, let markdown): FullTextScreen(title: title, markdown: markdown)
@@ -597,7 +643,12 @@ struct ConversationScreen: View {
                 } action: { v in
                     paneWidth = v[0]
                     viewportHeight = v[1]
-                    navClearance = v[2]
+                    // A dead band: the clearance sets the content's margin,
+                    // the margin moves the content under the bar, and the
+                    // bar's height answers. With a short viewport that
+                    // settles on a half point and rounds back and forth
+                    // forever, re-laying out the screen each time.
+                    if abs(navClearance - v[2]) >= 2 { navClearance = v[2] }
                 }
                 // Status-bar tap scrolls to the oldest message, the
                 // content end here; the system gesture targets offset 0
@@ -1102,8 +1153,7 @@ private struct ChatHistoryArea: View, @MainActor Equatable {
         VStack(alignment: .leading, spacing: 18) {
         ForEach(model.messages.reversed()) { msg in
             Group {
-                if msg.role == .compressionSummary && model.editingMessage?.id != msg.id
-                    && ui.confirmingDelete?.messageID != msg.id {
+                if msg.role == .compressionSummary && ui.confirmingDelete?.messageID != msg.id {
                     SummaryCard(message: msg, model: model)
                         .messageActionsOnLongPress {
                             Haptics.impact(.medium)

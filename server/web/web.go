@@ -27,6 +27,7 @@ import (
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/speechsvc"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/jdpedrie/psmith/server/stream"
@@ -52,6 +53,10 @@ type Deps struct {
 	Preferences   *preferencessvc.Service
 	Speech        *speechsvc.Service
 	Streams       *streamsvc.Service
+	// ProviderAuth is the manager the Models service signs in with. The
+	// /auth/callback page finds a sign-in by its state there. Nil turns
+	// provider sign-in off.
+	ProviderAuth *providerauth.Manager
 	// Bus may be nil — the /events SSE bridge then reports 404 and
 	// pages simply never receive push triggers (htmx SSE fails quietly).
 	Bus    *events.Bus
@@ -74,6 +79,9 @@ type Handler struct {
 	streams    *streamsvc.Service
 	bus        *events.Bus
 	logger     *slog.Logger
+
+	providerAuth *providerauth.Manager
+	signIns      *signInBook
 }
 
 // New constructs the web handler from its dependencies.
@@ -96,6 +104,9 @@ func New(d Deps) *Handler {
 		streams:    d.Streams,
 		bus:        d.Bus,
 		logger:     d.Logger,
+
+		providerAuth: d.ProviderAuth,
+		signIns:      &signInBook{},
 	}
 }
 
@@ -123,6 +134,8 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /login", h.handleLogin)
 	mux.HandleFunc("POST /logout", h.handleLogout)
 	mux.HandleFunc("GET /events", h.requireUser(h.handleEvents))
+	// Not behind requireUser: see handleAuthCallback.
+	mux.HandleFunc("GET /auth/callback", h.handleAuthCallback)
 
 	h.mountList(mux)
 	h.mountConversation(mux)

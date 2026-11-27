@@ -178,6 +178,13 @@ struct ConversationBody: View {
     @State private var streamActive = false
     @State private var streamRowHeight: CGFloat = 0
 
+    /// The Compress card's size: the height dragged onto its Instructions
+    /// box, or the whole column. Here, not in the card, so a page round
+    /// trip that remounts the card keeps it.
+    @State private var compressExtra: CGFloat = 0
+    @State private var compressFull = false
+    @State private var bannersHeight: CGFloat = 0
+
     private static let bottomID = "__newest_edge__"
 
     var body: some View {
@@ -233,6 +240,19 @@ struct ConversationBody: View {
             model.showingContextList = false
             openInspector(.context)
         }
+        .onChange(of: model.showingCompactView) { _, on in
+            guard on else { return }
+            // The card takes the composer's place, which a page covers.
+            navigator.page = nil
+            // A card reopened by a failed compress comes back as it was.
+            if model.compactError == nil {
+                compressExtra = 0
+                compressFull = false
+            }
+        }
+        .onChange(of: model.editingMessage?.id) { _, id in
+            if id == nil { composerFocusRequest += 1 }
+        }
         // Unsent text outlives the screen: switching away or quitting
         // keeps it, and the next view model restores it.
         .onChange(of: model.draft) { _, text in
@@ -280,33 +300,13 @@ struct ConversationBody: View {
         }
     }
 
-    /// The model this conversation sends to, as a menu: favorites, then
-    /// each provider's models, then the full catalog as a page.
+    /// The model this conversation sends to, as a menu (`ModelMenuItems`).
     private var modelMenu: some View {
-        let models = model.selectableModels
-        let favorites = models.filter(\.favorite).sorted { $0.displayName < $1.displayName }
-        let byProvider = Dictionary(grouping: models.filter { !$0.favorite }, by: \.providerID)
-            .map { (label: model.providerLabels[$0.key] ?? $0.key, models: $0.value.sorted { $0.displayName < $1.displayName }) }
-            .sorted { $0.label < $1.label }
-        return Menu {
-            if let notice = model.harnessNotice {
-                Text(notice)
-            }
-            if !favorites.isEmpty {
-                Section("Favorites") {
-                    ForEach(favorites, id: \.self) { modelButton($0) }
-                }
-            }
-            ForEach(byProvider, id: \.label) { group in
-                Section(group.label) {
-                    ForEach(group.models, id: \.self) { modelButton($0) }
-                }
-            }
-            Divider()
-            Button("All Models…") { navigator.page = .models }
+        Menu {
+            ModelMenuItems(model: model) { navigator.page = .models }
         } label: {
             HStack(spacing: 7) {
-                ProviderLogo(slug: model.selectedProviderID.flatMap { model.providerTypes[$0] }, size: 12)
+                ProviderLogo(slug: model.logoSlug(providerID: model.selectedProviderID), size: 12)
                     .frame(width: 12, height: 12)
                 Text(selectedModelLabel).sk(12.5).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(SK.secondary)
@@ -321,20 +321,7 @@ struct ConversationBody: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Model for this conversation")
-        .disabled(models.isEmpty)
-    }
-
-    private func modelButton(_ m: PsmithUserModel) -> some View {
-        let selected = m.providerID == model.selectedProviderID && m.modelID == model.selectedModelID
-        return Button {
-            Task { await model.selectModel(providerID: m.providerID, modelID: m.modelID) }
-        } label: {
-            if selected {
-                Label(m.displayName, systemImage: "checkmark")
-            } else {
-                Text(m.displayName)
-            }
-        }
+        .disabled(model.selectableModels.isEmpty)
     }
 
     /// The context's size, always: a power user wants the number. Past
@@ -367,9 +354,9 @@ struct ConversationBody: View {
     private func contextChipHelp(_ warning: ContextWarning) -> String {
         switch warning {
         case .overThreshold(let t):
-            return "Context is \(t.formatted()) tokens, past your warning level. Click to compress."
+            return "Context is \(t.formatted()) tokens, past your warning level. Click for the context inspector, where you can compress."
         case .nearWindow(let t, let w):
-            return "Context is \(t.formatted()) of the model's \(w.formatted()) tokens. Click to compress."
+            return "Context is \(t.formatted()) of the model's \(w.formatted()) tokens. Click for the context inspector, where you can compress."
         }
     }
 
@@ -418,7 +405,7 @@ struct ConversationBody: View {
             VStack(spacing: 0) {
                 DraftStartView(model: model, profiles: convos.profiles)
                     .frame(maxHeight: .infinity)
-                bottomStack
+                bottomStack(paneHeight: nil)
             }
         } else {
             transcriptBody
@@ -431,12 +418,23 @@ struct ConversationBody: View {
             scrollBody
                 .environment(\.chatPaneWidth, column)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottomStack
+                    bottomStack(paneHeight: geo.size.height)
                         .overlay(alignment: .top) {
                             if farFromBottom {
                                 jumpToBottomButton.offset(y: -48)
                             }
                         }
+                }
+                // The editor covers the column. What is under it stays
+                // mounted, so leaving the editor finds the transcript at
+                // the same scroll position, and is switched off, so its
+                // Return and Escape shortcuts don't answer for the editor's.
+                .disabled(model.editingMessage != nil)
+                .accessibilityHidden(model.editingMessage != nil)
+                .overlay {
+                    if let editing = model.editingMessage {
+                        MessageEditorPage(message: editing, model: model).id(editing.id)
+                    }
                 }
         }
         .fileImporter(
@@ -579,6 +577,7 @@ struct ConversationBody: View {
             thinkingStartedAt: model.streamingThinkingStartedAt,
             thinkingFinishedAt: model.streamingThinkingFinishedAt,
             thinkingExpanded: $model.streamingThinkingExpanded,
+            liveThinkingFolded: $model.liveThinkingFolded,
             toolCalls: model.streamingToolCalls,
             streamingComponents: model.conversation.streamingComponents
         )
@@ -619,10 +618,16 @@ struct ConversationBody: View {
 
     /// Banners, then whatever holds the composer's place, in one column
     /// with the transcript's measure.
-    private var bottomStack: some View {
+    private func bottomStack(paneHeight: CGFloat?) -> some View {
         VStack(spacing: 0) {
-            banners
-            bottomSlot
+            VStack(spacing: 0) { banners }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannersHeight = $0 }
+            // What a card may grow to: the column under the header, less
+            // 12 above the card, the 16 under it and any banners. Taken
+            // from the pane, which doesn't move when the card does; the
+            // transcript's own height shrinks as the card grows and has a
+            // floor, so room derived from it never settles.
+            bottomSlot(room: paneHeight.map { $0 - 12 - 16 - bannersHeight })
         }
         .padding(.bottom, 16)
     }
@@ -652,7 +657,7 @@ struct ConversationBody: View {
     }
 
     @ViewBuilder
-    private var bottomSlot: some View {
+    private func bottomSlot(room: CGFloat?) -> some View {
         if let archivedAt = liveConversation.archivedAt {
             // The server refuses every write to an archived conversation.
             MKColumn { ArchivedCard(conversationID: liveConversation.id, archivedAt: archivedAt) }
@@ -662,7 +667,7 @@ struct ConversationBody: View {
         } else if let pending = pendingElicitation {
             MKColumn { ElicitCard(conversationID: liveConversation.id, pending: pending).id(pending.id) }
         } else if model.showingCompactView {
-            MKColumn { CompressCard(model: model) }
+            MKColumn { CompressCard(model: model, room: room, extra: $compressExtra, full: $compressFull) }
         } else {
             composer
         }
@@ -985,6 +990,71 @@ struct ConversationBody: View {
     }
 }
 
+/// The header menu's items: the model in use, favorites, each provider's
+/// models, then the full catalog as a page (board ParityLogos). Every
+/// model's item carries its provider's mark. A view of its own so a test
+/// can read the menu it makes without opening one.
+struct ModelMenuItems: View {
+    let model: ConversationViewModel
+    let showAllModels: () -> Void
+
+    private var currentName: String? {
+        guard let mid = model.selectedModelID else { return nil }
+        return model.availableModels.first { $0.modelID == mid && $0.providerID == model.selectedProviderID }?.displayName ?? mid
+    }
+
+    var body: some View {
+        let models = model.selectableModels
+        let favorites = models.filter(\.favorite).sorted { $0.displayName < $1.displayName }
+        let byProvider = Dictionary(grouping: models.filter { !$0.favorite }, by: \.providerID)
+            .map { (label: model.providerLabels[$0.key] ?? $0.key, models: $0.value.sorted { $0.displayName < $1.displayName }) }
+            .sorted { $0.label < $1.label }
+        if let notice = model.harnessNotice {
+            Text(notice)
+        }
+        if let currentName {
+            // Names the model in use even when no item below carries the
+            // check (the model was turned off, or the list is narrowed to
+            // a harness's provider).
+            // No divider after it: the section that follows draws one.
+            Button {} label: { itemLabel("Current: \(currentName)", providerID: model.selectedProviderID) }
+                .disabled(true)
+        }
+        if !favorites.isEmpty {
+            Section("Favorites") {
+                ForEach(favorites, id: \.self) { item($0) }
+            }
+        }
+        ForEach(byProvider, id: \.label) { group in
+            Section(group.label) {
+                ForEach(group.models, id: \.self) { item($0) }
+            }
+        }
+        Divider()
+        Button("All Models…", action: showAllModels)
+    }
+
+    /// A toggle, so the menu draws its own check and the item's image is
+    /// free for the provider's mark.
+    private func item(_ m: PsmithUserModel) -> some View {
+        let selected = m.providerID == model.selectedProviderID && m.modelID == model.selectedModelID
+        return Toggle(isOn: Binding(get: { selected }, set: { _ in
+            Task { await model.selectModel(providerID: m.providerID, modelID: m.modelID) }
+        })) {
+            itemLabel(m.displayName, providerID: m.providerID)
+        }
+    }
+
+    @ViewBuilder
+    private func itemLabel(_ title: String, providerID: String?) -> some View {
+        if let image = ProviderLogo.menuImage(model.logoSlug(providerID: providerID)) {
+            Label { Text(title) } icon: { image }
+        } else {
+            Text(title)
+        }
+    }
+}
+
 /// The composer's round buttons: send, send again, stop. 28pt.
 struct ComposerRoundIcon: View {
     let systemImage: String
@@ -1084,12 +1154,10 @@ private struct ChatHistoryAreaMac: View, @MainActor Equatable {
         let firstMetered = model.firstMeteredReplyID
         let byID = Dictionary(model.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         ForEach(model.messages) { msg in
-            if msg.role == .compressionSummary, model.editingMessage?.id != msg.id {
+            if msg.role == .compressionSummary {
                 CompressionSummaryCard(message: msg, model: model)
                     .id(msg.id)
             } else {
-                // MessageRow owns the inline editor, which is how the
-                // summary card's Edit action works on the Mac.
                 MessageRow(
                     message: msg,
                     previousMessage: msg.parentID.flatMap { byID[$0] },
@@ -1195,13 +1263,16 @@ struct MessageUsageDetails: View {
 
     private typealias Line = (String, String)
 
+    /// The model's name, which the Model column draws behind its mark.
+    private var modelName: String? {
+        guard let mid = message.modelID else { return nil }
+        return model.availableModels.first(where: { $0.modelID == mid && (message.providerID == nil || $0.providerID == message.providerID) })?.displayName ?? mid
+    }
+
     private var columns: [(String, [Line])] {
         var out: [(String, [Line])] = []
         var m: [Line] = []
-        if let mid = message.modelID {
-            let name = model.availableModels.first(where: { $0.modelID == mid && (message.providerID == nil || $0.providerID == message.providerID) })?.displayName
-            m.append((name ?? mid, ""))
-        }
+        if let modelName { m.append((modelName, "")) }
         if let pid = message.providerID { m.append((model.providerLabels[pid] ?? pid, "")) }
         if !m.isEmpty { out.append(("Model", m)) }
         guard let u = message.usage else { return out }
@@ -1245,7 +1316,11 @@ struct MessageUsageDetails: View {
                     Text(column.0).sk(11, SK.tertiary, weight: .semibold).padding(.bottom, 5)
                     ForEach(Array(column.1.enumerated()), id: \.offset) { _, line in
                         HStack {
-                            Text(line.0).sk(12, line.1.isEmpty ? SK.text : SK.secondary).lineLimit(1)
+                            if column.0 == "Model", line.0 == modelName, line.1.isEmpty {
+                                MKModelLabel(name: line.0, slug: model.logoSlug(providerID: message.providerID), size: 12)
+                            } else {
+                                Text(line.0).sk(12, line.1.isEmpty ? SK.text : SK.secondary).lineLimit(1)
+                            }
                             Spacer(minLength: 4)
                             Text(line.1).sk(12).monospacedDigit()
                         }

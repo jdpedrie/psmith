@@ -103,3 +103,23 @@ func TestBuild_ConstructorErrorPropagates(t *testing.T) {
 		t.Errorf("want %v, got %v", want, err)
 	}
 }
+
+func TestCheckDimensions(t *testing.T) {
+	if err := CheckDimensions(nil, 768); err != nil {
+		t.Errorf("no vectors: %v", err)
+	}
+	if err := CheckDimensions([][]float32{make([]float32, 1536), make([]float32, 1536)}, 1536); err != nil {
+		t.Errorf("matching vectors: %v", err)
+	}
+	// The second vector is the wrong one: a driver that checks only the
+	// first would let it through.
+	err := CheckDimensions([][]float32{make([]float32, 768), make([]float32, 1536)}, 768)
+	if !errors.Is(err, ErrDimensionMismatch) {
+		t.Fatalf("err = %v, want ErrDimensionMismatch", err)
+	}
+	for _, n := range []string{"1536", "768"} {
+		if !strings.Contains(err.Error(), n) {
+			t.Errorf("error %q does not name %s", err, n)
+		}
+	}
+}

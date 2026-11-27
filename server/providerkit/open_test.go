@@ -22,6 +22,10 @@ func (f fakeQueries) GetUserModelProvider(_ context.Context, _ uuid.UUID) (store
 	return f.row, f.err
 }
 
+func (f fakeQueries) UpdateUserModelProviderEncryptedConfig(context.Context, store.UpdateUserModelProviderEncryptedConfigParams) error {
+	return nil
+}
+
 type statelessDriver struct{ typeName string }
 
 func (d statelessDriver) Type() string                                  { return d.typeName }

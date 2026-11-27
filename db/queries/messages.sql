@@ -221,12 +221,11 @@ SET embedding       = NULL,
     embedding_at    = NULL
 WHERE id = $1;
 
--- name: ClearUserEmbeddingsNotFromModel :execrows
--- Drops a user's vectors produced by any model but the given one, after
--- they change embedders. Vectors from different models live in different
--- spaces and can't be searched together, so the old ones are useless;
--- clearing them hands every row back to the backfill worker, which
--- re-embeds it under the new model.
+-- name: ClearUserEmbeddingsNotMatching :execrows
+-- Drops a user's vectors that the given model and dimension can't search:
+-- vectors from another model live in another space, and pgvector errors on
+-- a distance between two lengths. Clearing them hands every row back to
+-- the backfill worker, which embeds it again under the current settings.
 UPDATE messages m
 SET embedding       = NULL,
     embedding_model = NULL,
@@ -236,7 +235,21 @@ JOIN conversations c ON c.id = ctx.conversation_id
 WHERE ctx.id = m.context_id
   AND c.user_id = sqlc.arg(user_id)
   AND m.embedding IS NOT NULL
-  AND m.embedding_model <> sqlc.arg(model)::TEXT;
+  AND (m.embedding_model <> sqlc.arg(model)::TEXT
+       OR vector_dims(m.embedding) <> sqlc.arg(dimensions)::INT);
+
+-- name: ClearUserEmbeddings :execrows
+-- Drops every stored vector on a user's messages. All three columns go
+-- together: messages_embedding_triple_invariant refuses a partial clear.
+UPDATE messages m
+SET embedding       = NULL,
+    embedding_model = NULL,
+    embedding_at    = NULL
+FROM contexts ctx
+JOIN conversations c ON c.id = ctx.conversation_id
+WHERE ctx.id = m.context_id
+  AND c.user_id = sqlc.arg(user_id)
+  AND m.embedding IS NOT NULL;
 
 -- name: ListUnembeddedMessages :many
 -- Backfill worker's hot path. Skips system messages (framing, not
@@ -245,6 +258,10 @@ WHERE ctx.id = m.context_id
 -- embedder call per user) then oldest-first within the user — partial
 -- backfill makes monotonic progress against `created_at` and the
 -- "embedded up to YYYY-MM-DD" chip stays accurate.
+--
+-- The skip lists are the worker's: users with no embedder, and messages
+-- an embedder refused. Without them the same rows fill every batch and
+-- nothing behind them is ever reached.
 SELECT m.id, m.content, c.user_id
 FROM messages m
 JOIN contexts ctx ON ctx.id = m.context_id
@@ -252,8 +269,10 @@ JOIN conversations c ON c.id = ctx.conversation_id
 WHERE m.embedding IS NULL
   AND m.role IN ('user', 'assistant', 'context')
   AND m.content <> ''
+  AND NOT (c.user_id = ANY(COALESCE(sqlc.arg(skip_users)::UUID[], '{}')))
+  AND NOT (m.id = ANY(COALESCE(sqlc.arg(skip_messages)::UUID[], '{}')))
 ORDER BY c.user_id, m.created_at ASC
-LIMIT $1;
+LIMIT sqlc.arg(max_rows);
 
 -- name: CountUnembeddedMessages :one
 -- Drives the "X / Y embedded" progress chip in the settings UI.
@@ -266,6 +285,15 @@ JOIN conversations c ON c.id = ctx.conversation_id
 WHERE m.embedding IS NULL
   AND m.role IN ('user', 'assistant', 'context')
   AND m.content <> ''
+  AND c.user_id = $1;
+
+-- name: CountEmbeddedMessages :one
+-- A user's messages that hold a stored vector, whichever model and
+-- dimension produced it.
+SELECT COUNT(*)::INT FROM messages m
+JOIN contexts ctx ON ctx.id = m.context_id
+JOIN conversations c ON c.id = ctx.conversation_id
+WHERE m.embedding IS NOT NULL
   AND c.user_id = $1;
 
 -- name: ListMessagesEmbeddedUnderDifferentModel :many
@@ -300,11 +328,15 @@ LIMIT $2;
 -- direction, 2 = opposite. Smaller is better. We surface the raw
 -- distance so callers can threshold ("only return matches under 0.4").
 --
--- pgvector's HNSW index handles ORDER BY ... LIMIT efficiently even
--- with the WHERE filter, provided the filter is selective enough to
--- not prune away most candidates. For a single user that's free; if
--- we ever scale to many users per Psmith instance the index would
--- need partitioning, but that's a future-us problem.
+--
+-- The column holds vectors of any length and `<=>` errors on two different
+-- lengths, so the distance sits inside a CASE on the row's dimension. A
+-- WHERE clause alone would leave the order of evaluation to the planner;
+-- CASE does not. A row of another dimension can't be reached by the query
+-- at all, whatever its embedding_model says.
+--
+-- This is an exact scan of the caller's vectors, with no ANN index: see
+-- docs/design/embeddings-and-search.md.
 SELECT m.id,
        m.context_id,
        m.parent_id,
@@ -313,15 +345,18 @@ SELECT m.id,
        m.created_at,
        ctx.conversation_id,
        c.title AS conversation_title,
-       (m.embedding <=> $1)::FLOAT8 AS distance
+       (CASE WHEN vector_dims(m.embedding) = vector_dims(sqlc.arg(embedding)::vector)
+             THEN m.embedding <=> sqlc.arg(embedding)::vector
+        END)::FLOAT8 AS distance
 FROM messages m
 JOIN contexts ctx ON ctx.id = m.context_id
 JOIN conversations c ON c.id = ctx.conversation_id
-WHERE c.user_id = $2
-  AND m.embedding_model = $3
+WHERE c.user_id = sqlc.arg(user_id)
+  AND m.embedding_model = sqlc.arg(embedding_model)::TEXT
   AND m.embedding IS NOT NULL
-ORDER BY m.embedding <=> $1
-LIMIT $4;
+  AND vector_dims(m.embedding) = vector_dims(sqlc.arg(embedding)::vector)
+ORDER BY distance
+LIMIT sqlc.arg(max_rows);
 
 -- name: ListMessageTreeStructure :many
 -- Skeleton rows for the branch switcher: the tree SHAPE without

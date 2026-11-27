@@ -10,7 +10,6 @@ import (
 	"connectrpc.com/connect"
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
-	"github.com/jdpedrie/psmith/server/embeddings"
 )
 
 // Embedder, Langfuse and Speech: one server-side integration each, a config
@@ -55,6 +54,8 @@ type sbEmbedderVM struct {
 	BaseURL   string
 	Model     string
 	ModelOrig string
+	Dims      string
+	DimsOrig  string
 	KeySet    bool
 	Enabled   bool
 	Waiting   string
@@ -96,6 +97,10 @@ func (h *Handler) renderEmbedder(w http.ResponseWriter, r *http.Request, result 
 		BaseURL: c.GetBaseUrl(), Model: c.GetModel(), ModelOrig: c.GetModel(),
 		KeySet: c.GetApiKeySet(), Enabled: c.GetEnabled(), Status: result, Remove: rm,
 	}
+	if c.GetDimensions() > 0 {
+		vm.Dims = strconv.Itoa(int(c.GetDimensions()))
+	}
+	vm.DimsOrig = vm.Dims
 	if tr, err := h.embedder.ListEmbedderTypes(r.Context(), connect.NewRequest(&psmithv1.ListEmbedderTypesRequest{})); err == nil {
 		for i, t := range tr.Msg.GetTypes() {
 			vm.TypeOpts = append(vm.TypeOpts, sbOpt{Value: t, Label: t, Selected: t == c.GetType() || (c.GetType() == "" && i == 0)})
@@ -109,12 +114,14 @@ func (h *Handler) renderEmbedder(w http.ResponseWriter, r *http.Request, result 
 		typ := posted.Get("type")
 		vm.Dirty = countChanged(
 			[2]string{selectedValue(vm.TypeOpts), typ}, [2]string{vm.BaseURL, posted.Get("base_url")},
-			[2]string{vm.Model, posted.Get("model")}, [2]string{strconv.FormatBool(vm.Enabled), posted.Get("enabled")},
+			[2]string{vm.Model, posted.Get("model")}, [2]string{vm.Dims, strings.TrimSpace(posted.Get("dimensions"))},
+			[2]string{strconv.FormatBool(vm.Enabled), posted.Get("enabled")},
 			[2]string{"", posted.Get("api_key")})
 		for i := range vm.TypeOpts {
 			vm.TypeOpts[i].Selected = vm.TypeOpts[i].Value == typ
 		}
 		vm.BaseURL, vm.Model, vm.Enabled = posted.Get("base_url"), posted.Get("model"), posted.Get("enabled") == "true"
+		vm.Dims = strings.TrimSpace(posted.Get("dimensions"))
 	}
 	h.answer(w, r, "/settings/embedder", http.StatusOK, embedderScreen(h.loadSnav(r.Context(), r, "embedder"), vm))
 }
@@ -129,10 +136,16 @@ func (h *Handler) handleEmbedderSave(w http.ResponseWriter, r *http.Request) {
 	model := strings.TrimSpace(r.PostFormValue("model"))
 	enabled := r.PostFormValue("enabled") == "true"
 	req := &psmithv1.UpdateEmbedderConfigRequest{Type: &typ, BaseUrl: &baseURL, Model: &model, Enabled: &enabled}
-	// The vector column is fixed, so the page doesn't ask; sending it
-	// repairs a config saved before the server enforced it.
-	dims := int32(embeddings.StoredDimensions)
-	req.Dimensions = &dims
+	// An empty field leaves the stored dimension alone; the RPC checks the range.
+	if raw := strings.TrimSpace(r.PostFormValue("dimensions")); raw != "" {
+		d, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil {
+			h.renderEmbedder(w, r, &testVM{Message: "Dimensions has to be a whole number."}, r.PostForm)
+			return
+		}
+		dims := int32(d)
+		req.Dimensions = &dims
+	}
 	if k := r.PostFormValue("api_key"); k != "" {
 		req.ApiKey = &k
 	}

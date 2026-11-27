@@ -96,7 +96,7 @@ docker run -d --name clark-postgres \
   -p 5433:5432 pgvector/pgvector:pg18
 ```
 
-Message embeddings use a `vector(768)` column, so the `vector` extension must exist in the target database. `psmith install` runs `CREATE EXTENSION IF NOT EXISTS vector` as a preflight, so a normal install handles it if the connecting role can create extensions. The test harness additionally needs the extension in `template1` (it clones each test DB from there):
+Message embeddings use a pgvector `vector` column, so the `vector` extension must exist in the target database. `psmith install` runs `CREATE EXTENSION IF NOT EXISTS vector` as a preflight, so a normal install handles it if the connecting role can create extensions. The test harness additionally needs the extension in `template1` (it clones each test DB from there):
 
 ```bash
 docker exec clark-postgres psql -U clark -d template1 -c "CREATE EXTENSION IF NOT EXISTS vector"

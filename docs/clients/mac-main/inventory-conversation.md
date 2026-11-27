@@ -3,7 +3,8 @@
 Read-only inventory of the main window's conversation reading pane, written so a designer can redraw every screen, state and control without reading code. Source of truth at time of writing (master, with uncommitted working-tree changes):
 
 - `clients/psmithd-mac/PsmithMac/ConversationView.swift` (shell, body, toolbar, transcript, composer, banners, pending rows, usage popover, archived bar, TitleBand)
-- `clients/psmithd-mac/PsmithMac/MessageRowMac.swift` (message row, action row, inline editor, ActionIcon, HuggingWidth)
+- `clients/psmithd-mac/PsmithMac/MessageRowMac.swift` (message row, action row, ActionIcon, HuggingWidth)
+- `clients/psmithd-mac/PsmithMac/Main/MessageEditor.swift` (the column editor and `MKTextArea`)
 - `clients/psmithd-mac/PsmithMac/MessageAttachmentsMac.swift` (thumbnail, chip, lightbox)
 - `clients/psmithd-mac/PsmithMac/ComposerTextView.swift` (AppKit text input)
 - `clients/psmithd-mac/PsmithMac/ConversationSheets.swift` (CompressSheet, ModelPickerSheet, DraftStartView, ProfileColor)
@@ -99,7 +100,7 @@ A solid, non-interactive band drawn behind the window toolbar so transcript text
    - Harness-bound conversations list only models from the bound provider.
 4. **Context chip** (same group; hidden for drafts and when no token count is known). Button, `Label(<compact tokens>, systemImage: "gauge.with.needle")`, title + icon, monospaced digits. Compact form like "82k", "1.2M".
    - Tint: default primary; orange when past the user's warning threshold (`contextWarningTokens` preference; 0 = off); red when at or above 90% of the model's context window (always, regardless of threshold).
-   - Tooltip: "Context: 12,345 tokens" normally; "Context is N tokens, past your warning level. Click to compress." (orange); "Context is N of the model's W tokens. Click to compress." (red).
+   - Tooltip: "Context: 12,345 tokens" normally; "Context is N tokens, past your warning level. Click for the context inspector, where you can compress." (orange); "Context is N of the model's W tokens. Click to compress." (red).
    - Action: opens the inspector on the Context tab.
    - Token source: server token count when available, else last reply's prompt (cache-aware) plus its output.
 5. **Inspector toggle** (not for drafts). `Label("Inspector", systemImage: "sidebar.trailing")`, tooltip "Show the inspector (⌥⌘I)", shortcut ⌥⌘I. Toggles the right inspector column (section 16).
@@ -136,7 +137,7 @@ Design reference: `docs/clients/chat-scroll.md`.
 ### Rows in the transcript
 
 - `MessageRow` for user, assistant, system, context roles (section 4).
-- `CompressionSummaryCard` for `compressionSummary` role, unless that message is being edited (then MessageRow renders its inline editor).
+- `CompressionSummaryCard` for `compressionSummary` role. Editing one opens the column editor (section 4.8) like any other message.
 - `PendingAreaMac`: optimistic sending bubble and queued bubbles (section 5).
 - `CompactingRow` while compaction streams, or `StreamingRow` while a reply streams (section 6).
 
@@ -168,13 +169,12 @@ A full-width plain button: HStack spacing 10 of icon (`gearshape` for system, `t
    - Else role label ("USER", "ASSISTANT", "SUMMARY", "?") when turn details are on, or the row is errored: caption2, regular (semibold orange when errored), secondary.
    - "FAILED" caption2 semibold orange, when errored.
    - "edited" caption2 tertiary, when `editedAt` set.
-   - Model label (assistant only, when turn details on OR this reply's model differs from the previous reply's): spacer then `Label("<Provider> <Model>", icon)`, caption2, tertiary, 1 line middle-truncated. Icon `arrow.triangle.swap` when it is a model-change marker with details off, otherwise `cpu`. Tooltip "This reply came from a different model than the one before it" for a change, else the label. The first answering model is never a "change".
+   - Model label (assistant only, when turn details on OR this reply's model differs from the previous reply's): spacer then the provider's mark and "<Provider> <Model>" (`MKModelLabel`, 11pt, tertiary, 1 line). A model change with details off leads with `arrow.left.arrow.right`. Tooltip "This reply came from a different model than the one before it" for a change, else the label. The first answering model is never a "change".
 2. **Thinking disclosure** (assistant with reasoning; section 7.1). Settled phase, duration from `thinkingDurationMs`.
 3. **Tool call disclosures** (assistant; one per tool call; section 7.2 settled).
 4. **Image attachments**: horizontal scroll strip, spacing 6, of 140x140 thumbnails (section 8).
 5. **Non-image attachments**: horizontal scroll strip, spacing 6, of file chips (section 8).
 6. **Body**, one of:
-   - Inline editor (section 4.8).
    - Errored body (4.5).
    - UI fragments (plugin components; section 10) when `uiFragments` non-empty.
    - Markdown body (4.4).
@@ -233,17 +233,19 @@ Actions are visible when: hovering the row, OR it is the latest assistant reply 
 - Cache dot (turn details off; assistant; provider reports cache fields; prompt at least 4,096 tokens; not the conversation's first metered reply when it has zero cache reads): 7pt circle plus "94% cached" caption2 tertiary. Green at 80% or more ("Excellent cache hit: N% of the prompt served from cache"), yellow 30 to 79% ("Partial cache hit…"), red below 30% ("Poor cache hit…").
 - Stop reason (assistant, finish reason not stop/end_turn/tool_use/tool_calls): "Stopped: max tokens" (caption2, orange, 1 line). This is the "stopped" state.
 
-### 4.8 Inline editor (edit mode)
+### 4.8 Message editor (edit mode)
 
-Replaces the body inside a framed bubble with accent fill/stroke. Opened from "Edit…" (More menu or context menu). Exits selection mode on entry. Action row hidden while editing.
+Board `ParityEdit`. `MessageEditorPage` in `Main/MessageEditor.swift`. Opened from "Edit" (More menu or context menu). Exits selection mode on entry.
 
-- Role picker (user and assistant rows only): segmented "User" | "Assistant", labels hidden, max width 220.
-- `TextEditor`: body font, min height 100, padding 8, fill `primary.opacity(0.04)`, separator stroke, corner 6. Prefilled with the message content.
-- Buttons row (trailing, spacing 8):
-  - "Cancel" (Escape). Ends editing.
-  - "Save" glass button. Disabled when trimmed text is empty. Saves content (and role for user/assistant).
-  - "Save and Resend" glass prominent, default action (Return), only for user/assistant. Disabled when empty or while streaming. Tooltip "Save the edit and send it again as a new branch beside the original." Effect: user role forks a new sibling user turn under the original's parent; assistant role saves in place then chains a new reply after it.
-- System/context rows: content-only save (no role picker, no resend).
+The editor takes the reading column: it covers the transcript and the composer's slot, under the header. A summary runs for pages and a prompt for paragraphs, so the text gets the column's whole height. The transcript stays mounted underneath and is switched off while the editor is up, so leaving returns to the same scroll position and the transcript's Return and Escape shortcuts stay quiet.
+
+- Card: the transcript's column (720 at most), 20 under the header, 16 above the window's edge. Padding 12, corner 12, fill `accent.opacity(0.08)`, stroke `accent.opacity(0.45)` 1.5pt.
+- Top row: role picker "User" | "Assistant" for user and assistant rows; for system, context and summary rows the row's kind in semibold ("System message", "Context message", "Compression summary"). Trailing "Editing · N characters".
+- Text: `MKTextArea`, an AppKit text view that fills the card and scrolls past it. It takes the keyboard when the editor opens.
+- Bottom row: the hint, then "Cancel", "Save", and for user and assistant rows "Save and Resend" (primary). Framing rows and summaries have no resend, so their "Save" is the primary.
+- Keys: Return is a new line. ⌘Return runs the default action (Save and Resend, or Save where there is no resend). Escape cancels. An empty edit saves nothing.
+- Save and Resend: a user turn forks a new sibling under the original's parent; an assistant turn saves in place then chains a new reply after it.
+- Leaving the editor hands the keyboard back to the composer.
 
 ### 4.9 Selection mode
 
@@ -314,7 +316,7 @@ Pill: HStack spacing 6, padding 8 h / 4 v, capsule fill `primary.opacity(0.05)`,
 - Icon caption: `brain` while ticking, `brain.head.profile` settled; secondary.
 - Label caption medium, secondary, monospaced digits: "Thinking… (3.2s)" (updates every 0.1s), "Thought for 12.4s", or "Thought" when the duration is unknown.
 - Chevron 9pt semibold tertiary: `chevron.right` collapsed, `chevron.down` expanded. Only when there is text to show; otherwise the pill is a disabled, static badge (model reasoned but provider gave no text).
-- Ticking pill has a gentle repeating pulse (0.9s ease-in-out).
+- Live (board `ParityThinking`): while the model is thinking and has not started its answer, the Mac shows the text under the pill without a click, newest line at the bottom, faded at the top, 220 points at most. A click on the live pill folds it for the rest of that reply (`liveThinkingFolded`). Once the answer starts the block follows `streamingThinkingExpanded`: closed unless opened. The pill has no pulse; the ticking seconds say the model is working.
 - Expanded body: scroll area max height 220; reasoning text callout secondary selectable, leading inset 10, 3pt `primary.opacity(0.18)` bar. Toggle animates 0.15s.
 
 ### 7.2 Tool calls
@@ -470,22 +472,21 @@ Empty state: "No models available", `cpu`, "Configure a provider in Settings to 
 
 Inspector Context tab button "Compress into a New Context…" (section 16.1) or the red/orange context chip (opens the Context tab first). Opens the compress sheet.
 
-### 13.2 Compress sheet (`CompressSheet` with `CompactPane` body)
+### 13.2 Compress card (`CompressCard`, in the composer's slot)
 
-620x640 sheet. Body scrolls, padding 28 h / 24 v, max width 760, spacing 24:
+Boards `AppCompress`, `ParityCompress`, `ParityCompressFull`. The card takes the composer's place at the composer's width. Choosing Compress with a page open closes the page so the card shows.
 
-- Summary header: "N messages will be summarized." callout; "Current: 120,000 / 200,000 tokens (60%)." caption secondary (when known); "You'll review the summary before it replaces the active context." caption2 tertiary.
-- PROMPT section: label caption semibold secondary uppercase; helper "System prompt sent to the compression model. Pre-filled from the profile; this edit is per-call only." caption2 tertiary; TextEditor callout, padding 10, `primary.opacity(0.04)`, separator stroke, corner 8, height 140 to 280. Prefilled with the profile's compression guide.
-- COMPRESSION MODEL section: helper "Used to write the summary. Pre-selected from the profile; pick another enabled model to override for this run."
-  - Collapsed pill (default): max width 440, padding 12/8, interactive glass corner 10. `cpu` (or orange `exclamationmark.triangle` when not found) + model name callout / provider caption2 secondary; or "Model not found" with "Profile points at "<id>", which isn't enabled. Pick another to continue." / "No model resolved from the profile. Pick one to continue."; trailing "Change" glass button. Clicking the pill or Change expands the list.
-  - Expanded list: "Filter models" rounded text field (only when more than 6 models; max width 440); scroll (max height 320 when more than 6); group headers (FAVORITES, then provider names, caption2 semibold tertiary uppercase); rows: interactive glass corner 10 (accent 0.18 tint when selected), `cpu` + name callout + optional provider caption2, trailing `checkmark` semibold in tint when selected, plus a separate 32x32 star button (`star` / `star.fill` yellow, 12pt semibold, tooltip "Mark as favorite" / "Unfavorite") that toggles the model's favorite. Empty states: "No models match "<query>"", "No enabled models. Enable one in Settings → Providers first."
-- "Last attempt: <error>" callout red when a previous compaction failed.
-- Footer (divider, padding 16): "You review the summary before the new context starts." callout secondary; "Cancel" (Escape); "Compress" (Return), disabled unless prompt is non-empty and the chosen model is enabled, and not compacting/sending. Compress dismisses the sheet and starts streaming into the transcript (CompactingRow).
+- Header: `wand.and.stars` orange, "Compress into a new context", "N replies, T tokens. You review the summary before anything changes." A corner button fills the column ("Fill the window") or comes back ("Back to five lines").
+- Instructions: `MKTextArea`, five lines at rest. Return is a new line, ⌘Return compresses, Escape cancels.
+- Resizing: the card's top edge is a 12pt band with a grip and the row-resize pointer. Dragging it adds height to the Instructions box, up to the whole column under the header (12 above the card, 16 below). A double-click on the edge fills the column, and a second one comes back. The card's room comes from the reading pane's height less the card's own chrome, never from the transcript's height: the transcript shrinks as the card grows and has a floor, so room derived from it never settles.
+- Model: a menu of every enabled model grouped by provider, each item with its provider's mark.
+- Footer: "Return to compress · Escape to cancel", "Cancel", "Compress" (disabled without instructions or a model, or while compacting or sending).
+- Filling: opening the card fills Instructions and Model from the resolved profile, once (`openCompressCard`). A card that comes back after a page, or reopens after a failed compress, keeps what it held. Text typed while the profile loads is kept (`prepareCompactView` yields to it).
 
 ### 13.3 Review (after a clean summary lands)
 
 - **CompressionSummaryCard** in the transcript (success variant): padding 12, regularMaterial over `orange.opacity(0.08)`, stroke `orange.opacity(0.35)` 1.5pt, corner 10, spacing 10. Header: `wand.and.stars` orange + "Compression summary" caption semibold orange; spacer; "Truncated" `scissors` label caption2 semibold red (when output was cut); model label caption2 tertiary; "Done selecting" small bordered button in selection mode. Body: bounded markdown callout with a 1,500 character preview limit and "Show full text (size)" opening the full-text page titled "Compression summary". Truncation warning: "Cut off at the model's output limit — the tail of the summary is missing. Delete and re-run compaction rather than confirming." caption red. Usage line caption2 tertiary: "in: 12,345 (1,000 cached) · cw: 2,000 · out: 1,234 · $0.0123".
-- Card context menu: "Edit" (`pencil`, opens inline editor via MessageRow), "Copy" (`doc.on.doc`), "Select Text"/"Done Selecting" (`character.cursor.ibeam`), divider, "Delete" (`trash`, destructive). Custom context-menu preview: header + first 600 chars of markdown, max width 340, padding 12.
+- Card context menu: "Edit" (`pencil`, opens the column editor, section 4.8), "Copy" (`doc.on.doc`), "Select Text"/"Done Selecting" (`character.cursor.ibeam`), divider, "Delete" (`trash`, destructive). Custom context-menu preview: header + first 600 chars of markdown, max width 340, padding 12.
 - **CompressionReviewBar** replaces the composer (Mac layout): HStack spacing 12, padding 14 h / 10 v, thinMaterial, top divider with a 1pt `orange.opacity(0.5)` hairline. `wand.and.stars` orange; title subheadline semibold "Compression awaiting review" or "Truncated summary awaiting review"; subtext caption, wrapping: "Confirm to continue in a fresh context, or delete to resume here." (secondary) or "The summary hit the model's output limit and is incomplete. Delete and re-run compaction; confirming keeps the cut text." (red). Buttons: "Delete" bordered red tint (opens confirmation); "Confirm" glass prominent orange tint, min width 64, spinner while promoting, tooltip "Confirm the summary, open a fresh context, and continue from there". Both disabled while promoting.
 - Sends, regenerate-safe actions and further compactions are blocked while a summary awaits review.
 
@@ -537,7 +538,7 @@ Right column toggled by the toolbar button or ⌥⌘I. Width min 290, ideal 320,
 
 Scroll, padding 16, section spacing 22. Headings `.headline`.
 
-1. **Context size**: "Context size" headline + trailing "12,345 tokens" callout semibold monospaced (tinted orange/red when warning). When the window is known: 8pt capsule bar (track `primary.opacity(0.08)`, fill accent, orange or red by warning; min 4pt), a 2x14pt primary tick at the user's threshold if below the window; caption secondary row "Your warning: 100k" (or "No warning set") / "Window: 200k". Button "Compress into a New Context…" `wand.and.stars`, large, full width, top 4; disabled while streaming, compacting, pending review, or empty. Opens the compress sheet.
+1. **Context size**: "Context size" headline + trailing "12,345 tokens" callout semibold monospaced (tinted orange/red when warning). When the window is known: 8pt capsule bar (track `primary.opacity(0.08)`, fill accent, orange or red by warning; min 4pt), a 2x14pt primary tick at the user's threshold if below the window; a row with the link "Your warning: 100k ›" (or "No warning set ›"), which opens Settings on General where the size is set, and "Window: 200k" in tertiary. Button "Compress into a New Context…" `wand.and.stars`, large, full width, top 4; disabled while streaming, compacting, pending review, or empty. Opens the compress sheet.
 2. **This context**: grid (h 12, v 6), callout: Cost "$0.1234" (server per-context total incl. all branches), Replies count, "Cache, last reply" "94% hit" (when known), Model changes count. Warning label (orange caption, `exclamationmark.triangle`): "No pricing for <models>, so the cost leaves those turns out."
 3. **Context over this run** (2+ metered replies): line chart, height 110, accent line (monotone), dashed orange 0.7 rule at the warning threshold, ~4 x-axis marks, 3 leading y-axis marks in compact token form.
 4. **Cost per reply** (if any priced): bar chart height 70, bars accent 0.75 or orange for cache misses on large prompts, x axis hidden, y axis "$0.01". Caption legend "Orange replies missed the cache on a large prompt." with a `circle.fill` icon.

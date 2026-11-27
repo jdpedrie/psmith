@@ -39,8 +39,22 @@ struct SKModelPickerList: View {
     /// "Inherit: Claude Opus 4.7 from Coding", or nil to offer no clear row.
     let inheritLabel: String?
     var requires: PsmithModelPickerFilter?
+    /// The model in use, pinned above the list where no filter hides it
+    /// (board ParityModelPage). It can differ from the selection: a
+    /// conversation that follows its profile selects nothing and still
+    /// has a current model. Nil draws no pinned row.
+    var currentProviderID: String?
+    var currentModelID: String?
+    /// Where the current model comes from when it isn't selected here:
+    /// "From Demo Assistant".
+    var currentNote: String?
     let pick: (String?, String?) -> Void
     @State private var filter = ""
+
+    private var current: PsmithUserModel? {
+        guard let currentModelID else { return nil }
+        return models.first { $0.modelID == currentModelID && $0.providerID == currentProviderID }
+    }
 
     private var groups: [(String, [PsmithUserModel])] {
         let q = filter.lowercased()
@@ -54,6 +68,21 @@ struct SKModelPickerList: View {
         VStack(alignment: .leading, spacing: 0) {
             SKSearchField(placeholder: "Filter models", text: $filter)
                 .padding(.top, 8).padding(.bottom, 2)
+            if let current {
+                Text("Current").sk(11, SK.tertiary, weight: .semibold)
+                    .padding(.top, 8).padding(.bottom, 3).padding(.horizontal, 10)
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 14, height: 1)
+                    MKModelLabel(name: current.displayName, slug: providerLogos[current.providerID], size: 12.5, weight: .semibold)
+                    if let currentNote { SKChip(text: currentNote) }
+                    Spacer(minLength: 8)
+                    Text(Self.meta(current)).sk(11.5, SK.tertiary).lineLimit(1)
+                }
+                .padding(.vertical, 5).padding(.horizontal, 10)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Current model: \(current.displayName)")
+                Rectangle().fill(SK.line).frame(height: 1).padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
+            }
             if let inheritLabel {
                 Button { pick(nil, nil) } label: {
                     HStack(spacing: 8) {
@@ -61,6 +90,11 @@ struct SKModelPickerList: View {
                             if selectedModelID == nil { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) } else { Color.clear }
                         }
                         .frame(width: 14)
+                        // The profile's model, when the caller knows it,
+                        // wears its mark like every other model here.
+                        if selectedModelID == nil, let current {
+                            ProviderLogo(slug: providerLogos[current.providerID], size: 12.5).foregroundStyle(SK.secondary)
+                        }
                         Text(inheritLabel).sk(12.5, SK.secondary)
                         Spacer(minLength: 0)
                     }
@@ -108,7 +142,7 @@ struct SKModelPickerList: View {
                     if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) } else { Color.clear }
                 }
                 .frame(width: 14)
-                Text(m.displayName).sk(12.5, on ? .white : SK.text, weight: .semibold).lineLimit(1)
+                MKModelLabel(name: m.displayName, slug: providerLogos[providerID], size: 12.5, color: on ? .white : SK.text, weight: .semibold)
                 Spacer(minLength: 8)
                 Text(lacks.isEmpty ? Self.meta(m) : "Needs \(lacks.joined(separator: ", "))")
                     .sk(11.5, on ? Color.white.opacity(0.75) : (lacks.isEmpty ? SK.tertiary : SK.orange))
@@ -223,7 +257,7 @@ struct SKPluginFields: View {
                 SKListFieldGroup(field: f, rows: Binding(
                     get: { values[f.name] as? [[String: Any]] ?? [] },
                     set: { values[f.name] = $0 }
-                ))
+                ), models: models, providerLabels: providerLabels, providerLogos: providerLogos, profiles: profiles)
             }
         }
     }
@@ -327,6 +361,11 @@ struct SKPluginFields: View {
 struct SKListFieldGroup: View {
     let field: PsmithConfigField
     @Binding var rows: [[String: Any]]
+    /// What a model or profile field inside an item chooses from.
+    var models: [PsmithUserModel] = []
+    var providerLabels: [String: String] = [:]
+    var providerLogos: [String: String] = [:]
+    var profiles: [PsmithProfile] = []
     @State private var open: Int?
     @State private var pasting = false
     @State private var pasted = ""
@@ -360,7 +399,8 @@ struct SKListFieldGroup: View {
                             SKPluginFields(fields: field.itemFields, values: Binding(
                                 get: { rows.indices.contains(i) ? rows[i] : [:] },
                                 set: { if rows.indices.contains(i) { rows[i] = $0 } }
-                            ), mainTitle: "")
+                            ), models: models, providerLabels: providerLabels, providerLogos: providerLogos,
+                               profiles: profiles, mainTitle: "")
                             .padding(.top, 8)
                         }
                     }

@@ -99,17 +99,7 @@ private struct PluginDetail: View {
         plugin.globalConfigFields.first { $0.required && $0.isUnsatisfied(by: values[$0.name]) }
     }
 
-    private var logos: [String: String] {
-        var out: [String: String] = [:]
-        for (id, type) in model.providerTypes {
-            switch type {
-            case "anthropic": out[id] = "anthropic"
-            case "google": out[id] = "google"
-            default: if let p = model.providerPresetIDs[id] { out[id] = p }
-            }
-        }
-        return out
-    }
+    private var logos: [String: String] { model.providerLogoSlugs }
 
     var body: some View {
         SKDetailPage {

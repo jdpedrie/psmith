@@ -110,7 +110,7 @@ func newEmbedFixture(t *testing.T) *embedFixture {
 func strPtr(s string) *string { return &s }
 
 // vec3 builds a small test-only 3-component vector right-padded with
-// zeros to the column's 768 dim. Real vectors come from an embedder;
+// zeros to 768 dimensions. Real vectors come from an embedder;
 // this lets the storage tests compare distances deterministically
 // without standing up a real Ollama.
 func vec3(a, b, c float32) pgvector.Vector {
@@ -150,12 +150,11 @@ func TestSetAndSearchEmbedding_RoundTrip(t *testing.T) {
 
 	// Search.
 	query := vec3(1, 0, 0)
-	mdl := model
 	hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
-		Embedding:      &query,
+		Embedding:      query,
 		UserID:         f.userID,
-		EmbeddingModel: &mdl,
-		Limit:          5,
+		EmbeddingModel: model,
+		MaxRows:        5,
 	})
 	if err != nil {
 		t.Fatalf("SearchMessagesByEmbedding: %v", err)
@@ -206,7 +205,7 @@ func TestSearchByEmbedding_FiltersByModel(t *testing.T) {
 
 	q := vec3(1, 0, 0)
 	hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
-		Embedding: &q, UserID: f.userID, EmbeddingModel: &a, Limit: 10,
+		Embedding: q, UserID: f.userID, EmbeddingModel: a, MaxRows: 10,
 	})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
@@ -240,7 +239,7 @@ func TestSearchByEmbedding_FiltersByUser(t *testing.T) {
 	}
 	q := v
 	hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
-		Embedding: &q, UserID: otherUser.ID, EmbeddingModel: &m, Limit: 10,
+		Embedding: q, UserID: otherUser.ID, EmbeddingModel: m, MaxRows: 10,
 	})
 	if err != nil {
 		t.Fatalf("Search other-user: %v", err)
@@ -269,7 +268,7 @@ func TestClearEmbedding_DropsFromSearch(t *testing.T) {
 
 	q := v
 	hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
-		Embedding: &q, UserID: f.userID, EmbeddingModel: &m, Limit: 10,
+		Embedding: q, UserID: f.userID, EmbeddingModel: m, MaxRows: 10,
 	})
 	if err != nil {
 		t.Fatalf("Search post-clear: %v", err)
@@ -279,7 +278,7 @@ func TestClearEmbedding_DropsFromSearch(t *testing.T) {
 	}
 
 	// And ListUnembeddedMessages should see it again.
-	rows, err := f.q.ListUnembeddedMessages(ctx, 10)
+	rows, err := f.q.ListUnembeddedMessages(ctx, store.ListUnembeddedMessagesParams{MaxRows: 10})
 	if err != nil {
 		t.Fatalf("ListUnembeddedMessages: %v", err)
 	}
@@ -330,7 +329,7 @@ func TestListUnembeddedMessages_SkipsSystemAndEmpty(t *testing.T) {
 		t.Fatalf("Create empty: %v", err)
 	}
 
-	rows, err := f.q.ListUnembeddedMessages(ctx, 100)
+	rows, err := f.q.ListUnembeddedMessages(ctx, store.ListUnembeddedMessagesParams{MaxRows: 100})
 	if err != nil {
 		t.Fatalf("ListUnembeddedMessages: %v", err)
 	}
@@ -387,4 +386,121 @@ func TestListMessagesEmbeddedUnderDifferentModel(t *testing.T) {
 	if len(rows) != 2 {
 		t.Errorf("got %d rows, want 2 (the two embedded under old-model)", len(rows))
 	}
+}
+
+// vecN is vec3 at a chosen length.
+func vecN(n int, a, b, c float32) pgvector.Vector {
+	v := make([]float32, n)
+	v[0], v[1], v[2] = a, b, c
+	return pgvector.NewVector(v)
+}
+
+// One model name, two lengths: what a user leaves behind by changing the
+// dimension of a model that takes one. pgvector errors on a distance
+// between two lengths, so the query has to step around the other rows.
+func TestSearchByEmbedding_SkipsRowsOfAnotherDimension(t *testing.T) {
+	t.Parallel()
+	f := newEmbedFixture(t)
+	ctx := context.Background()
+	model := "text-embedding-3-small"
+	now := time.Now().UTC()
+	set := func(id uuid.UUID, v pgvector.Vector) {
+		t.Helper()
+		if err := f.q.SetMessageEmbedding(ctx, store.SetMessageEmbeddingParams{
+			ID: id, Embedding: &v, EmbeddingModel: &model, EmbeddingAt: &now,
+		}); err != nil {
+			t.Fatalf("SetMessageEmbedding: %v", err)
+		}
+	}
+	set(f.msgs[0].ID, vecN(1536, 1, 0, 0))
+	set(f.msgs[1].ID, vecN(768, 1, 0, 0))
+	set(f.msgs[2].ID, vecN(3072, 1, 0, 0))
+
+	for dims, want := range map[int]uuid.UUID{1536: f.msgs[0].ID, 768: f.msgs[1].ID, 3072: f.msgs[2].ID} {
+		hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
+			Embedding: vecN(dims, 1, 0, 0), UserID: f.userID, EmbeddingModel: model, MaxRows: 10,
+		})
+		if err != nil {
+			t.Fatalf("search at %d dimensions: %v", dims, err)
+		}
+		if len(hits) != 1 || hits[0].ID != want {
+			t.Errorf("search at %d dimensions returned %d hits, want only the %d-dimension row", dims, len(hits), dims)
+		}
+	}
+
+	hits, err := f.q.SearchMessagesByEmbedding(ctx, store.SearchMessagesByEmbeddingParams{
+		Embedding: vecN(1024, 1, 0, 0), UserID: f.userID, EmbeddingModel: model, MaxRows: 10,
+	})
+	if err != nil || len(hits) != 0 {
+		t.Errorf("search at a dimension nothing is stored in = %d hits, %v; want none and no error", len(hits), err)
+	}
+}
+
+func TestClearUserEmbeddings_ClearsOnlyTheCallersRows(t *testing.T) {
+	t.Parallel()
+	f := newEmbedFixture(t)
+	other := seedOtherUserMessage(t, f)
+	ctx := context.Background()
+	model := "m"
+	now := time.Now().UTC()
+	for _, id := range []uuid.UUID{f.msgs[0].ID, f.msgs[1].ID, other} {
+		v := vecN(1024, 1, 0, 0)
+		if err := f.q.SetMessageEmbedding(ctx, store.SetMessageEmbeddingParams{
+			ID: id, Embedding: &v, EmbeddingModel: &model, EmbeddingAt: &now,
+		}); err != nil {
+			t.Fatalf("SetMessageEmbedding: %v", err)
+		}
+	}
+	if n, err := f.q.CountEmbeddedMessages(ctx, f.userID); err != nil || n != 2 {
+		t.Fatalf("CountEmbeddedMessages = %d, %v; want 2", n, err)
+	}
+
+	cleared, err := f.q.ClearUserEmbeddings(ctx, f.userID)
+	if err != nil || cleared != 2 {
+		t.Fatalf("ClearUserEmbeddings = %d, %v; want 2", cleared, err)
+	}
+	if n, _ := f.q.CountEmbeddedMessages(ctx, f.userID); n != 0 {
+		t.Errorf("embedded after clear = %d, want 0", n)
+	}
+	for _, id := range []uuid.UUID{f.msgs[0].ID, f.msgs[1].ID} {
+		m, err := f.q.GetMessageByID(ctx, id)
+		if err != nil {
+			t.Fatalf("GetMessageByID: %v", err)
+		}
+		if m.Embedding != nil || m.EmbeddingModel != nil || m.EmbeddingAt != nil {
+			t.Errorf("message %s kept part of its embedding triple", id)
+		}
+	}
+	theirs, err := f.q.GetMessageByID(ctx, other)
+	if err != nil || theirs.Embedding == nil {
+		t.Errorf("another user's vector was cleared (err %v)", err)
+	}
+}
+
+// seedOtherUserMessage adds a second user with one message to f's database and
+// returns that message's id.
+func seedOtherUserMessage(t *testing.T, f *embedFixture) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	u, err := f.q.CreateUser(ctx, store.CreateUserParams{ID: uuid.New(), Username: "other-" + uuid.NewString()[:8], PasswordHash: "x"})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	p, err := f.q.CreateProfile(ctx, store.CreateProfileParams{ID: uuid.New(), UserID: u.ID, Name: "other"})
+	if err != nil {
+		t.Fatalf("CreateProfile: %v", err)
+	}
+	c, err := f.q.CreateConversation(ctx, store.CreateConversationParams{ID: uuid.New(), UserID: u.ID, ProfileID: p.ID})
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	cx, err := f.q.CreateContext(ctx, store.CreateContextParams{ID: uuid.New(), ConversationID: c.ID, ContextActivationTime: time.Now().UTC()})
+	if err != nil {
+		t.Fatalf("CreateContext: %v", err)
+	}
+	m, err := f.q.CreateMessage(ctx, store.CreateMessageParams{ID: uuid.New(), ContextID: cx.ID, Role: "user", Content: "theirs"})
+	if err != nil {
+		t.Fatalf("CreateMessage: %v", err)
+	}
+	return m.ID
 }

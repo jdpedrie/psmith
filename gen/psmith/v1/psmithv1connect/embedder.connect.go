@@ -51,6 +51,9 @@ const (
 	// EmbedderServiceGetEmbedderStatsProcedure is the fully-qualified name of the EmbedderService's
 	// GetEmbedderStats RPC.
 	EmbedderServiceGetEmbedderStatsProcedure = "/psmith.v1.EmbedderService/GetEmbedderStats"
+	// EmbedderServiceDeleteStoredEmbeddingsProcedure is the fully-qualified name of the
+	// EmbedderService's DeleteStoredEmbeddings RPC.
+	EmbedderServiceDeleteStoredEmbeddingsProcedure = "/psmith.v1.EmbedderService/DeleteStoredEmbeddings"
 )
 
 // EmbedderServiceClient is a client for the psmith.v1.EmbedderService service.
@@ -96,6 +99,13 @@ type EmbedderServiceClient interface {
 	// shape and how many are already embedded. Polled by the
 	// settings page when an active backfill is in flight.
 	GetEmbedderStats(context.Context, *connect.Request[v1.GetEmbedderStatsRequest]) (*connect.Response[v1.GetEmbedderStatsResponse], error)
+	// DeleteStoredEmbeddings clears every stored vector on the calling
+	// user's messages and reports how many it cleared. It leaves the
+	// config row and the enabled flag alone: with the embedder still
+	// enabled the worker embeds everything again, so a client that
+	// wants the vectors gone for good follows up with
+	// UpdateEmbedderConfig(enabled=false).
+	DeleteStoredEmbeddings(context.Context, *connect.Request[v1.DeleteStoredEmbeddingsRequest]) (*connect.Response[v1.DeleteStoredEmbeddingsResponse], error)
 }
 
 // NewEmbedderServiceClient constructs a client for the psmith.v1.EmbedderService service. By
@@ -145,17 +155,24 @@ func NewEmbedderServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(embedderServiceMethods.ByName("GetEmbedderStats")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteStoredEmbeddings: connect.NewClient[v1.DeleteStoredEmbeddingsRequest, v1.DeleteStoredEmbeddingsResponse](
+			httpClient,
+			baseURL+EmbedderServiceDeleteStoredEmbeddingsProcedure,
+			connect.WithSchema(embedderServiceMethods.ByName("DeleteStoredEmbeddings")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // embedderServiceClient implements EmbedderServiceClient.
 type embedderServiceClient struct {
-	getEmbedderConfig    *connect.Client[v1.GetEmbedderConfigRequest, v1.GetEmbedderConfigResponse]
-	updateEmbedderConfig *connect.Client[v1.UpdateEmbedderConfigRequest, v1.UpdateEmbedderConfigResponse]
-	deleteEmbedderConfig *connect.Client[v1.DeleteEmbedderConfigRequest, v1.DeleteEmbedderConfigResponse]
-	testEmbedderConfig   *connect.Client[v1.TestEmbedderConfigRequest, v1.TestEmbedderConfigResponse]
-	listEmbedderTypes    *connect.Client[v1.ListEmbedderTypesRequest, v1.ListEmbedderTypesResponse]
-	getEmbedderStats     *connect.Client[v1.GetEmbedderStatsRequest, v1.GetEmbedderStatsResponse]
+	getEmbedderConfig      *connect.Client[v1.GetEmbedderConfigRequest, v1.GetEmbedderConfigResponse]
+	updateEmbedderConfig   *connect.Client[v1.UpdateEmbedderConfigRequest, v1.UpdateEmbedderConfigResponse]
+	deleteEmbedderConfig   *connect.Client[v1.DeleteEmbedderConfigRequest, v1.DeleteEmbedderConfigResponse]
+	testEmbedderConfig     *connect.Client[v1.TestEmbedderConfigRequest, v1.TestEmbedderConfigResponse]
+	listEmbedderTypes      *connect.Client[v1.ListEmbedderTypesRequest, v1.ListEmbedderTypesResponse]
+	getEmbedderStats       *connect.Client[v1.GetEmbedderStatsRequest, v1.GetEmbedderStatsResponse]
+	deleteStoredEmbeddings *connect.Client[v1.DeleteStoredEmbeddingsRequest, v1.DeleteStoredEmbeddingsResponse]
 }
 
 // GetEmbedderConfig calls psmith.v1.EmbedderService.GetEmbedderConfig.
@@ -186,6 +203,11 @@ func (c *embedderServiceClient) ListEmbedderTypes(ctx context.Context, req *conn
 // GetEmbedderStats calls psmith.v1.EmbedderService.GetEmbedderStats.
 func (c *embedderServiceClient) GetEmbedderStats(ctx context.Context, req *connect.Request[v1.GetEmbedderStatsRequest]) (*connect.Response[v1.GetEmbedderStatsResponse], error) {
 	return c.getEmbedderStats.CallUnary(ctx, req)
+}
+
+// DeleteStoredEmbeddings calls psmith.v1.EmbedderService.DeleteStoredEmbeddings.
+func (c *embedderServiceClient) DeleteStoredEmbeddings(ctx context.Context, req *connect.Request[v1.DeleteStoredEmbeddingsRequest]) (*connect.Response[v1.DeleteStoredEmbeddingsResponse], error) {
+	return c.deleteStoredEmbeddings.CallUnary(ctx, req)
 }
 
 // EmbedderServiceHandler is an implementation of the psmith.v1.EmbedderService service.
@@ -231,6 +253,13 @@ type EmbedderServiceHandler interface {
 	// shape and how many are already embedded. Polled by the
 	// settings page when an active backfill is in flight.
 	GetEmbedderStats(context.Context, *connect.Request[v1.GetEmbedderStatsRequest]) (*connect.Response[v1.GetEmbedderStatsResponse], error)
+	// DeleteStoredEmbeddings clears every stored vector on the calling
+	// user's messages and reports how many it cleared. It leaves the
+	// config row and the enabled flag alone: with the embedder still
+	// enabled the worker embeds everything again, so a client that
+	// wants the vectors gone for good follows up with
+	// UpdateEmbedderConfig(enabled=false).
+	DeleteStoredEmbeddings(context.Context, *connect.Request[v1.DeleteStoredEmbeddingsRequest]) (*connect.Response[v1.DeleteStoredEmbeddingsResponse], error)
 }
 
 // NewEmbedderServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -276,6 +305,12 @@ func NewEmbedderServiceHandler(svc EmbedderServiceHandler, opts ...connect.Handl
 		connect.WithSchema(embedderServiceMethods.ByName("GetEmbedderStats")),
 		connect.WithHandlerOptions(opts...),
 	)
+	embedderServiceDeleteStoredEmbeddingsHandler := connect.NewUnaryHandler(
+		EmbedderServiceDeleteStoredEmbeddingsProcedure,
+		svc.DeleteStoredEmbeddings,
+		connect.WithSchema(embedderServiceMethods.ByName("DeleteStoredEmbeddings")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psmith.v1.EmbedderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case EmbedderServiceGetEmbedderConfigProcedure:
@@ -290,6 +325,8 @@ func NewEmbedderServiceHandler(svc EmbedderServiceHandler, opts ...connect.Handl
 			embedderServiceListEmbedderTypesHandler.ServeHTTP(w, r)
 		case EmbedderServiceGetEmbedderStatsProcedure:
 			embedderServiceGetEmbedderStatsHandler.ServeHTTP(w, r)
+		case EmbedderServiceDeleteStoredEmbeddingsProcedure:
+			embedderServiceDeleteStoredEmbeddingsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -321,4 +358,8 @@ func (UnimplementedEmbedderServiceHandler) ListEmbedderTypes(context.Context, *c
 
 func (UnimplementedEmbedderServiceHandler) GetEmbedderStats(context.Context, *connect.Request[v1.GetEmbedderStatsRequest]) (*connect.Response[v1.GetEmbedderStatsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.EmbedderService.GetEmbedderStats is not implemented"))
+}
+
+func (UnimplementedEmbedderServiceHandler) DeleteStoredEmbeddings(context.Context, *connect.Request[v1.DeleteStoredEmbeddingsRequest]) (*connect.Response[v1.DeleteStoredEmbeddingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.EmbedderService.DeleteStoredEmbeddings is not implemented"))
 }

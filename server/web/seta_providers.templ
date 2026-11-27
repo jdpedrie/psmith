@@ -70,6 +70,7 @@ templ providersScreen(n snavVM, p providersPageVM) {
 type provTileVM struct {
 	Key, Name, Initial, Sub string
 	On                      bool
+	SignIn                  bool // the template offers sign-in
 }
 
 type addProviderVM struct {
@@ -83,12 +84,28 @@ type addProviderVM struct {
 	KeyHint      string
 	BaseURL      string
 	Error        string
+	SignInKind   string // the sign-in the chosen template offers, "" for none
+	SignInOnly   bool   // there is no key to paste
+	PlanUsage    bool   // the sign-in spends a ChatGPT plan, with its limits
+	SignIn       signInCopy
+	NewTab       bool // this psmithd can't catch the redirect: new tab, then paste
+	Paste        *pasteVM
+}
+
+func (a addProviderVM) action() templ.SafeURL {
+	if a.SignInOnly {
+		return "/settings/providers/sign-in"
+	}
+	return "/settings/providers"
 }
 
 templ addProviderScreen(n snavVM, a addProviderVM) {
 	@settingsScreen("Add provider", n) {
-		<form class="spage-scroll seta" method="post" action="/settings/providers">
+		<form class="spage-scroll seta" method="post" action={ a.action() }>
 			<input type="hidden" name="t" value={ a.Sel }/>
+			if a.SignInOnly {
+				<input type="hidden" name="kind" value={ a.SignInKind }/>
+			}
 			<div class="spage-inner">
 				@saPageHead(saHead{Crumbs: []saCrumb{{"Providers", "/settings/providers"}}, Title: "Add provider"}) {
 					if a.Error != "" {
@@ -101,49 +118,67 @@ templ addProviderScreen(n snavVM, a addProviderVM) {
 						for _, t := range a.Tiles {
 							<a class="tile" role="radio" aria-checked={ strconv.FormatBool(t.On) } href={ templ.SafeURL("/settings/providers/new?t=" + t.Key) }>
 								<span class="mono-av" aria-hidden="true">{ t.Initial }</span>
-								<span class="tbody"><b>{ t.Name }</b><span>{ t.Sub }</span></span>
+								if t.SignIn {
+									<span class="tbody"><b class="tsign"><span>{ t.Name }</span><span class="ttag">Sign in</span></b><span>{ t.Sub }</span></span>
+								} else {
+									<span class="tbody"><b>{ t.Name }</b><span>{ t.Sub }</span></span>
+								}
 							</a>
 						}
 					</div>
 					<p class="foot-note">Providers you’ve already added aren’t listed. Custom takes any Anthropic or OpenAI-compatible endpoint.</p>
 				</section>
-				<section aria-labelledby="conn">
-					<h3 id="conn" class="sec-title">Connection</h3>
-					<div class="group">
-						<div class="grow">
-							if a.Custom {
-								<label for="pdriver" class="lbl">Driver</label>
-								<select id="pdriver" name="driver" class="field sel">
-									<option value="openai-compatible" selected?={ a.CustomDriver != "anthropic" }>OpenAI-compatible</option>
-									<option value="anthropic" selected?={ a.CustomDriver == "anthropic" }>Anthropic</option>
-								</select>
-							} else {
-								<span class="lbl">Driver</span>
-								<span class="val">{ a.Driver }</span>
-							}
+				if a.SignInOnly {
+					@addSignInSection(a)
+				} else {
+					<section aria-labelledby="conn">
+						<h3 id="conn" class="sec-title">Connection</h3>
+						if a.SignInKind != "" {
+							@addSignInOffer(a)
+						}
+						<div class="group">
+							<div class="grow">
+								if a.Custom {
+									<label for="pdriver" class="lbl">Driver</label>
+									<select id="pdriver" name="driver" class="field sel">
+										<option value="openai-compatible" selected?={ a.CustomDriver != "anthropic" }>OpenAI-compatible</option>
+										<option value="anthropic" selected?={ a.CustomDriver == "anthropic" }>Anthropic</option>
+									</select>
+								} else {
+									<span class="lbl">Driver</span>
+									<span class="val">{ a.Driver }</span>
+								}
+							</div>
+							<div class="grow">
+								<label for="pname" class="lbl">Name</label>
+								<input id="pname" name="label" class="field wide" value={ a.Name } required/>
+							</div>
+							<div class="grow">
+								<label for="pkey" class="lbl">API key</label>
+								<input id="pkey" name="api_key" type="password" class="field wide" value={ a.Key } placeholder={ a.KeyHint } autocomplete="off" autofocus/>
+							</div>
+							<div class="grow">
+								<label for="purl" class="lbl">Base URL</label>
+								<input id="purl" name="base_url" class="field wide mono" value={ a.BaseURL } required?={ a.Custom }/>
+							</div>
 						</div>
-						<div class="grow">
-							<label for="pname" class="lbl">Name</label>
-							<input id="pname" name="label" class="field wide" value={ a.Name } required/>
-						</div>
-						<div class="grow">
-							<label for="pkey" class="lbl">API key</label>
-							<input id="pkey" name="api_key" type="password" class="field wide" value={ a.Key } placeholder={ a.KeyHint } autocomplete="off" autofocus/>
-						</div>
-						<div class="grow">
-							<label for="purl" class="lbl">Base URL</label>
-							<input id="purl" name="base_url" class="field wide mono" value={ a.BaseURL } required?={ a.Custom }/>
-						</div>
+						<p class="foot-note">The key is encrypted on this server and never shown again. Change the base URL only for a proxy or gateway.</p>
+					</section>
+					<div class="formfoot">
+						<p>Adding tests the connection, then opens Discover models so you can turn some on.</p>
+						<a class="btn h36 ghost" href="/settings/providers">Cancel</a>
+						<button class="btn h36 primary wide" type="submit" data-submit-key>Add provider<kbd>⌘↵</kbd></button>
 					</div>
-					<p class="foot-note">The key is encrypted on this server and never shown again. Change the base URL only for a proxy or gateway.</p>
-				</section>
-				<div class="formfoot">
-					<p>Adding tests the connection, then opens Discover models so you can turn some on.</p>
-					<a class="btn h36 ghost" href="/settings/providers">Cancel</a>
-					<button class="btn h36 primary wide" type="submit" data-submit-key>Add provider<kbd>⌘↵</kbd></button>
-				</div>
+				}
 			</div>
 		</form>
+		@signInFinishFormView(a.Paste)
+		if a.SignInKind != "" && !a.SignInOnly {
+			<form id={ signInStartForm } method="post" action="/settings/providers/sign-in" hidden>
+				<input type="hidden" name="t" value={ a.Sel }/>
+				<input type="hidden" name="kind" value={ a.SignInKind }/>
+			</form>
+		}
 	}
 }
 

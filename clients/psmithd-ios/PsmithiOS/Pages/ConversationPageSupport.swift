@@ -11,6 +11,12 @@ extension ConversationViewModel {
         return settingsResolvedProfile?.defaultSettings?.defaultProviderID
     }
 
+    /// The provider's logo slug, for the mark beside a model's name.
+    func ikLogoSlug(_ providerID: String?) -> String? {
+        guard let providerID else { return nil }
+        return ProviderLogo.slug(type: providerTypes[providerID], presetID: providerPresetIDs[providerID])
+    }
+
     var ikModelID: String? {
         if let m = selectedModelID, !m.isEmpty { return m }
         if let m = conversation.settings?.defaultModelID, !m.isEmpty { return m }

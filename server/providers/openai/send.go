@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 
 	openai "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -68,11 +69,56 @@ func (d *Driver) Send(ctx context.Context, req providers.SendRequest) (<-chan pr
 		return nil, fmt.Errorf("openai-compatible: build params: %w", err)
 	}
 
-	stream := d.client.Responses.NewStreaming(ctx, params, reqOpts...)
+	if d.quirks.PlanUsage {
+		applyPlanUsageRules(&params)
+	}
+
+	// A summary is the only thinking text the Responses API returns, and it
+	// is opt-in. We ask whenever the user turned thinking on and the model
+	// takes a reasoning param at all.
+	askSummary := req.Settings.ThinkingEffort().On() && params.Reasoning.Effort != "" && !d.summaryRefused.Load()
 
 	out := make(chan providers.Chunk, 16)
-	go d.pumpStream(ctx, stream, out)
+	go func() {
+		defer close(out)
+		for {
+			p := params
+			var retriable func(error) bool
+			if askSummary {
+				p.Reasoning.Summary = shared.ReasoningSummaryAuto
+				retriable = isReasoningSummaryRejection
+			}
+			stream := d.client.Responses.NewStreaming(ctx, p, reqOpts...)
+			if !d.pumpAttempt(ctx, stream, out, retriable) {
+				return
+			}
+			// OpenAI refuses summaries to organizations it hasn't verified,
+			// and other Responses endpoints may not know the param. The
+			// refusal is about the account or the endpoint, not this
+			// request, so the driver stops asking.
+			d.summaryRefused.Store(true)
+			askSummary = false
+		}
+	}()
 	return out, nil
+}
+
+// isReasoningSummaryRejection reports whether a request failed because it
+// asked for a reasoning summary. OpenAI's refusal for an unverified
+// organization carries param "reasoning.summary" and a message that starts
+// "Your organization must be verified to generate reasoning summaries".
+// Matched loosely on purpose: the retry it gates fires once, only before
+// any output, and sends the same request minus the summary.
+func isReasoningSummaryRejection(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *openai.Error
+	if errors.As(err, &apiErr) && strings.HasPrefix(apiErr.Param, "reasoning.summary") {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "reasoning.summary") || strings.Contains(msg, "reasoning summar")
 }
 
 // perRequestOptions assembles per-call SDK options driven by the active
@@ -571,7 +617,7 @@ func chatResponseFormat(rf *providers.ResponseFormat) (openai.ChatCompletionNewP
 }
 
 // streamLike is the subset of *ssestream.Stream[T] we actually use; lets
-// pumpStream stay testable without spinning up a real HTTP server.
+// pumpAttempt stay testable without spinning up a real HTTP server.
 type streamLike interface {
 	Next() bool
 	Current() responses.ResponseStreamEventUnion
@@ -579,9 +625,19 @@ type streamLike interface {
 	Close() error
 }
 
-func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- providers.Chunk) {
-	defer close(out)
+// pumpAttempt translates one Responses stream into chunks on out and leaves
+// out open. It returns true, having emitted nothing, when the stream failed
+// before any output with an error retriable accepts: the caller sends again
+// with a different request shape. Every other outcome is terminal and has
+// been emitted.
+func (d *Driver) pumpAttempt(ctx context.Context, stream streamLike, out chan<- providers.Chunk, retriable func(error) bool) (retry bool) {
 	defer stream.Close()
+
+	emitted := false
+	emit := func(out chan<- providers.Chunk, typ providers.ChunkType, payload any) {
+		emitted = true
+		emit(out, typ, payload)
+	}
 
 	for stream.Next() {
 		evt := stream.Current()
@@ -589,7 +645,7 @@ func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- p
 		select {
 		case <-ctx.Done():
 			emit(out, providers.ChunkError, map[string]string{"message": ctx.Err().Error()})
-			return
+			return false
 		default:
 		}
 
@@ -625,7 +681,7 @@ func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- p
 
 		case "error":
 			emit(out, providers.ChunkError, map[string]string{
-				"message": evt.Message,
+				"message": d.errorMessage(evt.Code+" "+evt.Message, evt.Message),
 				"code":    evt.Code,
 			})
 
@@ -634,7 +690,7 @@ func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- p
 			if evt.Response.Error.Message != "" {
 				msg = evt.Response.Error.Message
 			}
-			emit(out, providers.ChunkError, map[string]string{"message": msg})
+			emit(out, providers.ChunkError, map[string]string{"message": d.errorMessage(string(evt.Response.Error.Code)+" "+msg, msg)})
 
 		case "response.completed", "response.incomplete":
 			// A generation that hits max_output_tokens terminates with
@@ -647,7 +703,7 @@ func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- p
 			// has an empty reason and leaves FinishReason nil.
 			emitResponsesUsage(out, evt.Response.Usage, evt.Response.IncompleteDetails.Reason)
 			emit(out, providers.ChunkDone, map[string]any{})
-			return
+			return false
 
 		default:
 			// Quietly ignore everything else (created, in_progress,
@@ -658,13 +714,17 @@ func (d *Driver) pumpStream(ctx context.Context, stream streamLike, out chan<- p
 	}
 
 	if err := stream.Err(); err != nil {
-		emit(out, providers.ChunkError, map[string]string{"message": err.Error()})
-		return
+		if !emitted && retriable != nil && ctx.Err() == nil && retriable(err) {
+			return true
+		}
+		emit(out, providers.ChunkError, map[string]string{"message": d.errorMessage(err.Error(), err.Error())})
+		return false
 	}
 	// Stream ended without a `response.completed` event — emit a synthetic
 	// done so subscribers see a clean terminator. (Should be rare in
 	// practice; the API always sends completed on success.)
 	emit(out, providers.ChunkDone, map[string]any{})
+	return false
 }
 
 // emitResponsesUsage normalizes a Responses API ResponseUsage into ChunkUsage
@@ -979,4 +1039,16 @@ func decodeReasoningItem(raw json.RawMessage) (*responses.ResponseReasoningItemP
 		return nil, false
 	}
 	return &item, true
+}
+
+// errorMessage picks what to tell the user about a failure. haystack is
+// everything the provider said (code included); fallback is its message.
+func (d *Driver) errorMessage(haystack, fallback string) string {
+	if !d.quirks.PlanUsage {
+		return fallback
+	}
+	if msg := planUsageMessage(haystack); msg != haystack {
+		return msg
+	}
+	return fallback
 }

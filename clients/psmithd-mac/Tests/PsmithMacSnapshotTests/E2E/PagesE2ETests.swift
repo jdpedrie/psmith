@@ -230,6 +230,54 @@ struct PagesE2ETests {
         }
     }
 
+    /// The card fills from the profile when it opens, once. Coming back
+    /// from a page remounts it, and that must not fill it again.
+    @Test func theCompressCardKeepsItsInstructionsAndModelThroughAPage() async throws {
+        try await MacE2E.run { e in
+            let conv = try await e.makeConversation("Compress keeps")
+            try await e.seedTurn(conv, "echo maple")
+            await e.mountHome()
+            await e.open(conv, minMessages: 2)
+            await e.press(Self.inspectorButton)
+            await e.press("Context")
+            await e.press("Compress into a New Context…")
+            // No compression model on the profile: the conversation's.
+            await e.waitFor("the card never opened and filled") {
+                e.model?.showingCompactView == true && e.model?.preparingCompactView == false && e.model?.compactModelID == "model-one"
+            }
+            @MainActor func box() -> MKNSTextView? {
+                LiveProbe.Rig.find(e.window!.contentView!) { $0 is MKNSTextView && !$0.isHiddenOrHasHiddenAncestor }.first as? MKNSTextView
+            }
+            let view = try #require(box(), "no Instructions box on the card")
+            view.window?.makeFirstResponder(view)
+            view.selectAll(nil)
+            view.insertText("Keep the maple.", replacementRange: view.selectedRange())
+            await e.spin(0.2)
+            #expect(e.model?.compactPromptDraft == "Keep the maple.")
+            // As the card's model menu sets it.
+            e.model?.compactModelID = "model-two"
+
+            e.navigator.page = .models
+            await e.waitForText("model for this conversation")
+            #expect(box() == nil, "the page takes the card's place")
+            await e.shortcut(53, "\u{1b}", modifiers: [])
+            await e.waitFor("Escape didn't leave the models page") { e.navigator.page == nil }
+            // Long enough for a profile fetch a remount started to land.
+            await e.spin(1.5)
+            #expect(e.model?.compactPromptDraft == "Keep the maple.", "the remounted card refilled its instructions")
+            #expect(e.model?.compactModelID == "model-two", "the remounted card reset its model")
+            #expect(box()?.string == "Keep the maple.")
+
+            // A new opening is a new card: it fills from the profile again.
+            await e.press("Cancel")
+            await e.waitFor("Cancel left the card up") { e.model?.showingCompactView == false }
+            await e.press("Compress into a New Context…")
+            await e.waitFor("a fresh opening never refilled") {
+                e.model?.showingCompactView == true && e.model?.compactPromptDraft == "" && e.model?.compactModelID == "model-one"
+            }
+        }
+    }
+
     @Test func escapeGoesBackFromAPage() async throws {
         try await MacE2E.run { e in
             let conv = try await e.makeConversation("Escape")
@@ -317,7 +365,8 @@ private extension MacE2E {
     func openModelsPage() async {
         if !navigator.inspectorShown { await press(PagesE2ETests.inspectorButton) }
         await press("Settings")
-        await press(containing: "From Alpha")
+        // "Model, From Alpha …, Model One" or "Model, Set on this conversation, …".
+        await press(containing: "Model, ")
         await waitFor("the Model row never opened the models page") { navigator.page == .models }
         await press(PagesE2ETests.inspectorButton)
     }

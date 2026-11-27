@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	sdk "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -93,6 +94,10 @@ type Driver struct {
 	// PresetByID(cfg.PresetID); empty for PresetCustom and legacy
 	// pre-preset configs.
 	quirks Quirks
+
+	// summaryRefused is set once the endpoint rejects a request for asking
+	// for a reasoning summary. Later sends on this driver don't ask.
+	summaryRefused atomic.Bool
 
 	// httpClient lets tests pin a custom *http.Client. The SDK accepts
 	// anything implementing option.HTTPClient; *http.Client satisfies it.
@@ -177,7 +182,7 @@ func New(deps providers.Deps, configBytes json.RawMessage) (providers.Provider, 
 	d := &Driver{
 		cfg:             cfg,
 		deps:            deps,
-		chatCompletions: resolveChatCompletions(cfg),
+		chatCompletions: resolveChatCompletions(cfg) && !preset.Quirks.PlanUsage,
 		quirks:          preset.Quirks,
 	}
 

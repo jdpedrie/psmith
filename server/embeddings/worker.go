@@ -47,6 +47,11 @@ type Worker struct {
 	resolver Resolver
 	cfg      WorkerConfig
 	log      *slog.Logger
+
+	// Rows the next polls leave out, each until its time. Only the
+	// loop's goroutine touches these.
+	skipUsers    map[uuid.UUID]time.Time
+	skipMessages map[uuid.UUID]time.Time
 }
 
 // WorkerConfig is the tunable shape. Zero values pick sensible
@@ -68,6 +73,15 @@ type WorkerConfig struct {
 	// batches — lets a Run() loop yield CPU when racing against
 	// a heavy ingest. Default 100ms.
 	BusyInterval time.Duration
+
+	// NoEmbedderRetry is how long a user with no embedder, or one whose
+	// embedder returns vectors of the wrong dimension, is left out of
+	// the poll before the worker asks again. Default 1m.
+	NoEmbedderRetry time.Duration
+
+	// RefusedRetry is how long a message an embedder refused is left
+	// out of the poll. Default 1h.
+	RefusedRetry time.Duration
 }
 
 // NewWorker wires the dependencies. Doesn't start the loop — call
@@ -85,15 +99,23 @@ func NewWorker(pool *pgxpool.Pool, resolver Resolver, cfg WorkerConfig, log *slo
 	if cfg.BusyInterval == 0 {
 		cfg.BusyInterval = 100 * time.Millisecond
 	}
+	if cfg.NoEmbedderRetry <= 0 {
+		cfg.NoEmbedderRetry = time.Minute
+	}
+	if cfg.RefusedRetry <= 0 {
+		cfg.RefusedRetry = time.Hour
+	}
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Worker{
-		pool:     pool,
-		q:        store.New(pool),
-		resolver: resolver,
-		cfg:      cfg,
-		log:      log.With("component", "embeddings.worker"),
+		pool:         pool,
+		q:            store.New(pool),
+		resolver:     resolver,
+		cfg:          cfg,
+		log:          log.With("component", "embeddings.worker"),
+		skipUsers:    map[uuid.UUID]time.Time{},
+		skipMessages: map[uuid.UUID]time.Time{},
 	}
 }
 
@@ -132,52 +154,114 @@ func (w *Worker) Run(ctx context.Context) {
 }
 
 // RunOnce processes a single batch and returns the count embedded.
-// Returns (0, nil) when there's nothing to do or when no user in
-// the batch has an embedder configured. Exported so tests can drive
-// the worker deterministically without managing the loop.
+// Returns (0, nil) when there's nothing to do. Exported so tests can
+// drive the worker deterministically without managing the loop.
+//
+// A poll that embeds nothing but sets rows aside polls again at once:
+// the rows behind them shouldn't wait out an idle sleep.
 func (w *Worker) RunOnce(ctx context.Context) (int, error) {
-	rows, err := w.q.ListUnembeddedMessages(ctx, int32(w.cfg.BatchSize))
-	if err != nil {
-		return 0, fmt.Errorf("list unembedded: %w", err)
+	// Bounded so a pass can't spin: each round sets aside at least one
+	// user or message, and the idle sleep picks up whatever is left.
+	for round := 0; ; round++ {
+		written, setAside, err := w.poll(ctx)
+		if err != nil || written > 0 || !setAside || round == 7 || ctx.Err() != nil {
+			return written, err
+		}
 	}
-	if len(rows) == 0 {
-		return 0, nil
+}
+
+// poll fetches one batch and embeds it. setAside reports that it added
+// to the skip lists, so the next poll will see different rows.
+func (w *Worker) poll(ctx context.Context) (written int, setAside bool, err error) {
+	now := time.Now()
+	rows, err := w.q.ListUnembeddedMessages(ctx, store.ListUnembeddedMessagesParams{
+		SkipUsers:    live(w.skipUsers, now),
+		SkipMessages: live(w.skipMessages, now),
+		MaxRows:      int32(w.cfg.BatchSize),
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("list unembedded: %w", err)
 	}
 
-	// The query already ORDER BYs user_id, so consecutive rows
-	// with the same owner are adjacent. Walk the slice and
-	// flush per-owner groups as we cross boundaries — saves a
-	// second pass over the rows just to bucket them.
-	written := 0
-	var batch []store.ListUnembeddedMessagesRow
-	var currentUser uuid.UUID
-	flush := func() {
-		if len(batch) == 0 {
-			return
+	// The query orders by user, so one owner's rows are adjacent.
+	for start := 0; start < len(rows); {
+		end := start + 1
+		for end < len(rows) && rows[end].UserID == rows[start].UserID {
+			end++
 		}
-		got, err := w.embedUserBatch(ctx, currentUser, batch)
+		got, aside := w.embedGroup(ctx, rows[start].UserID, rows[start:end])
+		written += got
+		setAside = setAside || aside
+		start = end
+	}
+	return written, setAside, nil
+}
+
+// embedGroup embeds one owner's rows. A batch the embedder refuses is
+// retried a row at a time: one oversized message must not hold up the
+// rest. Rows refused on their own are set aside; if every row fails the
+// embedder itself is down, and nothing is set aside.
+func (w *Worker) embedGroup(ctx context.Context, userID uuid.UUID, rows []store.ListUnembeddedMessagesRow) (written int, setAside bool) {
+	got, err := w.embedUserBatch(ctx, userID, rows)
+	if err == nil {
+		return got, false
+	}
+	if errors.Is(err, ErrNoEmbedderForUser) {
+		// The steady state for users who haven't opted in.
+		w.skipUsers[userID] = time.Now().Add(w.cfg.NoEmbedderRetry)
+		return 0, true
+	}
+	if errors.Is(err, ErrDimensionMismatch) {
+		// Every row fails the same way until the user fixes the setting,
+		// so a row-at-a-time retry is wasted calls, and leaving the user
+		// in the poll would starve the owners sorted behind them.
+		w.skipUsers[userID] = time.Now().Add(w.cfg.NoEmbedderRetry)
+		w.log.Warn("embedder dimension does not match its config; setting the user aside",
+			"user_id", userID, "retry_in", w.cfg.NoEmbedderRetry, "error", err)
+		return 0, true
+	}
+	if len(rows) == 1 || ctx.Err() != nil {
+		w.log.Warn("embed batch for user failed; will retry next loop",
+			"user_id", userID, "size", len(rows), "error", err)
+		return 0, false
+	}
+
+	var refused []uuid.UUID
+	var lastErr error
+	for i := range rows {
+		got, err := w.embedUserBatch(ctx, userID, rows[i:i+1])
 		if err != nil {
-			if errors.Is(err, ErrNoEmbedderForUser) {
-				// Skip silently — this is the steady-state for
-				// users who haven't opted into embeddings yet.
-				return
-			}
-			w.log.Warn("embed batch for user failed; will retry next loop",
-				"user_id", currentUser, "size", len(batch), "error", err)
-			return
+			refused = append(refused, rows[i].ID)
+			lastErr = err
+			continue
 		}
 		written += got
 	}
-	for _, r := range rows {
-		if r.UserID != currentUser {
-			flush()
-			currentUser = r.UserID
-			batch = batch[:0]
-		}
-		batch = append(batch, r)
+	if written == 0 {
+		w.log.Warn("embed batch for user failed; will retry next loop",
+			"user_id", userID, "size", len(rows), "error", err)
+		return 0, false
 	}
-	flush()
-	return written, nil
+	until := time.Now().Add(w.cfg.RefusedRetry)
+	for _, id := range refused {
+		w.skipMessages[id] = until
+		w.log.Warn("embedder refused a message; setting it aside",
+			"user_id", userID, "message_id", id, "retry_in", w.cfg.RefusedRetry, "error", lastErr)
+	}
+	return written, len(refused) > 0
+}
+
+// live drops entries whose time has passed and returns the rest.
+func live(skip map[uuid.UUID]time.Time, now time.Time) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(skip))
+	for id, until := range skip {
+		if now.After(until) {
+			delete(skip, id)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 // embedUserBatch is the per-owner inner loop. Resolves the user's
@@ -201,6 +285,9 @@ func (w *Worker) embedUserBatch(ctx context.Context, userID uuid.UUID, rows []st
 	if len(vectors) != len(rows) {
 		return 0, fmt.Errorf("embedder returned %d vectors for %d inputs",
 			len(vectors), len(rows))
+	}
+	if err := CheckDimensions(vectors, embedder.Dimensions()); err != nil {
+		return 0, err
 	}
 	model := embedder.Model()
 	now := time.Now().UTC()

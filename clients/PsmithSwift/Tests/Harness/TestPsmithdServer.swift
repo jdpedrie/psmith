@@ -24,6 +24,11 @@ public final class TestPsmithdServer: @unchecked Sendable {
     public let adminUsername: String
     public let adminPassword: String
 
+    /// The stand-in for OpenRouter's and ChatGPT's sign-in endpoints this
+    /// psmithd signs in against. Nil unless the server was started with
+    /// one (`sharedWithProviderAuth()`).
+    public let providerAuth: FakeProviderAuth?
+
     private let process: Process
     private let stdoutPipe: Pipe
     private let stderrPipe: Pipe
@@ -55,11 +60,38 @@ public final class TestPsmithdServer: @unchecked Sendable {
         return server
     }
 
+    nonisolated(unsafe) private static var sharedProviderAuthInstance: TestPsmithdServer?
+
+    /// A second process-wide psmithd whose provider sign-in talks to a
+    /// `FakeProviderAuth` (reachable as `providerAuth`). Separate from
+    /// `shared()` because psmithd reads `PSMITH_PROVIDER_AUTH_BASE` once
+    /// at start. The fake's behavior is one global state: suites that
+    /// change it through `providerAuth.control` must be `.serialized` and
+    /// reset it first.
+    public static func sharedWithProviderAuth() throws -> TestPsmithdServer {
+        lock.lock()
+        defer { lock.unlock() }
+        if let s = sharedProviderAuthInstance { return s }
+        let server = try TestPsmithdServer.start(withFakeProviderAuth: true)
+        sharedProviderAuthInstance = server
+        atexit {
+            TestPsmithdServer.lock.lock()
+            let s = TestPsmithdServer.sharedProviderAuthInstance
+            TestPsmithdServer.sharedProviderAuthInstance = nil
+            TestPsmithdServer.lock.unlock()
+            s?.shutdown()
+        }
+        return server
+    }
+
     // MARK: - Lifecycle
 
-    public static func start() throws -> TestPsmithdServer {
+    public static func start(withFakeProviderAuth: Bool = false) throws -> TestPsmithdServer {
         let repoRoot = try findRepoRoot()
         let binary = try ensureBinary(repoRoot: repoRoot)
+        let providerAuth = withFakeProviderAuth ? try FakeProviderAuth.start(repoRoot: repoRoot) : nil
+        var started = false
+        defer { if !started { providerAuth?.shutdown() } }
 
         // PG connection — mirrors internal/testutil/testdb.go defaults.
         let pgHost = ProcessInfo.processInfo.environment["PGTESTDB_HOST"] ?? "localhost"
@@ -92,6 +124,9 @@ public final class TestPsmithdServer: @unchecked Sendable {
         // Disable the catalog refresh loop — tests don't need it and it
         // makes outbound network calls.
         env["PSMITH_CATALOG_REFRESH_INTERVAL"] = "0"
+        // Never inherit a stand-in from the caller's shell: only a server
+        // that owns a fake points at one.
+        env["PSMITH_PROVIDER_AUTH_BASE"] = providerAuth?.baseURL.absoluteString
         proc.environment = env
 
         let outPipe = Pipe()
@@ -120,6 +155,7 @@ public final class TestPsmithdServer: @unchecked Sendable {
             dbName: dbName,
             adminUsername: env["PSMITH_BOOTSTRAP_ADMIN_USERNAME"]!,
             adminPassword: env["PSMITH_BOOTSTRAP_ADMIN_PASSWORD"]!,
+            providerAuth: providerAuth,
             process: proc,
             stdoutPipe: outPipe,
             stderrPipe: errPipe,
@@ -127,7 +163,13 @@ public final class TestPsmithdServer: @unchecked Sendable {
             stderrBuffer: errBuf
         )
 
-        try server.waitUntilReady(timeoutSeconds: 30)
+        do {
+            try server.waitUntilReady(timeoutSeconds: 30)
+        } catch {
+            if proc.isRunning { proc.terminate() }
+            throw error
+        }
+        started = true
         return server
     }
 
@@ -138,6 +180,7 @@ public final class TestPsmithdServer: @unchecked Sendable {
         dbName: String,
         adminUsername: String,
         adminPassword: String,
+        providerAuth: FakeProviderAuth?,
         process: Process,
         stdoutPipe: Pipe,
         stderrPipe: Pipe,
@@ -150,6 +193,7 @@ public final class TestPsmithdServer: @unchecked Sendable {
         self.dbName = dbName
         self.adminUsername = adminUsername
         self.adminPassword = adminPassword
+        self.providerAuth = providerAuth
         self.process = process
         self.stdoutPipe = stdoutPipe
         self.stderrPipe = stderrPipe
@@ -191,6 +235,7 @@ public final class TestPsmithdServer: @unchecked Sendable {
         }
         stdoutPipe.fileHandleForReading.readabilityHandler = nil
         stderrPipe.fileHandleForReading.readabilityHandler = nil
+        providerAuth?.shutdown()
 
         // Drop the test database. Best-effort: log and move on if it fails.
         do {
@@ -226,7 +271,7 @@ enum HarnessError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .repoRootNotFound: return "Could not locate repo root (no go.mod found above test bundle)"
-        case .binaryBuildFailed(let s): return "go build of psmithd failed: \(s)"
+        case .binaryBuildFailed(let s): return "go build failed: \(s)"
         case .databaseSetupFailed(let s): return "database setup failed: \(s)"
         case .serverFailedToStart(let s): return s
         case .noFreePort: return "could not pick a free TCP port"
@@ -234,7 +279,7 @@ enum HarnessError: Error, CustomStringConvertible {
     }
 }
 
-private func findRepoRoot() throws -> String {
+func findRepoRoot() throws -> String {
     // Walk up from this source file's directory looking for go.mod.
     var dir = (#filePath as NSString).deletingLastPathComponent
     let fm = FileManager.default
@@ -253,7 +298,11 @@ private func ensureBinary(repoRoot: String) throws -> String {
     if let override = ProcessInfo.processInfo.environment["PSMITH_TEST_BIN"], !override.isEmpty {
         return override
     }
-    let binPath = (repoRoot as NSString).appendingPathComponent("bin/psmithd-test")
+    return try buildGoBinary(repoRoot: repoRoot, output: "bin/psmithd-test", package: "./cmd/psmithd")
+}
+
+func buildGoBinary(repoRoot: String, output: String, package: String) throws -> String {
+    let binPath = (repoRoot as NSString).appendingPathComponent(output)
     let fm = FileManager.default
     // Always rebuild rather than reusing an existing binary.
     //
@@ -269,7 +318,7 @@ private func ensureBinary(repoRoot: String) throws -> String {
     )
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    proc.arguments = ["go", "build", "-o", "bin/psmithd-test", "./cmd/psmithd"]
+    proc.arguments = ["go", "build", "-o", output, package]
     proc.currentDirectoryURL = URL(fileURLWithPath: repoRoot)
     let pipe = Pipe()
     proc.standardOutput = pipe
@@ -279,7 +328,7 @@ private func ensureBinary(repoRoot: String) throws -> String {
     if proc.terminationStatus != 0 {
         let data = try? pipe.fileHandleForReading.readToEnd()
         let s = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        throw HarnessError.binaryBuildFailed(s)
+        throw HarnessError.binaryBuildFailed("\(package): \(s)")
     }
     return binPath
 }
@@ -362,7 +411,7 @@ private func runGooseMigrations(dsn: String, repoRoot: String) throws {
     }
 }
 
-private func pickFreePort() throws -> Int {
+public func pickFreePort() throws -> Int {
     // Bind a Darwin TCP socket to port 0, ask the kernel what port we got,
     // close, return. Vulnerable to a TOCTOU race in theory; in practice
     // good enough for a single-process test harness.
@@ -393,7 +442,7 @@ private func pickFreePort() throws -> Int {
     return Int(UInt16(bigEndian: bound.sin_port))
 }
 
-private func tcpProbe(host: String, port: Int) -> Bool {
+public func tcpProbe(host: String, port: Int) -> Bool {
     let sock = socket(AF_INET, SOCK_STREAM, 0)
     if sock < 0 { return false }
     defer { close(sock) }

@@ -62,6 +62,47 @@ struct PillDisclosure<Content: View>: View {
     }
 }
 
+/// Thinking under its pill (Thinking, ThinkingLive): as tall as its text
+/// up to `maxHeight`, then it scrolls. Live thinking keeps its newest line
+/// in view and fades out at the top.
+struct ThinkingDisclosureBlock: View {
+    let text: String
+    var live = false
+    var maxHeight: CGFloat = 220
+
+    private var prose: some View {
+        Text(text).cssLines(size: 14, lineHeight: 20).foregroundStyle(IK.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 10)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            prose.fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                prose.fixedSize(horizontal: false, vertical: true)
+            }
+            .defaultScrollAnchor(live ? .bottom : .top)
+            .scrollIndicators(live ? .hidden : .automatic)
+            .mask {
+                if live {
+                    LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    Rectangle()
+                }
+            }
+        }
+        .frame(maxHeight: maxHeight, alignment: .topLeading)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5).fill(IK.wash(0.18)).frame(width: 3)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(live ? "Thinking" : "Thought")
+        .accessibilityValue(text)
+    }
+}
+
 /// INPUT / OUTPUT / ERROR sections of a tool call.
 struct ToolCallDetail: View {
     let input: String
@@ -155,9 +196,7 @@ struct ReplyPills: View {
                     if hasThinking {
                         thinkingPill
                         if thinkingOpen, let t = message.thinkingRenderedText, !t.isEmpty {
-                            PillDisclosure(maxHeight: 220) {
-                                Text(t).cssLines(size: 14, lineHeight: 20).foregroundStyle(IK.secondary)
-                            }
+                            ThinkingDisclosureBlock(text: t)
                         }
                     }
                     ForEach(Array(message.toolCalls.enumerated()), id: \.offset) { i, call in
@@ -258,10 +297,8 @@ struct StreamingReply: View {
                         if let started = model.streamingThinkingStartedAt { thinkingPill(started) }
                         ForEach(calls) { call in livePill(call) }
                     }
-                    if model.streamingThinkingExpanded, !model.streamingThinking.isEmpty {
-                        PillDisclosure(maxHeight: 220) {
-                            Text(model.streamingThinking).cssLines(size: 14, lineHeight: 20).foregroundStyle(IK.secondary)
-                        }
+                    if thinkingOpen, !model.streamingThinking.isEmpty {
+                        ThinkingDisclosureBlock(text: model.streamingThinking, live: stillThinking)
                     }
                     ForEach(calls.filter { model.expandedLiveToolCallIDs.contains($0.id) }) { call in
                         PillDisclosure {
@@ -283,12 +320,26 @@ struct StreamingReply: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var stillThinking: Bool {
+        model.streamingThinkingStartedAt != nil && model.streamingThinkingFinishedAt == nil
+    }
+
+    /// While the model thinks, its thinking shows unless folded for this
+    /// reply. Once the answer starts it is closed unless opened.
+    var thinkingOpen: Bool {
+        stillThinking ? !model.liveThinkingFolded : model.streamingThinkingExpanded
+    }
+
+    func toggleThinking() {
+        if stillThinking { model.liveThinkingFolded.toggle() } else { model.streamingThinkingExpanded.toggle() }
+    }
+
     @ViewBuilder
     private func thinkingPill(_ started: Date) -> some View {
-        let open = model.streamingThinkingExpanded
+        let open = thinkingOpen
         let expandable = !model.streamingThinking.isEmpty
         Button {
-            withAnimation(.snappy(duration: 0.2)) { model.streamingThinkingExpanded.toggle() }
+            withAnimation(.snappy(duration: 0.2)) { toggleThinking() }
         } label: {
             if let finished = model.streamingThinkingFinishedAt {
                 ReplyPill(systemImage: "brain", label: "Thought for \(PillText.seconds(finished.timeIntervalSince(started)))",
@@ -297,7 +348,8 @@ struct StreamingReply: View {
                 TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
                     ReplyPill(systemImage: "brain",
                               label: "Thinking… (\(PillText.seconds(ctx.date.timeIntervalSince(started))))",
-                              color: IK.strong, pulsing: true)
+                              color: IK.strong, pulsing: true,
+                              chevron: expandable ? (open ? .open : .closed) : .none)
                 }
             }
         }
@@ -437,7 +489,10 @@ struct SummaryCard: View {
                     Label("Truncated", systemImage: "scissors").font(.system(size: 12, weight: .semibold)).foregroundStyle(IK.red)
                         .labelStyle(TightLabel())
                 }
-                if let modelName { Text(modelName).font(.system(size: 12)).foregroundStyle(IK.tertiary).lineLimit(1) }
+                if let modelName {
+                    IKModelName(name: modelName, slug: model.ikLogoSlug(message.providerID), markSize: 12)
+                        .font(.system(size: 12)).foregroundStyle(IK.tertiary)
+                }
             }
             .foregroundStyle(IK.orange)
             if failed { failedBody } else { summaryBody }
@@ -552,7 +607,8 @@ struct CompactingCard: View {
                 IKSpinner(color: IK.orange)
                 Spacer(minLength: 0)
                 if let name = model.modelDisplayName(providerID: model.compactProviderID, modelID: model.compactModelID) {
-                    Text(name).font(.system(size: 12)).foregroundStyle(IK.tertiary).lineLimit(1)
+                    IKModelName(name: name, slug: model.ikLogoSlug(model.compactProviderID), markSize: 12)
+                        .font(.system(size: 12)).foregroundStyle(IK.tertiary)
                 }
             }
             .foregroundStyle(IK.orange)

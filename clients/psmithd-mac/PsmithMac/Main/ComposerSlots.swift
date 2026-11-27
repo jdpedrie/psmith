@@ -245,17 +245,54 @@ struct ElicitSchema {
 }
 
 /// Setting up a compression where the composer was: the prompt, the
-/// model, and Compress. The summary streams into the transcript and waits
-/// for review before anything changes.
+/// model, and Compress (boards ParityCompress, ParityCompressFull). The
+/// summary streams into the transcript and waits for review before
+/// anything changes.
+///
+/// The Instructions box rests at five lines. The card's top edge drags:
+/// the box takes whatever height the drag adds, up to `room`.
 struct CompressCard: View {
     @Bindable var model: ConversationViewModel
+    /// The most height the card may take. Nil keeps it at rest.
+    var room: CGFloat?
+    /// Height dragged onto the Instructions box, past its five lines.
+    @Binding var extra: CGFloat
+    /// The card fills `room`, and keeps filling it as the window resizes.
+    @Binding var full: Bool
     @Environment(AppModel.self) private var app
 
+    /// Everything in the card that isn't the Instructions box: measured,
+    /// so the box can be sized to make the card exactly `room` tall.
+    @State private var chrome: CGFloat = 104
+    @State private var dragStartExtra: CGFloat?
+    @State private var focusRequest = 0
+
+    /// Five lines of 13pt text at 19 a line, and the box's padding.
+    static let restHeight: CGFloat = 5 * 19 + 14
+
+    private var maxBoxHeight: CGFloat {
+        guard let room else { return Self.restHeight }
+        return max(Self.restHeight, room - chrome)
+    }
+
+    private var boxHeight: CGFloat {
+        full ? maxBoxHeight : min(Self.restHeight + max(0, extra), maxBoxHeight)
+    }
+
+    private var isFull: Bool { boxHeight > Self.restHeight && boxHeight >= maxBoxHeight - 1 }
+
     var body: some View {
+        let box = boxHeight
         MKSlotCard(ring: SK.orange.opacity(0.4)) {
             VStack(alignment: .leading, spacing: 0) {
-                SlotHead(systemImage: "wand.and.stars", title: "Compress into a new context", detail: summaryLine, tint: SK.orange)
-                SKTextArea(text: $model.compactPromptDraft, lines: 3)
+                HStack(spacing: 8) {
+                    SlotHead(systemImage: "wand.and.stars", title: "Compress into a new context", detail: summaryLine, tint: SK.orange)
+                    ActionIcon(systemImage: isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                               help: isFull ? "Back to five lines" : "Fill the window") { toggleFull() }
+                }
+                MKTextArea(text: $model.compactPromptDraft, label: "Instructions", focusRequest: focusRequest,
+                           onCommit: compress, onCancel: { model.showingCompactView = false })
+                    .frame(height: box)
                     .padding(.vertical, 10)
                 if let err = model.compactError {
                     Text("Last attempt: \(err)").sk(12, SK.red).padding(.bottom, 8)
@@ -275,9 +312,52 @@ struct CompressCard: View {
                 }
             }
         }
-        .task {
-            await app.profiles.loadAvailableModels()
-            await model.prepareCompactView()
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            // The box is laid out at `box`, so what's left over is chrome
+            // whatever size the box has.
+            chrome = height - box
+        }
+        .overlay(alignment: .top) { resizeHandle }
+    }
+
+    /// The card's top edge: a 12pt band across it, a third above the
+    /// edge, with a grip in the middle. Drag to size, double-click to
+    /// fill or come back.
+    private var resizeHandle: some View {
+        Color.clear
+            .frame(height: 12)
+            .frame(maxWidth: .infinity)
+            .overlay { Capsule().fill(Color.white.opacity(0.22)).frame(width: 36, height: 4) }
+            .contentShape(Rectangle())
+            .offset(y: -4)
+            .pointerStyle(.rowResize)
+            // Global space: the handle moves with the edge it drags, and
+            // a local translation would chase itself.
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = dragStartExtra ?? (boxHeight - Self.restHeight)
+                    dragStartExtra = start
+                    full = false
+                    extra = min(max(0, start - drag.translation.height), maxBoxHeight - Self.restHeight)
+                }
+                .onEnded { _ in
+                    dragStartExtra = nil
+                    if isFull { full = true }
+                })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { toggleFull() })
+            .help("Drag to resize. Double-click to fill the window.")
+            .accessibilityElement()
+            .accessibilityLabel("Resize the compress card")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { toggleFull() }
+    }
+
+    private func toggleFull() {
+        if isFull {
+            full = false
+            extra = 0
+        } else {
+            full = true
         }
     }
 
@@ -300,12 +380,14 @@ struct CompressCard: View {
             ForEach(byProvider, id: \.label) { group in
                 Section(group.label) {
                     ForEach(group.models, id: \.self) { m in
-                        Button {
-                            model.compactProviderID = m.providerID
-                            model.compactModelID = m.modelID
-                        } label: {
-                            if m.providerID == model.compactProviderID && m.modelID == model.compactModelID {
-                                Label(m.displayName, systemImage: "checkmark")
+                        Toggle(isOn: Binding(
+                            get: { m.providerID == model.compactProviderID && m.modelID == model.compactModelID },
+                            set: { _ in
+                                model.compactProviderID = m.providerID
+                                model.compactModelID = m.modelID
+                            })) {
+                            if let image = ProviderLogo.menuImage(app.profiles.providerLogoSlugs[m.providerID]) {
+                                Label { Text(m.displayName) } icon: { image }
                             } else {
                                 Text(m.displayName)
                             }
@@ -315,7 +397,7 @@ struct CompressCard: View {
             }
         } label: {
             HStack(spacing: 7) {
-                if let s = selected { ProviderLogo(slug: app.profiles.providerTypes[s.providerID], size: 16) }
+                if let s = selected { ProviderLogo(slug: app.profiles.providerLogoSlugs[s.providerID], size: 16) }
                 Text(selected?.displayName ?? "Choose a model").sk(13).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(SK.secondary)
             }

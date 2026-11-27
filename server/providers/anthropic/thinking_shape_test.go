@@ -26,11 +26,12 @@ func happySSE(w http.ResponseWriter) {
 
 // thinkingBody is the subset of the request body these tests inspect.
 type thinkingBody struct {
-	MaxTokens   int64 `json:"max_tokens"`
+	MaxTokens   int64    `json:"max_tokens"`
 	Temperature *float64 `json:"temperature"`
 	Thinking    *struct {
 		Type         string `json:"type"`
 		BudgetTokens *int   `json:"budget_tokens"`
+		Display      string `json:"display"`
 	} `json:"thinking"`
 	OutputConfig *struct {
 		Effort string `json:"effort"`
@@ -451,5 +452,160 @@ func TestIsSamplingConstraintError(t *testing.T) {
 		if isSamplingConstraintError(errors.New(m)) {
 			t.Errorf("should NOT match: %q", m)
 		}
+	}
+}
+
+// Opus 4.7 and later return empty thinking text unless the request asks
+// for a summary, so both shapes ask.
+func TestSend_Thinking_AsksForSummarizedDisplay(t *testing.T) {
+	for _, tc := range []struct{ model, shape string }{
+		{"claude-opus-5-5", "adaptive"},
+		{"claude-haiku-4-5", "enabled"},
+	} {
+		srv, bodies := captureServer(t, func(_ int, w http.ResponseWriter) { happySSE(w) })
+		d := newTestDriver(t, srv.URL, nil)
+		ch, err := d.Send(context.Background(), providers.SendRequest{
+			ModelID:  tc.model,
+			Messages: []providers.WireMessage{{Role: "user", Content: "hi"}},
+			Settings: thinkingSettings(providers.ThinkingEffortHigh),
+		})
+		if err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+		drainChunks(t, ch)
+		srv.Close()
+
+		got := bodies()
+		if len(got) != 1 || got[0].Thinking == nil {
+			t.Fatalf("%s: want 1 request with thinking, got %+v", tc.model, got)
+		}
+		if got[0].Thinking.Type != tc.shape {
+			t.Errorf("%s: thinking type = %q, want %q", tc.model, got[0].Thinking.Type, tc.shape)
+		}
+		if got[0].Thinking.Display != "summarized" {
+			t.Errorf("%s: thinking display = %q, want summarized", tc.model, got[0].Thinking.Display)
+		}
+	}
+}
+
+// With thinking off there is no thinking config to carry a display.
+func TestSend_ThinkingOff_SendsNoDisplay(t *testing.T) {
+	srv, bodies := captureServer(t, func(_ int, w http.ResponseWriter) { happySSE(w) })
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL, nil)
+	ch, err := d.Send(context.Background(), providers.SendRequest{
+		ModelID:  "claude-opus-5-5",
+		Messages: []providers.WireMessage{{Role: "user", Content: "hi"}},
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	drainChunks(t, ch)
+	if got := bodies(); len(got) != 1 || got[0].Thinking != nil {
+		t.Errorf("want 1 request without a thinking config, got %+v", got)
+	}
+}
+
+// A gateway that validates against an older schema rejects `display`. The
+// send goes again without it, in the same shape, and the consumer never
+// sees the error.
+func TestSend_ThinkingDisplayRetry_DropsDisplayAndKeepsTheShape(t *testing.T) {
+	srv, bodies := captureServer(t, func(n int, w http.ResponseWriter) {
+		if n == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"thinking.adaptive.display: Extra inputs are not permitted"}}`))
+			return
+		}
+		happySSE(w)
+	})
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL, nil)
+
+	ch, err := d.Send(context.Background(), providers.SendRequest{
+		ModelID:  "claude-opus-5-5",
+		Messages: []providers.WireMessage{{Role: "user", Content: "hi"}},
+		Settings: thinkingSettings(providers.ThinkingEffortMedium),
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	for _, c := range drainChunks(t, ch) {
+		if c.Type == providers.ChunkError {
+			t.Fatalf("retry should hide the display error, got error chunk: %s", c.Payload)
+		}
+	}
+
+	got := bodies()
+	if len(got) != 2 {
+		t.Fatalf("want 2 requests (with display, then without), got %d", len(got))
+	}
+	if got[0].Thinking == nil || got[0].Thinking.Display != "summarized" {
+		t.Errorf("first attempt should ask for a summary, got %+v", got[0].Thinking)
+	}
+	if got[1].Thinking == nil || got[1].Thinking.Type != "adaptive" {
+		t.Fatalf("the retry flipped the thinking shape; a display rejection is not a shape rejection: %+v", got[1].Thinking)
+	}
+	if got[1].Thinking.Display != "" {
+		t.Errorf("the retry still carries display %q", got[1].Thinking.Display)
+	}
+	if got[1].OutputConfig == nil || got[1].OutputConfig.Effort != "medium" {
+		t.Errorf("the retry lost the effort: %+v", got[1].OutputConfig)
+	}
+}
+
+// An endpoint that keeps rejecting gets one retry, then the error.
+func TestSend_ThinkingDisplayRetry_FiresOnce(t *testing.T) {
+	srv, bodies := captureServer(t, func(_ int, w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"display: unknown field"}}`))
+	})
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL, nil)
+	ch, err := d.Send(context.Background(), providers.SendRequest{
+		ModelID:  "claude-opus-5-5",
+		Messages: []providers.WireMessage{{Role: "user", Content: "hi"}},
+		Settings: thinkingSettings(providers.ThinkingEffortMedium),
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	sawError := false
+	for _, c := range drainChunks(t, ch) {
+		sawError = sawError || c.Type == providers.ChunkError
+	}
+	if !sawError {
+		t.Error("a persistent rejection must reach the consumer")
+	}
+	if n := len(bodies()); n != 2 {
+		t.Errorf("sent %d requests, want 2", n)
+	}
+}
+
+func TestIsThinkingDisplayError(t *testing.T) {
+	for _, m := range []string{
+		"400: thinking.adaptive.display: Extra inputs are not permitted",
+		"400: thinking.enabled.display: Extra inputs are not permitted",
+		"unknown field \"display\"",
+		"display is not supported for this model",
+	} {
+		if !isThinkingDisplayError(errors.New(m)) {
+			t.Errorf("not recognised as a display rejection: %q", m)
+		}
+	}
+	for _, m := range []string{
+		"400: thinking_type.enabled is not supported for this model. use thinking_type.adaptive and output_config.effort to control thinking behavior",
+		"thinking: Input tag 'adaptive' found using 'type' does not match any of the expected tags: 'enabled', 'disabled'",
+		"temperature may only be set to 1 when thinking is enabled",
+		"overloaded_error",
+		"failed to display the result",
+	} {
+		if isThinkingDisplayError(errors.New(m)) {
+			t.Errorf("wrongly recognised as a display rejection: %q", m)
+		}
+	}
+	if isThinkingDisplayError(nil) {
+		t.Error("nil is not a display rejection")
 	}
 }

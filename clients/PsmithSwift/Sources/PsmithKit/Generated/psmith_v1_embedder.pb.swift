@@ -294,6 +294,33 @@ public nonisolated struct Psmith_V1_GetEmbedderStatsResponse: Sendable {
   /// no progress will be made until the user configures one.
   public var workerActive: Bool = false
 
+  /// Number of the calling user's messages that hold a stored vector,
+  /// whichever model and dimension produced it.
+  public var embeddedCount: Int32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Psmith_V1_DeleteStoredEmbeddingsRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Psmith_V1_DeleteStoredEmbeddingsResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Number of messages whose stored vector was cleared.
+  public var clearedCount: Int32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -685,7 +712,7 @@ nonisolated extension Psmith_V1_GetEmbedderStatsRequest: SwiftProtobuf.Message, 
 
 nonisolated extension Psmith_V1_GetEmbedderStatsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetEmbedderStatsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}unembedded_count\0\u{3}worker_active\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}unembedded_count\0\u{3}worker_active\0\u{3}embedded_count\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -695,6 +722,7 @@ nonisolated extension Psmith_V1_GetEmbedderStatsResponse: SwiftProtobuf.Message,
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt32Field(value: &self.unembeddedCount) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.workerActive) }()
+      case 3: try { try decoder.decodeSingularInt32Field(value: &self.embeddedCount) }()
       default: break
       }
     }
@@ -707,12 +735,65 @@ nonisolated extension Psmith_V1_GetEmbedderStatsResponse: SwiftProtobuf.Message,
     if self.workerActive != false {
       try visitor.visitSingularBoolField(value: self.workerActive, fieldNumber: 2)
     }
+    if self.embeddedCount != 0 {
+      try visitor.visitSingularInt32Field(value: self.embeddedCount, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Psmith_V1_GetEmbedderStatsResponse, rhs: Psmith_V1_GetEmbedderStatsResponse) -> Bool {
     if lhs.unembeddedCount != rhs.unembeddedCount {return false}
     if lhs.workerActive != rhs.workerActive {return false}
+    if lhs.embeddedCount != rhs.embeddedCount {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_DeleteStoredEmbeddingsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeleteStoredEmbeddingsRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_DeleteStoredEmbeddingsRequest, rhs: Psmith_V1_DeleteStoredEmbeddingsRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_DeleteStoredEmbeddingsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeleteStoredEmbeddingsResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}cleared_count\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self.clearedCount) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.clearedCount != 0 {
+      try visitor.visitSingularInt32Field(value: self.clearedCount, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_DeleteStoredEmbeddingsResponse, rhs: Psmith_V1_DeleteStoredEmbeddingsResponse) -> Bool {
+    if lhs.clearedCount != rhs.clearedCount {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

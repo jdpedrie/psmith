@@ -513,8 +513,8 @@ struct ConversationViewSnapshots {
 
     @Test
     func userMessageEditMode() {
-        // editingMessage non-nil + matching id → MessageRow swaps to
-        // the inline TextEditor + Save/Cancel buttons.
+        // editingMessage non-nil: the column's editor covers the
+        // transcript and the composer, holding that message.
         let userMsg = SnapshotFixtures.userMessage(content: "What's a good way to test SwiftUI views?")
         let model = SnapshotStubs.makeConversationViewModel(
             messages: [

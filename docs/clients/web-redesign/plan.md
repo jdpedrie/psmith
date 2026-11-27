@@ -117,9 +117,9 @@ Recorded so nobody restores the old drawing:
 - **Third pass:** every reply keeps its action row, as Branches and the plan
   say, so Archived, Compress, CompressFailed and Elicit gain one on their
   first reply; Archived shows the list's read-only footnote, as ListArchived
-  does. The embedder's dimensions are fixed at 768 (the vector column's
-  size), so the page shows them as a value, not a field, and warns that
-  saving a new model deletes the stored vectors and embeds everything again.
+  does. The embedder's dimensions are a field (the vector column takes
+  any size from migration 00058 on), and the page warns that saving a new
+  model or dimension deletes the stored vectors and embeds everything again.
 
 - **Fourth pass:** a new board, TurnDetails (Conversation page, dark and
   light), draws "Show turn details" on: who and when above each turn, the

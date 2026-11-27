@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+	"github.com/jdpedrie/psmith/server/providerauth"
 )
 
 func saInitial(s string) string {
@@ -69,6 +70,11 @@ func (h *Handler) renderProviders(w http.ResponseWriter, r *http.Request, catalo
 				row.Status, row.StatusText = "bad", "Last test failed"
 			}
 		}
+		// A provider that has to sign in again can't send whatever its
+		// last test said.
+		if p.GetSignIn().GetNeedsSignIn() {
+			row.Status, row.StatusText = "bad", "Sign in needed"
+		}
 		vm.Rows = append(vm.Rows, row)
 	}
 	if st, err := h.models.GetCatalogStatus(ctx, connect.NewRequest(&psmithv1.GetCatalogStatusRequest{})); err == nil {
@@ -125,12 +131,27 @@ func (h *Handler) templateBases(r *http.Request) map[string]string {
 }
 
 func (h *Handler) handleProviderNew(w http.ResponseWriter, r *http.Request) {
-	h.renderAddProvider(w, r, http.StatusOK, r.URL.Query().Get("t"), nil, "")
+	q := r.URL.Query()
+	sel := q.Get("t")
+	var paste *pasteVM
+	if flow := q.Get("flow"); flow != "" {
+		paste = h.pasteCard(r, flow, sel, "")
+	}
+	errMsg := ""
+	if pend, ok := h.pendingSignIn(r, q.Get("failed")); ok {
+		errMsg = pend.errMsg
+	}
+	h.renderAddProviderWith(w, r, http.StatusOK, sel, nil, errMsg, paste)
 }
 
-// renderAddProvider draws the template tiles and the connection form for
-// sel. form carries what the user typed when a create failed.
 func (h *Handler) renderAddProvider(w http.ResponseWriter, r *http.Request, status int, sel string, form url.Values, errMsg string) {
+	h.renderAddProviderWith(w, r, status, sel, form, errMsg, nil)
+}
+
+// renderAddProviderWith draws the template tiles and the connection form for
+// sel. form carries what the user typed when a create failed; paste is the
+// card of a sign-in waiting for its address.
+func (h *Handler) renderAddProviderWith(w http.ResponseWriter, r *http.Request, status int, sel string, form url.Values, errMsg string, paste *pasteVM) {
 	ctx := r.Context()
 	tresp, err := h.models.ListProviderTemplates(ctx, connect.NewRequest(&psmithv1.ListProviderTemplatesRequest{}))
 	if err != nil {
@@ -155,7 +176,7 @@ func (h *Handler) renderAddProvider(w http.ResponseWriter, r *http.Request, stat
 		if sel == "" {
 			sel = k
 		}
-		tile := provTileVM{Key: k, Name: t.GetName(), Initial: saInitial(t.GetName()), Sub: saHost(t.GetApiBase()), On: k == sel}
+		tile := provTileVM{Key: k, Name: t.GetName(), Initial: saInitial(t.GetName()), Sub: saHost(t.GetApiBase()), On: k == sel, SignIn: t.GetSignIn() != ""}
 		if tile.On {
 			chosen = t
 		}
@@ -175,6 +196,15 @@ func (h *Handler) renderAddProvider(w http.ResponseWriter, r *http.Request, stat
 		}
 		if chosen.GetEnvKey() != "" {
 			a.KeyHint = "Paste your " + chosen.GetEnvKey()
+		}
+		if kind := chosen.GetSignIn(); kind != "" {
+			_, caught := signInRedirect(kind, r)
+			a.SignInKind, a.SignInOnly, a.NewTab = kind, chosen.GetSignInOnly(), !caught
+			a.PlanUsage = kind == providerauth.KindChatGPT
+			a.SignIn = signInCopyFor(kind, chosen.GetName(), a.NewTab)
+			if a.SignInOnly {
+				a.Paste = paste
+			}
 		}
 	} else {
 		a.Custom = true

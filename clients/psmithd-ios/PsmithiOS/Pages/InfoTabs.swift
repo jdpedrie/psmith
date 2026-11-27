@@ -20,8 +20,9 @@ struct InfoSettingsTab: View {
                 NavigationLink(value: ConversationPage.models) {
                     IKPageRow(title: "Model") {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(model.ikModel?.displayName ?? model.ikModelID ?? "None")
-                                .font(.system(size: 15.5)).foregroundStyle(IK.text).lineLimit(1)
+                            IKModelName(name: model.ikModel?.displayName ?? model.ikModelID ?? "None",
+                                        slug: model.ikLogoSlug(model.ikProviderID), markSize: 14, spacing: 6)
+                                .font(.system(size: 15.5)).foregroundStyle(IK.text)
                             Text(model.ikPinsModel ? "This conversation" : "Profile default")
                                 .font(.system(size: 12)).foregroundStyle(model.ikPinsModel ? theme.accentInk : IK.tertiary)
                         }

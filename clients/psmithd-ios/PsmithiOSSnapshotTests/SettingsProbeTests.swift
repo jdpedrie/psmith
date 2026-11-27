@@ -167,6 +167,25 @@ final class SettingsProbeTests: XCTestCase {
         }
     }
 
+    private func embedder(_ name: String, _ step: EmbedderStoredStep) {
+        let saved = PsmithEmbedderConfig(type: "openai", baseURL: "http://nas.local:11434/v1", model: "nomic-embed-text",
+                                         dimensions: 768, apiKeySet: false, enabled: true)
+        shoot(name) {
+            SettingsEmbedderScreen(type: .constant("openai"), baseURL: .constant(saved.baseURL), modelName: .constant(saved.model),
+                                   dimensions: .constant(768), apiKey: .constant(""), enabled: .constant(true),
+                                   availableTypes: ["openai"], saved: saved,
+                                   stats: PsmithEmbedderStats(unembeddedCount: 5_212, workerActive: true, embeddedCount: 18_406),
+                                   isDirty: false, saving: false, testing: false, deleting: false, saveError: nil,
+                                   testResult: nil, confirmingDelete: .constant(false),
+                                   onSave: {}, onRevert: {}, onTest: {}, onDelete: {},
+                                   stored: .constant(step))
+        }
+    }
+
+    func testEmbedderDanger() { embedder("EmbedderDanger", .idle) }
+    func testEmbedderDeleteConfirm() { embedder("EmbedderDeleteConfirm", .confirming) }
+    func testEmbedderDeleteChoice() { embedder("EmbedderDeleteChoice", .whatNext(cleared: 18_406)) }
+
     func testSpeech() {
         let saved = PsmithSpeechConfig(kind: "openai-compatible", voice: "alloy", model: "gpt-4o-mini-tts", speed: 1.0,
                                        apiKeySet: true)

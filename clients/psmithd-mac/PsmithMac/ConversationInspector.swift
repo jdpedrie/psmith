@@ -107,6 +107,7 @@ private struct InspectorValueRow: View {
 private struct ContextInspector: View {
     @Bindable var model: ConversationViewModel
     @Environment(AppModel.self) private var app
+    @Environment(Navigator.self) private var navigator
     @Environment(\.theme) private var theme
     @State private var deletingContextID: String?
 
@@ -165,14 +166,25 @@ private struct ContextInspector: View {
                 .accessibilityElement()
                 .accessibilityLabel("\(tokens.formatted()) of \(window.formatted()) tokens")
                 HStack {
-                    Text(threshold > 0 ? "Your warning: \(ContextWarning.compact(threshold))" : "No warning set")
+                    // The size is set in Settings, so the line leads there.
+                    Button {
+                        navigator.showSettings(.general)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(threshold > 0 ? "Your warning: \(ContextWarning.compact(threshold))" : "No warning set").sk(11.5, SK.link)
+                            Image(systemName: "chevron.right").font(.system(size: 7.5, weight: .bold)).foregroundStyle(SK.link)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Set the warning size in Settings")
+                    .accessibilityHint("Opens Settings, General")
                     Spacer(minLength: 8)
-                    Text("Window: \(ContextWarning.compact(Int32(window)))")
+                    Text("Window: \(ContextWarning.compact(Int32(window)))").sk(11.5, SK.tertiary)
                 }
-                .sk(11.5, SK.tertiary)
             }
             Button {
-                model.showingCompactView = true
+                model.openCompressCard(profiles: app.profiles)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "wand.and.stars").font(.system(size: 11.5))
@@ -409,9 +421,9 @@ private struct CallSettingsSummary: View {
             }
             SKGroup {
                 Button { navigator.page = .models } label: {
-                    SKRow("Model", detail: profileName.map { "From \($0)" }) {
+                    SKRow("Model", detail: model.pinsModel ? "Set on this conversation" : profileName.map { "From \($0)" }) {
                         HStack(spacing: 6) {
-                            Text(modelName).sk(13)
+                            MKModelLabel(name: modelName, slug: model.logoSlug(providerID: model.selectedProviderID))
                             Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(SK.tertiary)
                         }
                     }

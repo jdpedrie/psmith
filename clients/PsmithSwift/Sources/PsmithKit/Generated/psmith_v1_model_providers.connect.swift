@@ -125,6 +125,17 @@ public protocol Psmith_V1_ModelProvidersServiceClientInterface: Sendable {
     /// configured provider — including providers with zero events to date so
     /// the UI can render "$0.0000" rather than silently hiding them. Drives
     /// the iOS Settings → Cost screen.
+    /// Begins connecting a provider by signing in. Returns the address to open
+    /// in a browser; the client catches the redirect and passes it to
+    /// CompleteProviderSignIn. See docs/design/provider-sign-in.md.
+    @available(iOS 13, *)
+    func `startProviderSignIn`(request: Psmith_V1_StartProviderSignInRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_StartProviderSignInResponse>
+
+    /// Finishes a sign-in: exchanges the code and creates the provider, or
+    /// updates the one named at Start.
+    @available(iOS 13, *)
+    func `completeProviderSignIn`(request: Psmith_V1_CompleteProviderSignInRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_CompleteProviderSignInResponse>
+
     @available(iOS 13, *)
     func `listProviderCosts`(request: Psmith_V1_ListProviderCostsRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_ListProviderCostsResponse>
 }
@@ -243,6 +254,16 @@ public final class Psmith_V1_ModelProvidersServiceClient: Psmith_V1_ModelProvide
     }
 
     @available(iOS 13, *)
+    public func `startProviderSignIn`(request: Psmith_V1_StartProviderSignInRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_StartProviderSignInResponse> {
+        return await self.client.unary(path: "/psmith.v1.ModelProvidersService/StartProviderSignIn", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `completeProviderSignIn`(request: Psmith_V1_CompleteProviderSignInRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_CompleteProviderSignInResponse> {
+        return await self.client.unary(path: "/psmith.v1.ModelProvidersService/CompleteProviderSignIn", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
     public func `listProviderCosts`(request: Psmith_V1_ListProviderCostsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_ListProviderCostsResponse> {
         return await self.client.unary(path: "/psmith.v1.ModelProvidersService/ListProviderCosts", idempotencyLevel: .unknown, request: request, headers: headers)
     }
@@ -270,6 +291,8 @@ public final class Psmith_V1_ModelProvidersServiceClient: Psmith_V1_ModelProvide
             public static let probeUserModel = Connect.MethodSpec(name: "ProbeUserModel", service: "psmith.v1.ModelProvidersService", type: .unary)
             public static let refreshModelCatalog = Connect.MethodSpec(name: "RefreshModelCatalog", service: "psmith.v1.ModelProvidersService", type: .unary)
             public static let getCatalogStatus = Connect.MethodSpec(name: "GetCatalogStatus", service: "psmith.v1.ModelProvidersService", type: .unary)
+            public static let startProviderSignIn = Connect.MethodSpec(name: "StartProviderSignIn", service: "psmith.v1.ModelProvidersService", type: .unary)
+            public static let completeProviderSignIn = Connect.MethodSpec(name: "CompleteProviderSignIn", service: "psmith.v1.ModelProvidersService", type: .unary)
             public static let listProviderCosts = Connect.MethodSpec(name: "ListProviderCosts", service: "psmith.v1.ModelProvidersService", type: .unary)
         }
     }

@@ -2,10 +2,11 @@ import Foundation
 import Network
 
 /// Minimal embedded mock OpenAI-compatible provider. Listens on an ephemeral
-/// localhost port and answers two endpoints:
+/// localhost port and answers three endpoints:
 ///
 ///   GET  /v1/models             — `{"data":[{"id":"fake-model-1","object":"model"}]}`
 ///   POST /v1/chat/completions   — SSE stream emitting one delta + `[DONE]`
+///   POST /v1/embeddings         — one vector of `embeddingDimensions` per input
 ///
 /// Construct one per test. Call `start()` to bind, `stop()` (or `deinit`)
 /// to tear down. Tests register a Psmith provider whose `base_url` points
@@ -36,6 +37,8 @@ public final class FakeProvider: @unchecked Sendable {
     private var requestBodies: [Data] = []
     private var replyText: String
     private var healthy = true
+    private var embeddingDimensions = 768
+    private var embeddingInputs = 0
 
     public init(modelID: String = "fake-model-1", replyText: String = "hello") {
         self.modelID = modelID
@@ -49,6 +52,18 @@ public final class FakeProvider: @unchecked Sendable {
     public func setReplyText(_ text: String) {
         lock.lock(); defer { lock.unlock() }
         replyText = text
+    }
+
+    /// Length of the vectors `/v1/embeddings` returns. Default 768.
+    public func setEmbeddingDimensions(_ n: Int) {
+        lock.lock(); defer { lock.unlock() }
+        embeddingDimensions = n
+    }
+
+    /// Total inputs `/v1/embeddings` has been asked to embed.
+    public func embeddedInputCount() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return embeddingInputs
     }
 
     /// What `GET /healthz` answers: 200 while healthy, 503 otherwise.
@@ -237,6 +252,18 @@ public final class FakeProvider: @unchecked Sendable {
             let reply = self.replyText
             self.lock.unlock()
             self.respondSSE(conn: conn, replyText: reply)
+            return
+        }
+        if method == "POST" && path.hasPrefix("/v1/embeddings") {
+            let inputs = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["input"] as? [Any] ?? []
+            lock.lock()
+            embeddingInputs += inputs.count
+            let dims = embeddingDimensions
+            lock.unlock()
+            let vector = "[1" + String(repeating: ",0", count: max(dims - 1, 0)) + "]"
+            let data = inputs.indices.map { "{\"object\":\"embedding\",\"index\":\($0),\"embedding\":\(vector)}" }
+            let json = "{\"object\":\"list\",\"data\":[" + data.joined(separator: ",") + "]}"
+            respondJSON(conn: conn, status: "200 OK", body: Data(json.utf8))
             return
         }
         let body = Data("{\"error\":\"not found\"}".utf8)

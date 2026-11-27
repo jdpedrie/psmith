@@ -93,7 +93,9 @@ struct OnboardingScreen: View {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
         } else {
             IKGroup(separatorInset: 52) {
-                ForEach(app.providers.templates) { t in
+                // This step ends in a key. A provider with only a sign-in is
+                // added from Settings, Models.
+                ForEach(app.providers.templates.filter { !$0.signInOnly }) { t in
                     Button { pick(t) } label: {
                         HStack(spacing: 12) {
                             ProviderTile(template: t, size: 28)

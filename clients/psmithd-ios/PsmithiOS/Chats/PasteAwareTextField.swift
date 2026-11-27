@@ -57,14 +57,18 @@ struct PasteAwareTextField: UIViewRepresentable {
             uiView.attributedText = NSAttributedString(string: text, attributes: Self.attributes(font: uiView.font ?? .systemFont(ofSize: 16)))
             recalculateHeight(view: uiView)
         }
-        // Mirror SwiftUI focus state into UIKit. Skip when the
-        // text view's actual responder state already matches —
-        // becomeFirstResponder fires keyboard animations even
-        // when redundant.
-        if isFocused, !uiView.isFirstResponder {
-            DispatchQueue.main.async { uiView.becomeFirstResponder() }
-        } else if !isFocused, uiView.isFirstResponder {
-            DispatchQueue.main.async { uiView.resignFirstResponder() }
+        // Act on a change of the binding, never on a mismatch with UIKit.
+        // A tap makes the view first responder a runloop turn before the
+        // binding hears of it, and an unrelated update can land in that
+        // gap. Read as a mismatch, it would dismiss the keyboard.
+        let coordinator = context.coordinator
+        if isFocused != coordinator.lastFocusBinding {
+            coordinator.lastFocusBinding = isFocused
+            if isFocused, !uiView.isFirstResponder {
+                DispatchQueue.main.async { uiView.becomeFirstResponder() }
+            } else if !isFocused, uiView.isFirstResponder {
+                DispatchQueue.main.async { uiView.resignFirstResponder() }
+            }
         }
     }
 
@@ -103,6 +107,8 @@ struct PasteAwareTextField: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: PasteAwareTextField
+        /// The focus binding as `updateUIView` last saw it.
+        var lastFocusBinding = false
 
         init(parent: PasteAwareTextField) {
             self.parent = parent

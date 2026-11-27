@@ -256,8 +256,13 @@ On load, also fetches (quietly, errors ignored) the list of driver types and the
 - Test result row: "Connection OK" / "Test failed", error (3 lines max, selectable), latency.
 
 ### Section "Danger zone"
-- **Delete configuration**: "Delete…" with confirmation **M4**; disabled while deleting or no saved row. Resets drafts to defaults and refreshes stats.
-- Footer: "Delete removes the configuration entirely. Messages already embedded stay searchable. To pause embedding and keep the credentials, turn off Use this embedder instead."
+
+Boards `ParityEmbedder`, `ParityEmbedderConfirm`, `ParityEmbedderNext`, `ParityEmbedderChange`.
+
+- **Delete stored embeddings**: "Delete…" turns the row into the confirm strip: "Delete N stored embeddings?" / "Memory search finds nothing until messages are embedded again. The messages themselves are untouched." After the delete the same row asks "Embeddings deleted. What next?" with "Turn Embedding Off" (switches "Use this embedder" off, saves, keeps the configuration) and "Re-embed" (leaves it on; the worker starts over). Leaving the page without choosing leaves it on. With the embedder already off there is nothing to choose and the row comes straight back. The button waits while there are unsaved edits ("Save or discard your changes first.") and when nothing is stored.
+- **Delete configuration**: "Delete…" confirms in its row; disabled while deleting or with no saved row. Resets drafts to defaults and refreshes stats.
+
+Also on this page since the same change: Status has a **Stored** row ("N messages", from `embeddedCount`). **Dimensions** is typed and takes 1 to 8,192; outside that the row's detail turns red ("Dimensions run from 1 to 8,192.") and Save is off. When the Model or Dimensions draft differs from the saved one and vectors are stored, an orange line under Dimensions says what saving does: "Saving deletes the N stored embeddings and embeds every message again. Vectors from one model or size cannot be searched with another."
 
 ---
 

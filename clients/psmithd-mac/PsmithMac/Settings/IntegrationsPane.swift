@@ -86,6 +86,7 @@ struct IntegrationsPane: View {
                       saving: langfuse.saving, onDiscard: { langfuse.discardChanges() }, onSave: { Task { _ = await langfuse.save() } })
         case .embedder where embedder.isDirty:
             SKSaveBar(summary: Self.summary(embedderChanges), saving: embedder.saving,
+                      canSave: EmbedderDetail.dimensionRange.contains(embedder.dimensionsDraft),
                       onDiscard: { embedder.discardChanges() }, onSave: { Task { _ = await embedder.save() } })
         case .speech where speech.isDirty:
             SKSaveBar(summary: Self.summary(speechChanges), saving: speech.saving,
@@ -190,19 +191,37 @@ private struct DeleteGroup: View {
     let confirmLabel: String
     var disabled = false
     let action: () -> Void
-    @State private var confirming = false
 
     var body: some View {
         SKGroup {
-            if confirming {
-                SKRawRow(vertical: 8, horizontal: 8) {
-                    SKConfirmStrip(question: question, detail: consequence, confirmLabel: confirmLabel,
-                                   onCancel: { confirming = false }, onConfirm: { confirming = false; action() })
-                }
-            } else {
-                SKRow(title, detail: detail) {
-                    Button(button) { confirming = true }.skButton(.destructive).disabled(disabled)
-                }
+            DeleteRow(title: title, detail: detail, button: button, question: question, consequence: consequence,
+                      confirmLabel: confirmLabel, disabled: disabled, action: action)
+        }
+    }
+}
+
+/// One destructive row that asks in its own place: the row, or the
+/// confirm strip where the row was.
+private struct DeleteRow: View {
+    let title: String
+    let detail: String
+    let button: String
+    let question: String
+    let consequence: String
+    let confirmLabel: String
+    var disabled = false
+    let action: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        if confirming {
+            SKRawRow(vertical: 8, horizontal: 8) {
+                SKConfirmStrip(question: question, detail: consequence, confirmLabel: confirmLabel,
+                               onCancel: { confirming = false }, onConfirm: { confirming = false; action() })
+            }
+        } else {
+            SKRow(title, detail: detail) {
+                Button(button) { confirming = true }.skButton(.destructive).disabled(disabled)
             }
         }
     }
@@ -289,8 +308,89 @@ private struct LangfuseDetail: View {
 
 // MARK: - Embedder
 
-private struct EmbedderDetail: View {
+/// Internal, not private: the pane's save bar and the tests read its
+/// limits and mount it with a prepared model.
+struct EmbedderDetail: View {
     @Bindable var model: EmbedderViewModel
+    /// Where the "Delete stored embeddings" row is in its ask: the row,
+    /// the confirm strip, or the choice the delete leaves. View state, so
+    /// leaving the page drops an unanswered choice and the embedder stays
+    /// as it was: on.
+    @State var storedStep: StoredStep = .rest
+
+    enum StoredStep { case rest, confirming, next }
+
+    /// What the server accepts for a vector's size.
+    static let dimensionRange: ClosedRange<Int32> = 1...8192
+
+    private var dimensionsValid: Bool { Self.dimensionRange.contains(model.dimensionsDraft) }
+
+    private var storedCount: Int32 { model.stats?.embeddedCount ?? 0 }
+
+    private static func embeddings(_ n: Int32) -> String { "\(n.formatted()) stored embedding\(n == 1 ? "" : "s")" }
+
+    /// The server clears vectors that no longer match the model or size
+    /// and embeds again. Said before the save, while it can be undone.
+    private var reembedNote: String? {
+        guard let saved = model.saved, storedCount > 0, dimensionsValid,
+              model.modelDraft != saved.model || model.dimensionsDraft != saved.dimensions else { return nil }
+        return "Saving deletes the \(Self.embeddings(storedCount)) and embeds every message again. Vectors from one model or size cannot be searched with another."
+    }
+
+    private var storedDetail: String {
+        if model.saved == nil { return "Nothing is stored." }
+        if model.isDirty { return "Save or discard your changes first." }
+        if storedCount == 0 { return "Nothing is stored." }
+        return "Clears \(storedCount == 1 ? "the 1 vector" : "all \(storedCount.formatted()) vectors"). The configuration stays."
+    }
+
+    private var whatNextDetail: String {
+        let total = model.stats.map { Int($0.embeddedCount) + Int($0.unembeddedCount) } ?? 0
+        let every = total > 0 ? "all \(total.formatted()) messages" : "every message"
+        return "Re-embedding sends \(every) through \(model.saved?.model ?? model.modelDraft) again. Turning it off keeps this configuration and stops embedding."
+    }
+
+    @ViewBuilder
+    private var storedRow: some View {
+        switch storedStep {
+        case .confirming:
+            SKRawRow(vertical: 8, horizontal: 8) {
+                SKConfirmStrip(
+                    question: "Delete \(Self.embeddings(storedCount))?",
+                    detail: "Memory search finds nothing until messages are embedded again. The messages themselves are untouched.",
+                    confirmLabel: "Delete",
+                    onCancel: { storedStep = .rest },
+                    onConfirm: {
+                        storedStep = .rest
+                        Task {
+                            // With the embedder off nothing re-embeds, so
+                            // there is nothing to choose between.
+                            if await model.deleteStoredEmbeddings(), model.saved?.enabled == true { storedStep = .next }
+                        }
+                    })
+            }
+        case .next:
+            SKRawRow(vertical: 8, horizontal: 8) {
+                SKChoiceStrip(
+                    title: "Embeddings deleted. What next?",
+                    detail: whatNextDetail,
+                    secondaryLabel: "Turn Embedding Off",
+                    primaryLabel: "Re-embed",
+                    onSecondary: {
+                        storedStep = .rest
+                        model.enabledDraft = false
+                        Task { await model.save() }
+                    },
+                    onPrimary: { storedStep = .rest })
+            }
+        case .rest:
+            SKRow("Delete stored embeddings", detail: storedDetail) {
+                Button(model.deletingStoredEmbeddings ? "Deleting…" : "Delete…") { storedStep = .confirming }
+                    .skButton(.destructive)
+                    .disabled(model.saved == nil || storedCount == 0 || model.isDirty || model.deletingStoredEmbeddings)
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -313,6 +413,9 @@ private struct EmbedderDetail: View {
                                     SKChip(text: "Worker idle")
                                 }
                             }
+                        }
+                        SKRow("Stored", detail: "Messages with a saved vector. Memory search reads these.") {
+                            Text("\(stats.embeddedCount.formatted()) message\(stats.embeddedCount == 1 ? "" : "s")").sk(13).monospacedDigit()
                         }
                     }
                     SKRow("Test connection", detail: "Embeds the word \u{201C}ping\u{201D} through the saved settings.") {
@@ -340,13 +443,28 @@ private struct EmbedderDetail: View {
                     SKRow("Model") {
                         SKTextField(label: "Model", text: $model.modelDraft, placeholder: "text-embedding-3-small", width: 280, mono: true)
                     }
-                    SKRow("Dimensions", detail: "Must match the model: 768 for nomic-embed-text, 1536 or 3072 for OpenAI's.") {
+                    SKRow(title: "Dimensions",
+                          detail: dimensionsValid
+                              ? "1 to 8,192. Must match the model: 768 for nomic-embed-text, 1536 or 3072 for OpenAI's."
+                              : "Dimensions run from 1 to 8,192.",
+                          detailColor: dimensionsValid ? SK.secondary : SK.red) {
                         HStack(spacing: 8) {
                             TextField("Dimensions", value: $model.dimensionsDraft, format: .number.grouping(.never)).skField(width: 80, mono: true)
                             SKPopup(value: "Presets", minWidth: 90) {
                                 ForEach([768, 1024, 1536, 3072], id: \.self) { d in
                                     Button("\(d)") { model.dimensionsDraft = Int32(d) }
                                 }
+                            }
+                        }
+                    }
+                    if let reembedNote {
+                        SKRawRow(vertical: 8) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(SK.orange)
+                                    .frame(width: 13, height: 15)
+                                Text(reembedNote).sk(12, SK.orange).skLineHeight(12, 1.4).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -360,15 +478,18 @@ private struct EmbedderDetail: View {
                 } trailing: {
                     SKChip.synced
                 }
-                DeleteGroup(
-                    title: "Delete configuration",
-                    detail: "Embedded messages stay searchable. To pause, turn off Use this embedder.",
-                    button: model.deleting ? "Deleting…" : "Delete…",
-                    question: "Delete the embedder configuration?",
-                    consequence: "New messages stop being embedded, and the memory plugin can't search until you set it up again.",
-                    confirmLabel: "Delete",
-                    disabled: model.saved == nil || model.deleting
-                ) { Task { await model.delete() } }
+                SKGroup("Danger zone") {
+                    storedRow
+                    DeleteRow(
+                        title: "Delete configuration",
+                        detail: "Embedded messages stay searchable. To pause, turn off Use this embedder.",
+                        button: model.deleting ? "Deleting…" : "Delete…",
+                        question: "Delete the embedder configuration?",
+                        consequence: "New messages stop being embedded, and the memory plugin can't search until you set it up again.",
+                        confirmLabel: "Delete",
+                        disabled: model.saved == nil || model.deleting
+                    ) { Task { await model.delete() } }
+                }
             }
         }
         .task {

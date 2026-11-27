@@ -82,10 +82,19 @@ public struct CompressionSummaryCard: View {
                 // below" on clean summaries, which duplicated the
                 // review bar's own title and hid the model.)
                 if let label = compressionModelLabel {
-                    Text(label)
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if let pid = message.providerID {
+                            let slug = ProviderLogo.slug(type: model.providerTypes[pid], presetID: model.providerPresetIDs[pid])
+                            if ProviderLogo.hasMark(slug) {
+                                ProviderLogo(slug: slug, size: 11)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        Text(label)
+                            .scaledFont(.caption2)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.tertiary)
                 }
                 #if os(macOS)
                 // The way out of selection mode, in the header so it

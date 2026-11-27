@@ -30,6 +30,7 @@ Off-the-shelf chat UIs make easy things easy and hard things impossible. Psmith 
 A personal project, used daily. Working today:
 
 - Anthropic, OpenAI (Chat Completions and Responses), Google Gemini, and any OpenAI-compatible endpoint. Thirteen built-in presets (OpenAI, Anthropic, Google, xAI, DeepSeek, Groq, OpenRouter, Mistral, Together, Cerebras, Qwen, Ollama, Perplexity) each carry their provider's quirks.
+- Sign in instead of pasting a key for two providers: OpenRouter (which hands back a key) and ChatGPT, which spends the usage in a Plus or Pro plan. See [`docs/design/provider-sign-in.md`](docs/design/provider-sign-in.md).
 - Claude Code and Codex as stateful providers. The server holds their session handles per branch, so forking a harness conversation works.
 - Streaming, branching, editing, deleting, and two-stage manual compression.
 - Cost and token tracking per message and per context, a cache-efficiency dot, prompt caching across Anthropic, OpenAI and Google, and auto-titling through a cheap model (or Apple Foundation Models on macOS).

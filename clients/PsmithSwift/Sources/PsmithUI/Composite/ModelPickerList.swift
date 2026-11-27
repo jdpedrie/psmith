@@ -165,14 +165,7 @@ public struct ModelPickerList: View {
     }
 
     private func logoSlug(for providerID: String) -> String? {
-        switch providerTypes[providerID] {
-        case "anthropic": return "anthropic"
-        case "google":    return "google"
-        case "openai-compatible":
-            return providerPresetIDs[providerID]
-        default:
-            return nil
-        }
+        ProviderLogo.slug(type: providerTypes[providerID], presetID: providerPresetIDs[providerID])
     }
 
     private struct GroupedProvider {

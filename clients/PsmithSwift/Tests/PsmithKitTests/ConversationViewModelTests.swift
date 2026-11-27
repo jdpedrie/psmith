@@ -276,6 +276,22 @@ struct ConversationViewModelTests {
         #expect(r.vm.preparingCompactView == false)
     }
 
+    @Test("prepareCompactView leaves what the user changed while the profile loaded")
+    func prepareCompactViewKeepsEditsMadeWhileLoading() async throws {
+        let r = try await makeReadyVM(usernamePrefix: "vm-comp-keep", withCompression: true)
+        let vm = r.vm
+        let preparing = Task { @MainActor in await vm.prepareCompactView() }
+        // The fetch is in flight once the flag is up; the form is on
+        // screen from before that.
+        while !vm.preparingCompactView { await Task.yield() }
+        vm.compactPromptDraft = "Keep the numbers."
+        vm.compactModelID = "a-model-the-user-picked"
+        await preparing.value
+        #expect(vm.compactPromptDraft == "Keep the numbers.")
+        #expect(vm.compactModelID == "a-model-the-user-picked")
+        #expect(vm.preparingCompactView == false)
+    }
+
     @Test("prepareSettingsView populates settings draft + resolved profile")
     func prepareSettingsViewPopulates() async throws {
         let r = try await makeReadyVM(usernamePrefix: "vm-sett-prep")

@@ -72,7 +72,11 @@ struct MessageActionMenu: View {
             .clipped()
             if let footer {
                 HStack(spacing: 6) {
-                    Image(systemName: "cpu").font(.system(size: 11))
+                    if message.role == .assistant, ProviderLogo.hasMark(model.ikLogoSlug(message.providerID)) {
+                        ProviderLogo(slug: model.ikLogoSlug(message.providerID), size: 12)
+                    } else {
+                        Image(systemName: "cpu").font(.system(size: 11))
+                    }
                     Text(footer).font(.system(size: 12.5)).lineLimit(1)
                 }
                 .foregroundStyle(IK.tertiary)

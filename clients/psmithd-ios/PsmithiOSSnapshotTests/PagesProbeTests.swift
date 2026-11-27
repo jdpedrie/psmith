@@ -59,6 +59,13 @@ final class PagesProbeTests: XCTestCase {
         }
     }
 
+    func testModelPickerCurrent() {
+        IKRender.shoot("ModelPickerCurrent") {
+            let vm = PagesBoard.viewModel()
+            return host(vm) { ModelPickerScreen(model: vm, query: "gem") }
+        }
+    }
+
     func testFullTextPage() {
         IKRender.shoot("FullTextPage") {
             let vm = PagesBoard.viewModel()

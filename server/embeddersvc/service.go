@@ -41,8 +41,16 @@ type Service struct {
 	// without a process restart. nil = no caching layer wired
 	// (tests).
 	invalidateCache func(userID uuid.UUID)
-	logger          *slog.Logger
+	// serverDefault is true when PSMITH_EMBEDDER gives every user without
+	// an enabled row an embedder. GetEmbedderStats needs it to say
+	// whether the worker is embedding for the caller.
+	serverDefault bool
+	logger        *slog.Logger
 }
+
+// SetServerDefault records whether a server-wide fallback embedder is
+// wired. Call it once at startup, before the service takes requests.
+func (s *Service) SetServerDefault(wired bool) { s.serverDefault = wired }
 
 // NewService wires the dependencies. invalidateCache is the
 // CachingResolver's Invalidate method (or nil for tests).
@@ -139,16 +147,12 @@ func (s *Service) UpdateEmbedderConfig(ctx context.Context, req *connect.Request
 		nonSecret.Model = strings.TrimSpace(*req.Msg.Model)
 	}
 	if req.Msg.Dimensions != nil {
-		if *req.Msg.Dimensions <= 0 {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				errors.New("dimensions must be positive"))
-		}
 		nonSecret.Dimensions = int(*req.Msg.Dimensions)
 	}
-	if nonSecret.Dimensions != embeddings.StoredDimensions {
+	if nonSecret.Dimensions < 1 || nonSecret.Dimensions > embeddings.MaxDimensions {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
-			"this server stores %d-dimension embeddings; choose a model that produces %d (got %d)",
-			embeddings.StoredDimensions, embeddings.StoredDimensions, nonSecret.Dimensions))
+			"dimensions must be between 1 and %d (got %d)",
+			embeddings.MaxDimensions, nonSecret.Dimensions))
 	}
 	if req.Msg.ApiKey != nil {
 		v := strings.TrimSpace(*req.Msg.ApiKey)
@@ -168,9 +172,9 @@ func (s *Service) UpdateEmbedderConfig(ctx context.Context, req *connect.Request
 	}
 
 	// Sanity check before persisting.
-	if nonSecret.BaseURL == "" || nonSecret.Model == "" || nonSecret.Dimensions <= 0 {
+	if nonSecret.BaseURL == "" || nonSecret.Model == "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition,
-			errors.New("base_url, model, and dimensions are all required"))
+			errors.New("base_url and model are both required"))
 	}
 
 	cfgJSON, err := json.Marshal(nonSecret)
@@ -194,14 +198,16 @@ func (s *Service) UpdateEmbedderConfig(ctx context.Context, req *connect.Request
 		s.invalidateCache(user.ID)
 	}
 
-	// Vectors from another model can't be searched with this one's, so a
-	// model change clears them and the backfill worker re-embeds every row.
-	// A worker batch already in flight with the old embedder can still land
-	// a few old-model vectors after this; the next save under this model
-	// clears those too.
-	if _, err := s.queries.ClearUserEmbeddingsNotFromModel(ctx, store.ClearUserEmbeddingsNotFromModelParams{
-		UserID: user.ID,
-		Model:  nonSecret.Model,
+	// Vectors from another model or of another length can't be searched
+	// with this config, so a change to either clears them and the backfill
+	// worker embeds every row again. A worker batch already in flight with
+	// the old embedder can still land a few stale vectors after this.
+	// Search never reads them (it matches on model and dimension), and the
+	// next save clears them.
+	if _, err := s.queries.ClearUserEmbeddingsNotMatching(ctx, store.ClearUserEmbeddingsNotMatchingParams{
+		UserID:     user.ID,
+		Model:      nonSecret.Model,
+		Dimensions: int32(nonSecret.Dimensions),
 	}); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("clear old embeddings: %w", err))
 	}
@@ -252,8 +258,14 @@ func (s *Service) TestEmbedderConfig(ctx context.Context, _ *connect.Request[psm
 	start := time.Now()
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err = embedder.Embed(probeCtx, []string{"ping"})
+	vectors, err := embedder.Embed(probeCtx, []string{"ping"})
 	latency := time.Since(start).Milliseconds()
+	if err == nil && len(vectors) != 1 {
+		err = fmt.Errorf("the embedder returned %d vectors for one input", len(vectors))
+	}
+	if err == nil {
+		err = embeddings.CheckDimensions(vectors, embedder.Dimensions())
+	}
 	if err != nil {
 		return connect.NewResponse(&psmithv1.TestEmbedderConfigResponse{
 			Ok: false, ErrorMessage: err.Error(), LatencyMs: latency,
@@ -281,17 +293,42 @@ func (s *Service) GetEmbedderStats(ctx context.Context, _ *connect.Request[psmit
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	// Worker is active when the user has a row marked enabled.
-	// (The cmd/psmithd PSMITH_EMBEDDER fallback path counts as
-	// "active" too — we surface that case in a follow-up when the
-	// fallback is wired into this service.)
-	workerActive := false
-	if row, err := s.queries.GetUserEmbedderConfig(ctx, user.ID); err == nil && row.Enabled {
-		workerActive = true
+	embedded, err := s.queries.CountEmbeddedMessages(ctx, user.ID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	// Mirrors the resolver in cmd/psmithd: an enabled row embeds, and so
+	// does a missing or disabled row when PSMITH_EMBEDDER is set.
+	workerActive := s.serverDefault
+	row, err := s.queries.GetUserEmbedderConfig(ctx, user.ID)
+	switch {
+	case err == nil:
+		workerActive = workerActive || row.Enabled
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	return connect.NewResponse(&psmithv1.GetEmbedderStatsResponse{
 		UnembeddedCount: unembedded,
 		WorkerActive:    workerActive,
+		EmbeddedCount:   embedded,
+	}), nil
+}
+
+// --- DeleteStoredEmbeddings ---
+
+// DeleteStoredEmbeddings clears the caller's vectors and leaves the config
+// alone. A worker batch in flight when it runs can still write its rows
+// afterwards, so a client that wants the count to stay at zero disables
+// the embedder first.
+func (s *Service) DeleteStoredEmbeddings(ctx context.Context, _ *connect.Request[psmithv1.DeleteStoredEmbeddingsRequest]) (*connect.Response[psmithv1.DeleteStoredEmbeddingsResponse], error) {
+	user := auth.MustFromContext(ctx)
+	cleared, err := s.queries.ClearUserEmbeddings(ctx, user.ID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&psmithv1.DeleteStoredEmbeddingsResponse{
+		ClearedCount: int32(cleared),
 	}), nil
 }
 

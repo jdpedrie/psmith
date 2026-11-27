@@ -376,7 +376,7 @@ func (s *Service) ProbeUserModel(
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("model %q is not enabled on this provider", modelID))
 	}
 
-	driver, err := s.opener().Build(row)
+	driver, err := s.opener().Build(ctx, row)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}

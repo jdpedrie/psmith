@@ -37,6 +37,7 @@ import (
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
+	"github.com/jdpedrie/psmith/server/providerauth"
 	"github.com/jdpedrie/psmith/server/speechsvc"
 	"github.com/jdpedrie/psmith/server/storage"
 	"github.com/jdpedrie/psmith/server/store"
@@ -254,7 +255,17 @@ func run() error {
 	// path so a missed push is recoverable.
 	eventBus := events.New(slog.Default())
 
-	modelProvidersSvc := modelproviders.NewService(queries, catalog, cipher, slog.Default()).WithBus(eventBus)
+	// One manager for both services: it holds the sign-ins in progress, and
+	// the conversations service refreshes through the same instance the
+	// model-providers service signed in with.
+	providerAuth := providerauth.NewManager()
+	if base := os.Getenv("PSMITH_PROVIDER_AUTH_BASE"); base != "" {
+		// Test suites only: sign-in talks to a stand-in (cmd/fake-provider-auth)
+		// instead of OpenRouter and ChatGPT.
+		slog.Warn("provider sign-in is pointed at a stand-in, not the real providers", "base", base)
+		providerAuth.Endpoints = providerauth.EndpointsAt(base)
+	}
+	modelProvidersSvc := modelproviders.NewService(queries, catalog, cipher, slog.Default()).WithBus(eventBus).WithProviderAuth(providerAuth)
 	profilesSvc := profiles.NewService(queries, pool, cipher).WithBus(eventBus)
 	eventsSvc := events.NewService(eventBus)
 
@@ -264,7 +275,7 @@ func run() error {
 	// with no DB hop). Wired before the conversations service so we
 	// can hand the emitter in.
 	langfuseEmitter := langfuse.NewEmitter(slog.Default(), langfuse.EmitterConfig{})
-	conversationsSvc := conversations.NewService(queries, pool, catalog, supervisor, cipher, fileStorage, slog.Default()).WithBus(eventBus)
+	conversationsSvc := conversations.NewService(queries, pool, catalog, supervisor, cipher, fileStorage, slog.Default()).WithBus(eventBus).WithProviderAuth(providerAuth)
 	conversationsSvc.SetLangfuseEmitter(langfuseEmitter)
 	if embedSearcher != nil {
 		conversationsSvc.SetSearcher(embedSearcher)
@@ -291,6 +302,7 @@ func run() error {
 
 	embedderSvc := embeddersvc.NewService(queries, cipher,
 		embedderCachingResolver.Invalidate, slog.Default())
+	embedderSvc.SetServerDefault(fallbackEmbedder != nil)
 
 	speechSvc := speechsvc.NewService(queries, cipher, slog.Default())
 
@@ -371,6 +383,7 @@ func run() error {
 		Preferences:   preferencessvc.NewService(queries),
 		Speech:        speechSvc,
 		Streams:       streamsSvc,
+		ProviderAuth:  providerAuth,
 		Logger:        slog.Default(),
 	}).Mount(mux)
 

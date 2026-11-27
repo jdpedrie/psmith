@@ -2,6 +2,8 @@ package embeddings_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,4 +197,80 @@ func dirVec(a, b, c float32) pgvector.Vector {
 
 func contains(haystack, needle string) bool {
 	return indexOf(haystack, needle) >= 0
+}
+
+// wideStub is directionalStub at a chosen length, optionally answering
+// with another one.
+type wideStub struct{ dim, returnDim int }
+
+func (wideStub) Model() string     { return "wide-stub" }
+func (w wideStub) Dimensions() int { return w.dim }
+
+func (w wideStub) Embed(_ context.Context, inputs []string) ([][]float32, error) {
+	n := w.dim
+	if w.returnDim > 0 {
+		n = w.returnDim
+	}
+	out := make([][]float32, len(inputs))
+	for i := range inputs {
+		v := make([]float32, n)
+		v[0] = 1
+		out[i] = v
+	}
+	return out, nil
+}
+
+// Worker and searcher agree at a dimension other than 768, end to end.
+func TestSearch_WorksAtAConfiguredDimension(t *testing.T) {
+	t.Parallel()
+	f, _, _ := newWorkerFixture(t, []string{"one", "two"})
+	ctx := context.Background()
+	resolver := embeddings.StaticResolver{Embedder: wideStub{dim: 1536}}
+	w := embeddings.NewWorker(f.pool, resolver, embeddings.WorkerConfig{}, nil)
+	if n, err := w.RunOnce(ctx); err != nil || n != 2 {
+		t.Fatalf("RunOnce = %d, %v; want 2", n, err)
+	}
+	hits, err := embeddings.NewSearcher(f.pool, resolver).Search(ctx, "anything",
+		embeddings.SearchOptions{UserID: f.userID})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) != 2 {
+		t.Errorf("got %d hits, want 2", len(hits))
+	}
+}
+
+// Rows left at the old length after a dimension change are invisible to
+// search, not an error.
+func TestSearch_IgnoresRowsOfAnotherDimension(t *testing.T) {
+	t.Parallel()
+	f, _, _ := newWorkerFixture(t, []string{"one", "two"})
+	ctx := context.Background()
+	old := embeddings.NewWorker(f.pool, embeddings.StaticResolver{Embedder: wideStub{dim: 768}}, embeddings.WorkerConfig{}, nil)
+	if n, err := old.RunOnce(ctx); err != nil || n != 2 {
+		t.Fatalf("RunOnce = %d, %v; want 2", n, err)
+	}
+	hits, err := embeddings.NewSearcher(f.pool, embeddings.StaticResolver{Embedder: wideStub{dim: 1536}}).
+		Search(ctx, "anything", embeddings.SearchOptions{UserID: f.userID})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Errorf("got %d hits across dimensions, want 0", len(hits))
+	}
+}
+
+func TestSearch_RejectsAQueryVectorOfTheWrongDimension(t *testing.T) {
+	t.Parallel()
+	f, _, _ := newWorkerFixture(t, []string{"one"})
+	s := embeddings.NewSearcher(f.pool, embeddings.StaticResolver{Embedder: wideStub{dim: 768, returnDim: 1024}})
+	_, err := s.Search(context.Background(), "anything", embeddings.SearchOptions{UserID: f.userID})
+	if !errors.Is(err, embeddings.ErrDimensionMismatch) {
+		t.Fatalf("err = %v, want ErrDimensionMismatch", err)
+	}
+	for _, n := range []string{"1024", "768"} {
+		if !strings.Contains(err.Error(), n) {
+			t.Errorf("error %q does not name %s", err, n)
+		}
+	}
 }

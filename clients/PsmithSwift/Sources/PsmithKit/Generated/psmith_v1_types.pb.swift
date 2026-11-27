@@ -774,11 +774,57 @@ public nonisolated struct Psmith_V1_UserModelProvider: @unchecked Sendable {
     set {_uniqueStorage()._lastDiscoveredModelIds = newValue}
   }
 
+  /// Set when the provider was connected by signing in rather than by
+  /// pasting a key. See docs/design/provider-sign-in.md.
+  public var signIn: Psmith_V1_ProviderSignIn {
+    get {_storage._signIn ?? Psmith_V1_ProviderSignIn()}
+    set {_uniqueStorage()._signIn = newValue}
+  }
+  /// Returns true if `signIn` has been explicitly set.
+  public var hasSignIn: Bool {_storage._signIn != nil}
+  /// Clears the value of `signIn`. Subsequent reads from it will return its default value.
+  public mutating func clearSignIn() {_uniqueStorage()._signIn = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// How a signed-in provider is connected, as Settings shows it. The tokens
+/// themselves never leave the server.
+public nonisolated struct Psmith_V1_ProviderSignIn: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "openrouter" or "chatgpt".
+  public var kind: String = String()
+
+  /// The account that signed in, when the provider reports one.
+  public var accountEmail: String = String()
+
+  /// True when the stored tokens were rejected for good and the user has to
+  /// sign in again before the provider can send.
+  public var needsSignIn: Bool = false
+
+  /// When the current access token expires. Unset for a kind whose
+  /// credential doesn't expire (OpenRouter's key).
+  public var expiresAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_expiresAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_expiresAt = newValue}
+  }
+  /// Returns true if `expiresAt` has been explicitly set.
+  public var hasExpiresAt: Bool {self._expiresAt != nil}
+  /// Clears the value of `expiresAt`. Subsequent reads from it will return its default value.
+  public mutating func clearExpiresAt() {self._expiresAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _expiresAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// The outcome of the last connection test of a provider or MCP server, as
@@ -887,6 +933,21 @@ public nonisolated struct Psmith_V1_ProviderTemplate: Sendable {
   /// Clears the value of `logoSlug`. Subsequent reads from it will return its default value.
   public mutating func clearLogoSlug() {self._logoSlug = nil}
 
+  /// sign_in, when present, names the sign-in kind this template offers
+  /// through StartProviderSignIn ("openrouter", "chatgpt").
+  public var signIn: String {
+    get {_signIn ?? String()}
+    set {_signIn = newValue}
+  }
+  /// Returns true if `signIn` has been explicitly set.
+  public var hasSignIn: Bool {self._signIn != nil}
+  /// Clears the value of `signIn`. Subsequent reads from it will return its default value.
+  public mutating func clearSignIn() {self._signIn = nil}
+
+  /// True when signing in is the only way to add it: there is no key to
+  /// paste (ChatGPT plan usage).
+  public var signInOnly: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -896,6 +957,7 @@ public nonisolated struct Psmith_V1_ProviderTemplate: Sendable {
   fileprivate var _docURL: String? = nil
   fileprivate var _presetID: String? = nil
   fileprivate var _logoSlug: String? = nil
+  fileprivate var _signIn: String? = nil
 }
 
 public nonisolated struct Psmith_V1_ModelCapabilities: Sendable {
@@ -3365,7 +3427,7 @@ nonisolated extension Psmith_V1_ProviderType: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserModelProvider"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}type\0\u{1}label\0\u{1}config\0\u{3}owner_user_id\0\u{3}created_at\0\u{3}updated_at\0\u{3}default_settings\0\u{3}last_test\0\u{3}last_discovered_model_ids\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}type\0\u{1}label\0\u{1}config\0\u{3}owner_user_id\0\u{3}created_at\0\u{3}updated_at\0\u{3}default_settings\0\u{3}last_test\0\u{3}last_discovered_model_ids\0\u{3}sign_in\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -3378,6 +3440,7 @@ nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftP
     var _defaultSettings: Psmith_V1_CallSettings? = nil
     var _lastTest: Psmith_V1_ConnectionTest? = nil
     var _lastDiscoveredModelIds: [String] = []
+    var _signIn: Psmith_V1_ProviderSignIn? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -3398,6 +3461,7 @@ nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftP
       _defaultSettings = source._defaultSettings
       _lastTest = source._lastTest
       _lastDiscoveredModelIds = source._lastDiscoveredModelIds
+      _signIn = source._signIn
     }
   }
 
@@ -3426,6 +3490,7 @@ nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftP
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._defaultSettings) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._lastTest) }()
         case 10: try { try decoder.decodeRepeatedStringField(value: &_storage._lastDiscoveredModelIds) }()
+        case 11: try { try decoder.decodeSingularMessageField(value: &_storage._signIn) }()
         default: break
         }
       }
@@ -3468,6 +3533,9 @@ nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftP
       if !_storage._lastDiscoveredModelIds.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._lastDiscoveredModelIds, fieldNumber: 10)
       }
+      try { if let v = _storage._signIn {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -3487,10 +3555,60 @@ nonisolated extension Psmith_V1_UserModelProvider: SwiftProtobuf.Message, SwiftP
         if _storage._defaultSettings != rhs_storage._defaultSettings {return false}
         if _storage._lastTest != rhs_storage._lastTest {return false}
         if _storage._lastDiscoveredModelIds != rhs_storage._lastDiscoveredModelIds {return false}
+        if _storage._signIn != rhs_storage._signIn {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_ProviderSignIn: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ProviderSignIn"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}kind\0\u{3}account_email\0\u{3}needs_sign_in\0\u{3}expires_at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.kind) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.accountEmail) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.needsSignIn) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._expiresAt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.kind.isEmpty {
+      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 1)
+    }
+    if !self.accountEmail.isEmpty {
+      try visitor.visitSingularStringField(value: self.accountEmail, fieldNumber: 2)
+    }
+    if self.needsSignIn != false {
+      try visitor.visitSingularBoolField(value: self.needsSignIn, fieldNumber: 3)
+    }
+    try { if let v = self._expiresAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_ProviderSignIn, rhs: Psmith_V1_ProviderSignIn) -> Bool {
+    if lhs.kind != rhs.kind {return false}
+    if lhs.accountEmail != rhs.accountEmail {return false}
+    if lhs.needsSignIn != rhs.needsSignIn {return false}
+    if lhs._expiresAt != rhs._expiresAt {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3552,7 +3670,7 @@ nonisolated extension Psmith_V1_ConnectionTest: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Psmith_V1_ProviderTemplate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderTemplate"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}catalog_provider_id\0\u{1}name\0\u{3}driver_type\0\u{3}api_base\0\u{3}env_key\0\u{3}doc_url\0\u{3}preset_id\0\u{3}logo_slug\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}catalog_provider_id\0\u{1}name\0\u{3}driver_type\0\u{3}api_base\0\u{3}env_key\0\u{3}doc_url\0\u{3}preset_id\0\u{3}logo_slug\0\u{3}sign_in\0\u{3}sign_in_only\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3568,6 +3686,8 @@ nonisolated extension Psmith_V1_ProviderTemplate: SwiftProtobuf.Message, SwiftPr
       case 6: try { try decoder.decodeSingularStringField(value: &self._docURL) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self._presetID) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self._logoSlug) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self._signIn) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.signInOnly) }()
       default: break
       }
     }
@@ -3602,6 +3722,12 @@ nonisolated extension Psmith_V1_ProviderTemplate: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._logoSlug {
       try visitor.visitSingularStringField(value: v, fieldNumber: 8)
     } }()
+    try { if let v = self._signIn {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+    } }()
+    if self.signInOnly != false {
+      try visitor.visitSingularBoolField(value: self.signInOnly, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3614,6 +3740,8 @@ nonisolated extension Psmith_V1_ProviderTemplate: SwiftProtobuf.Message, SwiftPr
     if lhs._docURL != rhs._docURL {return false}
     if lhs._presetID != rhs._presetID {return false}
     if lhs._logoSlug != rhs._logoSlug {return false}
+    if lhs._signIn != rhs._signIn {return false}
+    if lhs.signInOnly != rhs.signInOnly {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -256,6 +256,40 @@ final class ConversationPagesE2ETests: E2ETestCase {
         await waitForText("reasonably long tail")
     }
 
+    /// Select Text on a reply swaps the reply for a text view that holds a
+    /// selection, and Done selecting puts the reply back. Whether a hold on
+    /// that text starts a selection is a question of gesture arbitration
+    /// that only a real touch answers; see docs/todo.md.
+    func testSelectTextGivesTheReplyASelectableTextView() async throws {
+        let (app, convos, seeded) = try await signedIn()
+        let conv = try await makeConversation(app, seeded, title: "Select")
+        try await seedTurn(app, conv, "echo heron")
+        let w = await open(conv, app, convos, minMessages: 2)
+        let vm = built.last!.0
+        let reply = try XCTUnwrap(vm.messages.last { $0.role == .assistant })
+
+        func replyText() -> UITextView? {
+            var found: UITextView?
+            func walk(_ v: UIView) {
+                if let t = v as? UITextView, !t.isEditable, t.isSelectable, t.text.lowercased().contains("heron") { found = t }
+                v.subviews.forEach(walk)
+            }
+            walk(w)
+            return found
+        }
+
+        vm.actionMenuMessage = reply
+        await press("Select Text")
+        await waitFor("the reply never became selectable") { replyText() != nil }
+        let text = try XCTUnwrap(replyText())
+        text.selectedRange = NSRange(location: 0, length: 5)
+        await spin(0.3)
+        XCTAssertEqual(text.selectedRange.length, 5, "the text view dropped its selection")
+
+        await press("Done selecting")
+        await waitFor("selecting never ended") { vm.selectingTextMessageID == nil && replyText() == nil }
+    }
+
     // MARK: Rename from the title
 
     func testRenameFromTheTitle() async throws {

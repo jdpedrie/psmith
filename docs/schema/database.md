@@ -51,7 +51,7 @@ pgvector is the only required extension, used by `messages.embedding`. It is not
 | 00031 | messages_is_welcome | `messages.is_welcome`. |
 | 00032 | backfill_untitled_conversations_and_contexts | Data-only title backfill. No schema change. |
 | 00033 | conversation_plugins_and_disabled | `profile_plugins.disabled`; new `conversation_plugins` table plus a name index. |
-| 00034 | message_embeddings | `messages.embedding` `vector(768)`, `embedding_model`, `embedding_at`; the triple-NULL CHECK; an HNSW partial index and an unembedded partial index. Requires pgvector. |
+| 00034 | message_embeddings | `messages.embedding` `vector(768)`, `embedding_model`, `embedding_at`; the triple-NULL CHECK; an HNSW partial index and an unembedded partial index. Requires pgvector. Retyped by 00058. |
 | 00035 | user_embedder_config | `user_embedder_config` (per-user singleton, encrypted api key). |
 | 00036 | device_tool_calls | `device_tool_calls` audit log plus two indexes. |
 | 00037 | profile_default | `profiles.is_default` plus a partial unique index (one default per user). |
@@ -73,6 +73,7 @@ pgvector is the only required extension, used by `messages.embedding`. It is not
 | 00053 | thinking_effort | Data-only: stored `call_settings.thinking` blobs rewritten from `{enabled, budget_tokens}` to an effort level at all four resolution layers. |
 | 00054 | user_preferences | `user_preferences` (per-user singleton): `context_warning_tokens`. |
 | 00056 | user_model_enabled | `user_models.enabled` (NOT NULL default true). Turning a hand-added model off keeps its row with `enabled = false`. |
+| 00058 | embedding_any_dimension | `messages.embedding` becomes an untyped `vector` so the dimension can be a per-user setting; the HNSW index is dropped and search is an exact scan. Rewrites `messages`. Down clears vectors that aren't 768 long. |
 
 Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dropped in 00017), `gemini_caches` (dropped in 00020), `harness_sessions` (dropped in 00052).
 
@@ -102,7 +103,7 @@ Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dro
 
 **contexts** — `id` PK; `conversation_id` FK ON DELETE CASCADE; `parent_context_id` self-FK (NO ACTION, the context this was compressed from); `context_activation_time` (newest wins for "active"); `created_at`; `current_leaf_message_id` FK to messages ON DELETE SET NULL; `title` nullable. Index on `(conversation_id, context_activation_time DESC)`.
 
-**messages** — the widest table. `id` PK; `context_id` FK ON DELETE CASCADE; `parent_id` self-FK ON DELETE CASCADE (the message tree); `role` CHECK in (`system`, `context`, `user`, `assistant`, `compression_summary`); `content` NOT NULL; `raw_content` nullable (the pre-plugin form, set only when a transform changed the content); `thinking` JSONB nullable (raw per-provider shape); `thinking_provider_type`, `thinking_rendered_text` nullable; `provider_id` FK to providers ON DELETE SET NULL; `model_id` nullable; `created_at`. Usage and cost: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `provider_usage_raw` JSONB, and the matching `*_cost_usd` NUMERIC(12,6) columns plus `total_cost_usd`. Lifecycle and features: `edited_at`, `error_payload` JSONB, `thinking_duration_ms`, `explicit_cache_attached`, `tool_calls` JSONB, `finish_reason`, `tool_cost_usd`, `is_welcome` (default false), `persona` / `persona_index` (council mode: who spoke and which roster slot they hold), `harness_handle` (a stateful provider's session id for the state *including* this turn; the next turn walks up to the nearest ancestor holding one and forks from there). Embeddings: `embedding` `vector(768)`, `embedding_model`, `embedding_at`, all nullable and governed by a triple-NULL CHECK (all three NULL together or all three set together). Indexes: `(context_id, parent_id)`; `(context_id, id)` partial on `harness_handle IS NOT NULL`; an HNSW index on `embedding` with `vector_cosine_ops` partial on `embedding IS NOT NULL`; and an unembedded index on `created_at` partial on `embedding IS NULL`.
+**messages** — the widest table. `id` PK; `context_id` FK ON DELETE CASCADE; `parent_id` self-FK ON DELETE CASCADE (the message tree); `role` CHECK in (`system`, `context`, `user`, `assistant`, `compression_summary`); `content` NOT NULL; `raw_content` nullable (the pre-plugin form, set only when a transform changed the content); `thinking` JSONB nullable (raw per-provider shape); `thinking_provider_type`, `thinking_rendered_text` nullable; `provider_id` FK to providers ON DELETE SET NULL; `model_id` nullable; `created_at`. Usage and cost: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `provider_usage_raw` JSONB, and the matching `*_cost_usd` NUMERIC(12,6) columns plus `total_cost_usd`. Lifecycle and features: `edited_at`, `error_payload` JSONB, `thinking_duration_ms`, `explicit_cache_attached`, `tool_calls` JSONB, `finish_reason`, `tool_cost_usd`, `is_welcome` (default false), `persona` / `persona_index` (council mode: who spoke and which roster slot they hold), `harness_handle` (a stateful provider's session id for the state *including* this turn; the next turn walks up to the nearest ancestor holding one and forks from there). Embeddings: `embedding` `vector` (any dimension; a row's is `vector_dims(embedding)`), `embedding_model`, `embedding_at`, all nullable and governed by a triple-NULL CHECK (all three NULL together or all three set together). Indexes: `(context_id, parent_id)`; `(context_id, id)` partial on `harness_handle IS NOT NULL`; and an unembedded index on `created_at` partial on `embedding IS NULL`. The vectors have no index; see [embeddings-and-search.md](../design/embeddings-and-search.md).
 
 ### Streaming
 
@@ -163,6 +164,6 @@ Audit and display edges set null, so the referencing row survives the delete wit
 ## Other notable features
 
 - The only auto-increment is `cost_events.id` (BIGSERIAL). Everything else uses application-minted UUIDs.
-- `messages.embedding` is the only vector column, fixed at 768 dimensions to match the default embedding model. sqlc maps it to a nullable `*pgvector.Vector`, so an unembedded row reads as `nil`.
+- `messages.embedding` is the only vector column. It is an untyped `vector`: the dimension is each user's embedder setting, and search matches on `vector_dims`. sqlc maps it to a nullable `*pgvector.Vector`, so an unembedded row reads as `nil`.
 - The triple-NULL CHECK on the embedding columns guarantees a row is either fully embedded or fully unembedded, never half-written.
 - No native `ENUM` types, no triggers, no stored or virtual generated columns.

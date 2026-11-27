@@ -10,6 +10,7 @@ struct ModelsSettingsScreen: View {
     /// Enabled-model counts per provider, read from each provider's detail.
     @State var counts: [String: Int]
     var autoload = true
+    @State private var adding = false
 
     init(counts: [String: Int] = [:], autoload: Bool = true) {
         _counts = State(initialValue: counts)
@@ -37,7 +38,7 @@ struct ModelsSettingsScreen: View {
                 IKPageNote("The dot shows the last connection test run from this iPhone.", settings: true)
 
                 IKGroup {
-                    NavigationLink { ModelsAddProviderScreen() } label: { IKAddRow(title: "Add Provider") }
+                    Button { adding = true } label: { IKAddRow(title: "Add Provider") }
                         .buttonStyle(.plain)
                 }
                 .padding(.top, 18)
@@ -47,6 +48,14 @@ struct ModelsSettingsScreen: View {
             .padding(.bottom, 24)
         }
         .ikSettingsPage("Models")
+        // A flag, not a link: a finished sign-in two pages down pops back
+        // here by clearing it.
+        .navigationDestination(isPresented: $adding) {
+            ModelsAddProviderScreen(onConnected: {
+                adding = false
+                Task { await loadCounts() }
+            })
+        }
         .refreshable { await reload() }
         .task {
             guard autoload else { return }
@@ -70,7 +79,7 @@ struct ModelsSettingsScreen: View {
     private func providerRow(_ p: PsmithUserModelProvider) -> some View {
         let status = ModelsProviderStatus(p, app.providers.providerTestStatus[p.id])
         return HStack(spacing: 12) {
-            IKLetterTile(letter: String(p.label.prefix(1)).uppercased())
+            IKProviderTile(slug: ProviderLogo.slug(type: p.type, presetID: p.presetID), letter: String(p.label.prefix(1)).uppercased())
             VStack(alignment: .leading, spacing: 0) {
                 Text(p.label).font(.system(size: 16, weight: .semibold)).foregroundStyle(IK.text)
                 HStack(spacing: 6) {
@@ -96,11 +105,19 @@ struct ModelsProviderStatus {
     let color: Color
 
     init(_ p: PsmithUserModelProvider, _ test: ProviderTestStatus?) {
+        if p.signIn?.needsSignIn == true {
+            (text, color) = ("Sign in needed", IK.orange)
+            return
+        }
+        // A plan sign-in has no key, and the server knows it's signed in
+        // without a test.
+        let plan = p.signIn?.knownKind == .chatGPT
+        let saved = plan ? "Signed in" : "Key saved"
         switch test {
-        case .success(let r) where r.ok: (text, color) = ("Key saved", IK.green)
+        case .success(let r) where r.ok: (text, color) = (saved, IK.green)
         case .success, .failure: (text, color) = ("Last test failed", IK.orange)
         case .testing: (text, color) = ("Testing…", IK.tertiary)
-        case .idle, .none: (text, color) = ("Key saved", IK.tertiary)
+        case .idle, .none: (text, color) = (saved, plan ? IK.green : IK.tertiary)
         }
     }
 }
@@ -125,23 +142,34 @@ struct IKAddRow: View {
 
 // MARK: - Add provider
 
-/// The providers that can still be added (board SettingsAddProvider):
-/// native drivers, the OpenAI-compatible presets, and a custom endpoint.
+/// The providers that can still be added (boards SettingsAddProvider and
+/// AddProviderSignIn): the ones that connect by signing in, native drivers,
+/// the OpenAI-compatible presets, and a custom endpoint.
 struct ModelsAddProviderScreen: View {
+    /// Called when a provider was connected by signing in from a key page,
+    /// so the list that opened this page can come back to the front.
+    var onConnected: () -> Void = {}
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let available = app.providers.unconfiguredTemplates
-        let native = available.filter { $0.driverType != "openai-compatible" }
-        let compatible = available.filter { $0.driverType == "openai-compatible" }
+        let signIn = available.filter { $0.signInKind != nil }
+        // A sign-in-only preset of a kind this build can't run has no way in.
+        let byKey = available.filter { $0.signInKind == nil && !$0.signInOnly }
+        let native = byKey.filter { $0.driverType != "openai-compatible" }
+        let compatible = byKey.filter { $0.driverType == "openai-compatible" }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !signIn.isEmpty {
+                    IKPageHead(text: "Sign in", topPadding: 2)
+                    IKGroup { ForEach(signIn) { signInRow($0) } }
+                }
                 if !native.isEmpty {
-                    IKPageHead(text: "Native", topPadding: 2)
+                    IKPageHead(text: "Native", topPadding: signIn.isEmpty ? 2 : 18)
                     IKGroup { ForEach(native) { templateRow($0) } }
                 }
                 if !compatible.isEmpty {
-                    IKPageHead(text: "OpenAI-compatible", topPadding: native.isEmpty ? 2 : 18)
+                    IKPageHead(text: "OpenAI-compatible", topPadding: signIn.isEmpty && native.isEmpty ? 2 : 18)
                     IKGroup { ForEach(compatible) { templateRow($0) } }
                 }
                 IKPageNote("Providers you’ve already added aren’t listed.", settings: true)
@@ -174,10 +202,34 @@ struct ModelsAddProviderScreen: View {
         .task { if !app.providers.templatesLoaded { await app.providers.loadTemplates() } }
     }
 
+    private func signInRow(_ t: PsmithProviderTemplate) -> some View {
+        NavigationLink {
+            if t.signInKind == .chatGPT {
+                ConnectChatGPTScreen()
+            } else {
+                ModelsProviderKeyScreen(mode: .add(t), onSignedIn: { _ in onConnected() })
+            }
+        } label: {
+            HStack(spacing: 12) {
+                IKProviderTile(slug: t.logoSlug, letter: String(t.name.prefix(1)).uppercased())
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(t.name).font(.system(size: 16)).foregroundStyle(IK.text)
+                    Text(t.signInKind == .chatGPT ? "Uses your Plus or Pro plan" : "Sign in or paste a key")
+                        .font(.system(size: 12.5)).foregroundStyle(IK.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                IKChevron()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 7.5).frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func templateRow(_ t: PsmithProviderTemplate) -> some View {
         NavigationLink { ModelsProviderKeyScreen(mode: .add(t)) } label: {
             HStack(spacing: 12) {
-                IKLetterTile(letter: String(t.name.prefix(1)).uppercased())
+                IKProviderTile(slug: t.logoSlug, letter: String(t.name.prefix(1)).uppercased())
                 VStack(alignment: .leading, spacing: 0) {
                     Text(t.name).font(.system(size: 16)).foregroundStyle(IK.text)
                     if let base = t.apiBase {
@@ -211,6 +263,11 @@ struct ModelsProviderKeyScreen: View {
     }
 
     let mode: Mode
+    /// For a preset that can also be connected by signing in: called with
+    /// the provider once a sign-in has saved it.
+    var onSignedIn: (PsmithUserModelProvider) -> Void = { _ in }
+    /// A fixed sign-in phase, for rendering a state without running one.
+    var signInPreview: ProviderSignInPhase?
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var label = ""
@@ -222,8 +279,12 @@ struct ModelsProviderKeyScreen: View {
     @State private var saving = false
     @State private var error: String?
 
-    init(mode: Mode, label: String? = nil, apiKey: String = "", baseURL: String? = nil) {
+    init(mode: Mode, label: String? = nil, apiKey: String = "", baseURL: String? = nil,
+         signInPreview: ProviderSignInPhase? = nil,
+         onSignedIn: @escaping (PsmithUserModelProvider) -> Void = { _ in }) {
         self.mode = mode
+        self.signInPreview = signInPreview
+        self.onSignedIn = onSignedIn
         switch mode {
         case .add(let t):
             _label = State(initialValue: label ?? t?.name ?? "")
@@ -244,6 +305,14 @@ struct ModelsProviderKeyScreen: View {
 
     private var needsBaseURL: Bool { driver == "openai-compatible" }
 
+    /// Set when adding a preset that offers a sign-in beside its key
+    /// (board ConnectOpenRouter): the page leads with the sign-in and
+    /// keeps the preset's base URL.
+    private var signInKind: PsmithProviderSignInKind? {
+        guard let template, !template.signInOnly else { return nil }
+        return template.signInKind
+    }
+
     private var name: String { editing?.label ?? template?.name ?? "Custom provider" }
 
     private var canSave: Bool {
@@ -262,18 +331,23 @@ struct ModelsProviderKeyScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    IKLetterTile(letter: template == nil && editing == nil ? "+" : String(name.prefix(1)).uppercased(), size: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name).font(.system(size: 17, weight: .semibold)).foregroundStyle(IK.text)
-                        Text(driver).font(.system(size: 12.5)).foregroundStyle(IK.secondary)
+                if let signInKind {
+                    ProviderKeySignIn(name: name, kind: signInKind, preview: signInPreview, onSignedIn: onSignedIn)
+                } else {
+                    HStack(spacing: 12) {
+                        IKProviderTile(slug: template?.logoSlug ?? editing.flatMap { ProviderLogo.slug(type: $0.type, presetID: $0.presetID) },
+                                       letter: template == nil && editing == nil ? "+" : String(name.prefix(1)).uppercased(), size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.system(size: 17, weight: .semibold)).foregroundStyle(IK.text)
+                            Text(driver).font(.system(size: 12.5)).foregroundStyle(IK.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(IK.settingsGroup))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(IK.ring(0.05), lineWidth: 1))
+                    .padding(.top, 2)
                 }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(IK.settingsGroup))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(IK.ring(0.05), lineWidth: 1))
-                .padding(.top, 2)
 
                 if template == nil && editing == nil {
                     IKPageHead(text: "Driver")
@@ -281,7 +355,7 @@ struct ModelsProviderKeyScreen: View {
                                 selection: $customDriver)
                 }
 
-                IKPageHead(text: "Credentials")
+                IKPageHead(text: signInKind == nil ? "Credentials" : "Or paste a key")
                 VStack(alignment: .leading, spacing: 0) {
                     fieldLabel("Label")
                     IKFieldWell {
@@ -297,7 +371,7 @@ struct ModelsProviderKeyScreen: View {
                     }
                     .padding(.top, 6)
                     if let env = template?.envKey { hint("env: \(env)") }
-                    if needsBaseURL {
+                    if needsBaseURL && signInKind == nil {
                         fieldLabel("Base URL").padding(.top, 14)
                         IKFieldWell {
                             TextField("https://api.example.com/v1", text: $baseURL)
@@ -325,7 +399,7 @@ struct ModelsProviderKeyScreen: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
-        .ikSettingsPage(editing == nil ? "Add \(template?.name ?? "Provider")" : "Edit \(name)")
+        .ikSettingsPage(signInKind != nil ? name : editing == nil ? "Add \(template?.name ?? "Provider")" : "Edit \(name)")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if changed {
                 IKActionBar(summary: summary, secondary: "Cancel", primary: editing == nil ? "Add Provider" : "Save",
@@ -337,7 +411,7 @@ struct ModelsProviderKeyScreen: View {
     private var summary: String {
         let l = label.trimmingCharacters(in: .whitespaces)
         if editing != nil { return apiKey.isEmpty ? "Unsaved changes" : "New key pasted" }
-        if apiKey.isEmpty { return "Paste a key to continue" }
+        if apiKey.isEmpty { return signInKind == nil ? "Paste a key to continue" : "No key yet" }
         return "\(l.isEmpty ? "Provider" : l), key pasted"
     }
 

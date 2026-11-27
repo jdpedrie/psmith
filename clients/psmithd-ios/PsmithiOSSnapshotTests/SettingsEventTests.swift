@@ -80,6 +80,104 @@ final class IKEventHost {
 
 @MainActor
 final class SettingsEventTests: XCTestCase {
+    // MARK: Embedder
+
+    /// One mounted embedder screen with its state held here, as the real
+    /// wrapper holds it.
+    @MainActor
+    private final class EmbedderRig {
+        var step: EmbedderStoredStep = .idle
+        var dimensions: Int32 = 768
+        var deleted = 0, turnedOff = 0, saves = 0
+        var dirty = false
+        lazy var host = IKEventHost(SettingsPushed { EmbedderRigView(rig: self) }.settingsEnvironment(SettingsBoard.app()))
+    }
+
+    private struct EmbedderRigView: View {
+        let rig: EmbedderRig
+        @State private var step: EmbedderStoredStep = .idle
+        @State private var dimensions: Int32 = 768
+        var body: some View {
+            let saved = PsmithEmbedderConfig(type: "openai", baseURL: "http://nas.local:11434/v1", model: "nomic-embed-text",
+                                             dimensions: 768, apiKeySet: false, enabled: true)
+            SettingsEmbedderScreen(
+                type: .constant("openai"), baseURL: .constant(saved.baseURL), modelName: .constant(saved.model),
+                dimensions: Binding(get: { dimensions }, set: { dimensions = $0; rig.dimensions = $0 }),
+                apiKey: .constant(""), enabled: .constant(true), availableTypes: ["openai"], saved: saved,
+                stats: PsmithEmbedderStats(unembeddedCount: 12, workerActive: true, embeddedCount: 40),
+                isDirty: dimensions != 768, saving: false, testing: false, deleting: false, saveError: nil,
+                testResult: nil, confirmingDelete: .constant(false),
+                onSave: { rig.saves += 1 }, onRevert: {}, onTest: {}, onDelete: {},
+                stored: Binding(get: { step }, set: { step = $0; rig.step = $0 }),
+                onDeleteStored: { rig.deleted += 1; step = .whatNext(cleared: 40); rig.step = step },
+                onTurnOff: { rig.turnedOff += 1; step = .idle; rig.step = step })
+        }
+    }
+
+    /// Delete stored embeddings asks in place, deletes on Delete, then asks
+    /// what next; Turn Embedding Off reaches its handler.
+    func testDeleteStoredEmbeddingsAsksThenAsksWhatNext() {
+        let rig = EmbedderRig()
+        XCTAssertTrue(rig.host.has("Delete stored embeddings"))
+        XCTAssertTrue(rig.host.has("Delete configuration"), "both destructive rows share the danger zone")
+
+        rig.host.press("Delete stored embeddings")
+        XCTAssertEqual(rig.step, .confirming)
+        XCTAssertEqual(rig.deleted, 0, "nothing is deleted before the confirm")
+        rig.host.press("Cancel")
+        XCTAssertEqual(rig.step, .idle)
+        XCTAssertEqual(rig.deleted, 0)
+
+        rig.host.press("Delete stored embeddings")
+        rig.host.press("Delete")
+        XCTAssertEqual(rig.deleted, 1)
+        XCTAssertEqual(rig.step, .whatNext(cleared: 40))
+        XCTAssertTrue(rig.host.has("Re-embed"))
+
+        rig.host.press("Turn Embedding Off")
+        XCTAssertEqual(rig.turnedOff, 1)
+        XCTAssertEqual(rig.step, .idle)
+    }
+
+    func testReembedLeavesEmbeddingOn() {
+        let rig = EmbedderRig()
+        rig.host.press("Delete stored embeddings")
+        rig.host.press("Delete")
+        rig.host.press("Re-embed")
+        XCTAssertEqual(rig.step, .idle)
+        XCTAssertEqual(rig.turnedOff, 0, "Re-embed must not turn the embedder off")
+    }
+
+    /// Dimensions is typed. A number in range reaches the binding; one out
+    /// of range doesn't, and holds the save bar's Save.
+    func testDimensionsIsTypedAndKeptInRange() throws {
+        let rig = EmbedderRig()
+        let field = try XCTUnwrap(Self.textField(labelled: "Dimensions", in: rig.host.window), "no Dimensions field")
+        XCTAssertEqual(field.text, "768")
+        XCTAssertEqual(field.keyboardType, .numberPad)
+
+        Self.type("1536", into: field)
+        rig.host.settle()
+        XCTAssertEqual(rig.dimensions, 1536)
+
+        Self.type("90000", into: field)
+        rig.host.settle()
+        XCTAssertEqual(rig.dimensions, 1536, "an out-of-range size reached the draft")
+        XCTAssertTrue(rig.host.labels().contains { $0.contains("between 1 and 8,192") }, "no message about the range")
+    }
+
+    private static func textField(labelled label: String, in view: UIView) -> UITextField? {
+        if let f = view as? UITextField, f.accessibilityLabel == label || f.placeholder == "768" { return f }
+        for sub in view.subviews { if let f = textField(labelled: label, in: sub) { return f } }
+        return nil
+    }
+
+    private static func type(_ text: String, into field: UITextField) {
+        field.becomeFirstResponder()
+        field.text = ""
+        field.insertText(text)
+    }
+
     // MARK: Save bar
 
     func testPluginConfigSaveBarRevertRestoresStoredSettings() {

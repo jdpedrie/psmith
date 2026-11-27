@@ -7,24 +7,42 @@
 // and pass it text to embed.
 //
 // The swap path: every embedding is persisted alongside its `Model()`
-// identifier. When the user reconfigures the active embedder, old rows
-// stay readable (Search filters `WHERE model = current.Model()`) and a
-// background worker re-embeds them under the new model. No destructive
-// schema change needed for a same-dim swap; a different-dim swap adds
-// a new typed vector column and migrates over time.
+// identifier, and its length is readable as `vector_dims(embedding)`.
+// Search matches only rows of the embedder's model and dimension, and a
+// config change clears the rows that no longer match so the worker
+// embeds them again. docs/design/embeddings-and-search.md has the design.
 package embeddings
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
-// StoredDimensions is the length of `messages.embedding` (vector(768),
-// migration 00034). The HNSW index needs a fixed length, so a model that
-// produces any other size can't be stored without a schema change; the
-// settings RPC refuses such a config rather than letting every write fail.
-const StoredDimensions = 768
+// MaxDimensions is the largest vector length a config may ask for.
+// `messages.embedding` is an untyped pgvector `vector`, which stores up to
+// 16000; 8192 clears every embedding model we know of with room to spare.
+const MaxDimensions = 8192
+
+// ErrDimensionMismatch marks a vector whose length is not the configured
+// dimension. It is a config error, not an outage: retrying the same
+// embedder returns the same length.
+var ErrDimensionMismatch = errors.New("embeddings: dimension mismatch")
+
+// CheckDimensions returns an ErrDimensionMismatch if any vector's length
+// differs from want. Every path that stores or searches with an embedder's
+// output calls it, because a driver is free to skip the check and a vector
+// of the wrong length poisons search for the rows around it.
+func CheckDimensions(vectors [][]float32, want int) error {
+	for _, v := range vectors {
+		if len(v) != want {
+			return fmt.Errorf("%w: the embedder returned a %d-dimension vector, but the configured dimension is %d",
+				ErrDimensionMismatch, len(v), want)
+		}
+	}
+	return nil
+}
 
 // Embedder turns text into a fixed-dimensional vector. Implementations
 // should batch efficiently — Search and backfill both call Embed with
@@ -43,10 +61,9 @@ type Embedder interface {
 	// embedded under a previous model.
 	Model() string
 
-	// Dimensions is the fixed vector length the embedder produces. The
-	// storage layer reads this to pick the right typed column;
-	// mismatches between a returned vector and this value are a bug
-	// in the implementation.
+	// Dimensions is the configured vector length. The worker, the
+	// searcher, and the settings test all refuse an Embed result of any
+	// other length (CheckDimensions).
 	Dimensions() int
 }
 

@@ -72,23 +72,28 @@ public struct PsmithEmbedderTestResult: Sendable {
 }
 
 /// Snapshot of the embedder worker's per-user progress: pending
-/// messages plus a flag indicating whether anything is actively
-/// processing them. Drives the "X messages embedded" chip on the
-/// settings page.
-public struct PsmithEmbedderStats: Sendable {
+/// messages, messages that hold a stored vector, and a flag
+/// indicating whether anything is actively processing them. Drives
+/// the "X messages embedded" chip on the settings page.
+public struct PsmithEmbedderStats: Sendable, Equatable {
     public let unembeddedCount: Int32
     public let workerActive: Bool
+    /// Messages with a stored vector, whichever model and dimension
+    /// produced it. After a model or dimension change this drops to
+    /// zero and climbs again as the worker re-embeds.
+    public let embeddedCount: Int32
 
-    public init(unembeddedCount: Int32, workerActive: Bool) {
+    public init(unembeddedCount: Int32, workerActive: Bool, embeddedCount: Int32 = 0) {
         self.unembeddedCount = unembeddedCount
         self.workerActive = workerActive
+        self.embeddedCount = embeddedCount
     }
 }
 
-/// Repository over the generated EmbedderServiceClient. Six RPCs
-/// — Get / Update / Delete / Test / ListTypes / Stats — wrapped
-/// so views consume `PsmithEmbedderConfig` instead of the raw
-/// proto.
+/// Repository over the generated EmbedderServiceClient. Seven RPCs
+/// — Get / Update / Delete / Test / ListTypes / Stats /
+/// DeleteStoredEmbeddings — wrapped so views consume
+/// `PsmithEmbedderConfig` instead of the raw proto.
 public final class EmbedderRepository: Sendable {
     private let client: Psmith_V1_EmbedderServiceClientInterface
 
@@ -169,6 +174,22 @@ public final class EmbedderRepository: Sendable {
         let resp = await client.getEmbedderStats(request: Psmith_V1_GetEmbedderStatsRequest(), headers: [:])
         if let err = resp.error { throw PsmithError.from(err) }
         let m = resp.message ?? Psmith_V1_GetEmbedderStatsResponse()
-        return PsmithEmbedderStats(unembeddedCount: m.unembeddedCount, workerActive: m.workerActive)
+        return PsmithEmbedderStats(
+            unembeddedCount: m.unembeddedCount,
+            workerActive: m.workerActive,
+            embeddedCount: m.embeddedCount
+        )
+    }
+
+    /// Clears every stored vector on the calling user's messages and
+    /// returns how many it cleared. The config and its enabled flag
+    /// stay as they are, so an enabled embedder starts embedding
+    /// everything again; call `update(enabled: false)` first to keep
+    /// the vectors gone.
+    @discardableResult
+    public func deleteStoredEmbeddings() async throws -> Int32 {
+        let resp = await client.deleteStoredEmbeddings(request: Psmith_V1_DeleteStoredEmbeddingsRequest(), headers: [:])
+        if let err = resp.error { throw PsmithError.from(err) }
+        return resp.message?.clearedCount ?? 0
     }
 }

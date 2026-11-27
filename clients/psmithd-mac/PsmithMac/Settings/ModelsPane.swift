@@ -9,6 +9,9 @@ struct ModelsPane: View {
     @Bindable var model: ProvidersViewModel
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
+    @Environment(\.providerSignInPreview) private var signInPreview
+
+    private var signIn: ProviderSignInDisplay { signInPreview ?? ProviderSignInDisplay(model.providerSignIn) }
 
     var body: some View {
         SKSplit(scrollsDetail: false) {
@@ -19,7 +22,13 @@ struct ModelsPane: View {
                     selected: model.detailMode != .adding && model.selectedID == provider.id,
                     action: { navigator.settingsProviderTab = .models; Task { await model.selectProvider(provider.id) } },
                     lead: { ProviderLogo(slug: Self.logoSlug(provider), size: 16) },
-                    trail: { SKDot(color: Self.failing(model.providerTestStatus[provider.id]) ? SK.orange : SK.green) }
+                    trail: {
+                        if provider.needsSignIn {
+                            SKDot(color: SK.orange).help("Sign in needed").accessibilityLabel("Sign in needed")
+                        } else {
+                            SKDot(color: Self.failing(model.providerTestStatus[provider.id]) ? SK.orange : SK.green)
+                        }
+                    }
                 )
             }
             if model.isLoadingProviders, model.providers.isEmpty {
@@ -39,7 +48,7 @@ struct ModelsPane: View {
     private var detail: some View {
         switch model.detailMode {
         case .adding:
-            AddProviderPage(model: model)
+            AddProviderPage(model: model, signIn: signIn)
         case .addingManualModel:
             if let provider = selectedProvider {
                 ModelPage(model: model, provider: provider, existing: nil)
@@ -50,7 +59,7 @@ struct ModelsPane: View {
             }
         default:
             if let provider = selectedProvider {
-                ProviderPage(model: model, provider: provider, tab: Binding(get: { navigator.settingsProviderTab }, set: { navigator.settingsProviderTab = $0 })).id(provider.id)
+                ProviderPage(model: model, provider: provider, signIn: signIn, tab: Binding(get: { navigator.settingsProviderTab }, set: { navigator.settingsProviderTab = $0 })).id(provider.id)
             } else if model.isLoadingProviders {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -74,12 +83,7 @@ struct ModelsPane: View {
     }
 
     static func logoSlug(_ p: PsmithUserModelProvider) -> String? {
-        switch p.type {
-        case "anthropic": "anthropic"
-        case "google": "google"
-        case "openai-compatible": p.presetID
-        default: nil
-        }
+        ProviderLogo.slug(type: p.type, presetID: p.presetID)
     }
 
     static func driverLabel(_ type: String) -> String {
@@ -97,8 +101,10 @@ struct ModelsPane: View {
 private struct ProviderPage: View {
     @Bindable var model: ProvidersViewModel
     let provider: PsmithUserModelProvider
+    let signIn: ProviderSignInDisplay
     @Binding var tab: SettingsProviderTab
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
 
     @State private var discovered: [PsmithDiscoveredModel] = []
     @State private var discoverError: String?
@@ -119,6 +125,10 @@ private struct ProviderPage: View {
     @State private var savingDefaults = false
 
     private var isOpenAI: Bool { provider.type == "openai-compatible" }
+    private var isPlan: Bool { provider.isChatGPTPlan }
+    private var signInState: ProviderSignInState {
+        isPlan ? signIn.state(for: .chatGPT, providerID: provider.id) : .idle
+    }
     private var seededCatalog: String? {
         model.templates.first { $0.presetID != nil && $0.presetID == provider.presetID }?.catalogProviderID
     }
@@ -127,6 +137,7 @@ private struct ProviderPage: View {
         SKDetailPage {
             head
             SKSubtabs(options: [(.models, "Models"), (.connection, "Connection"), (.defaults, "Defaults")], selection: $tab)
+            signInNotice
             switch tab {
             case .models: ModelsTab(model: model, provider: provider, discovered: discovered, discovering: discovering, discoverError: discoverError)
             case .connection: connection
@@ -152,6 +163,39 @@ private struct ProviderPage: View {
             discoverError = nil
         } catch {
             discoverError = PsmithError.display(error)
+            // A rejected refresh is how the server learns a plan sign-in
+            // died, and this call may have been the one that found out.
+            if isPlan, !provider.needsSignIn { await model.load() }
+        }
+    }
+
+    private func signInAgain() {
+        let open = openURL
+        Task {
+            guard (try? await model.providerSignIn.signIn(kind: .chatGPT, providerID: provider.id, openURL: { open($0) })) != nil else { return }
+            await discover()
+        }
+    }
+
+    /// Under the tabs on every one of them: a signed-out provider can't
+    /// send, whichever tab is showing.
+    @ViewBuilder
+    private var signInNotice: some View {
+        if isPlan {
+            if signInState.isInProgress {
+                ProviderSignInWaitingRow(kind: .chatGPT, state: signInState, onOpenAgain: { openURL($0) },
+                                         onCancel: { model.providerSignIn.cancel() })
+                    .padding(.bottom, 16)
+            } else {
+                if case .failed(let message) = signInState {
+                    ProviderSignInAlert(message: message).padding(.bottom, 16)
+                }
+                if provider.needsSignIn {
+                    SKBanner(kind: .warning, title: "ChatGPT signed this provider out. Sign in again to keep using it.") {
+                        Button(PsmithProviderSignInKind.chatGPT.signInButtonTitle) { signInAgain() }.skButton(.primary)
+                    }
+                }
+            }
         }
     }
 
@@ -159,9 +203,13 @@ private struct ProviderPage: View {
         let on = model.enabledModels.count
         let total = ModelsTab.allCount(model: model, discovered: discovered)
         let counts = discovered.isEmpty ? "\(on) model\(on == 1 ? "" : "s") on" : "\(on) of \(total) models on"
-        return SKPageHead(title: provider.label, subtitle: "\(ModelsPane.driverLabel(provider.type)) · \(counts)") {
-            TestChip(status: model.providerTestStatus[provider.id] ?? .idle) {
-                Task { await model.testProvider(provider.id) }
+        return SKPageHead(title: provider.label, subtitle: "\(isPlan ? "ChatGPT plan" : ModelsPane.driverLabel(provider.type)) · \(counts)") {
+            if provider.needsSignIn {
+                SignInNeededChip()
+            } else {
+                TestChip(status: model.providerTestStatus[provider.id] ?? .idle) {
+                    Task { await model.testProvider(provider.id) }
+                }
             }
         }
     }
@@ -173,24 +221,38 @@ private struct ProviderPage: View {
         if name.trimmingCharacters(in: .whitespaces) != provider.label { out.append("Name") }
         if !apiKey.isEmpty { out.append("API key") }
         if isOpenAI, baseURL != (provider.baseURL ?? "") { out.append("Base URL") }
-        if isOpenAI, catalog != seededCatalog { out.append("Model catalog") }
+        if isOpenAI, !isPlan, catalog != seededCatalog { out.append("Model catalog") }
         return out
     }
 
     @ViewBuilder
     private var connection: some View {
-        if case .success(let r) = model.providerTestStatus[provider.id], !r.ok {
-            SKBanner(.warning, "The last test failed: \(r.errorMessage)", message: "The key may have been revoked. Paste a new one and test again.")
-        } else if case .failure(let message) = model.providerTestStatus[provider.id] {
-            SKBanner(.warning, "The last test failed: \(message)", message: "The key may have been revoked. Paste a new one and test again.")
+        if !provider.needsSignIn {
+            let keyHint: String? = isPlan ? nil : "The key may have been revoked. Paste a new one and test again."
+            if case .success(let r) = model.providerTestStatus[provider.id], !r.ok {
+                SKBanner(.warning, "The last test failed: \(r.errorMessage)", message: keyHint)
+            } else if case .failure(let message) = model.providerTestStatus[provider.id] {
+                SKBanner(.warning, "The last test failed: \(message)", message: keyHint)
+            }
         }
         if let connectionError { SKBanner(.error, "Couldn't save", message: connectionError) }
+        if isPlan, let state = provider.signIn {
+            ProviderSignInGroup(
+                provider: provider, signIn: state,
+                busy: signInState.isInProgress, deleting: model.isDeleting,
+                onSignInAgain: signInAgain,
+                onDisconnect: { Task { await model.deleteSelected() } }
+            )
+        }
         SKGroup("Connection") {
             SKRow("Name") { SKTextField(label: "Name", text: $name, width: 280) }
-            SKRow("API key", detail: "Typing a key replaces the saved one when you save.") {
-                SKSecretField(isSaved: true, draft: $apiKey, width: 200)
+            if !isPlan {
+                SKRow("API key", detail: "Typing a key replaces the saved one when you save.") {
+                    SKSecretField(isSaved: true, draft: $apiKey, width: 200)
+                }
             }
-            if isOpenAI {
+            // A plan provider's address and catalog are fixed by the preset.
+            if isOpenAI, !isPlan {
                 SKRow("Base URL") { SKTextField(label: "Base URL", text: $baseURL, placeholder: "https://api.example.com/v1", width: 280, mono: true) }
                 SKRow("Model catalog", detail: "Fills in pricing and limits from models.dev.") {
                     SKPopup(value: model.templates.first { $0.catalogProviderID == catalog }?.name ?? "None", minWidth: 160) {
@@ -205,6 +267,11 @@ private struct ProviderPage: View {
         } trailing: {
             SKChip.synced
         }
+        // A plan provider is removed by Disconnect, in its Sign-in group.
+        if !isPlan { deleteGroup }
+    }
+
+    private var deleteGroup: some View {
         SKGroup {
             if confirmingDelete {
                 SKRawRow(vertical: 8, horizontal: 8) {
@@ -232,7 +299,7 @@ private struct ProviderPage: View {
         defer { savingConnection = false }
         var dict: [String: String] = [:]
         if !apiKey.isEmpty { dict["api_key"] = apiKey }
-        if isOpenAI {
+        if isOpenAI, !isPlan {
             if baseURL != (provider.baseURL ?? "") { dict["base_url"] = baseURL }
             if catalog != seededCatalog { dict["catalog_provider_id"] = catalog ?? "" }
         }
@@ -394,7 +461,9 @@ private struct ModelsTab: View {
                 SKBanner(.warning, "Couldn't list this provider's models", message: discoverError)
             }
             table
-            Text("Turn a model on to use it in conversations and profiles. Prices are per million tokens, from models.dev.")
+            Text(provider.isChatGPTPlan
+                 ? "Turn a model on to use it in conversations and profiles. These models spend your ChatGPT plan, not a per-token price."
+                 : "Turn a model on to use it in conversations and profiles. Prices are per million tokens, from models.dev.")
                 .sk(11.5, SK.tertiary)
         }
     }
@@ -465,7 +534,9 @@ private struct ModelsTab: View {
                 }
             }, {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(r.name).sk(13, on ? SK.text : SK.secondary, weight: .semibold).skOneLine(13)
+                    MKModelLabel(name: r.name, slug: ProviderLogo.slug(type: provider.type, presetID: provider.presetID),
+                                 color: on ? SK.text : SK.secondary, weight: .semibold)
+                        .frame(height: 13 * 1.19)
                     Text(subtitle(r)).sk(11.5, SK.tertiary).skOneLine(11.5)
                 }
                 // The row opens on a click; this gives the keyboard and
@@ -983,6 +1054,8 @@ struct SKCheckbox: View {
 
 private struct AddProviderPage: View {
     @Bindable var model: ProvidersViewModel
+    let signIn: ProviderSignInDisplay
+    @Environment(\.openURL) private var openURL
     @State private var custom = true
     @State private var template: PsmithProviderTemplate?
     @State private var driver = "openai-compatible"
@@ -994,61 +1067,126 @@ private struct AddProviderPage: View {
 
     private var configured: Set<String> { Set(model.templates.map(\.id)).subtracting(model.unconfiguredTemplates.map(\.id)) }
     private var effectiveDriver: String { custom ? driver : (template?.driverType ?? driver) }
+    private var signInKind: PsmithProviderSignInKind? { custom ? nil : template?.signInKind }
+    /// No key to paste: the sign-in card is the whole form.
+    private var signInOnly: Bool { signInKind != nil && template?.signInOnly == true }
+    private var offersSignIn: Bool { model.templates.contains { $0.signInKind != nil } }
 
     var body: some View {
         SKDetailPage {
-            SKPageHead("Add a provider", subtitle: "Pick a service, paste its key. Psmith lists its models next.")
+            SKPageHead("Add a provider", subtitle: offersSignIn
+                       ? "Pick a service, then paste its key or sign in. Psmith lists its models next."
+                       : "Pick a service, paste its key. Psmith lists its models next.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(model.templates, id: \.id) { t in
-                    card(t.name, logo: ProviderLogo(slug: t.logoSlug, size: 16), selected: !custom && template?.id == t.id, added: configured.contains(t.id)) { pick(t) }
+                    card(t.name, logo: ProviderLogo(slug: t.logoSlug, size: 16), selected: !custom && template?.id == t.id,
+                         added: configured.contains(t.id), signIn: t.signInKind != nil) { pick(t) }
                 }
                 card("Custom", logo: RoundedRectangle(cornerRadius: 4).strokeBorder(SK.tertiary, style: StrokeStyle(lineWidth: 1, dash: [3, 2])).frame(width: 16, height: 16),
                      selected: custom, added: false) { pickCustom() }
             }
             .padding(.bottom, 20)
             if let error { SKBanner(.error, "Couldn't add the provider", message: error) }
-            SKGroup(custom ? "Custom" : (template?.name ?? "")) {
-                if custom {
-                    SKRow("Driver", detail: "How Psmith talks to it.") {
-                        SKSegmented(options: [("anthropic", "Anthropic"), ("openai-compatible", "OpenAI-compatible")], selection: $driver)
-                    }
+            if let kind = signInKind {
+                SKGroup(template?.name ?? "") {
+                    ProviderSignInCard(
+                        kind: kind, state: signIn.state(for: kind, providerID: nil),
+                        onSignIn: { start(kind) },
+                        onOpenAgain: { openURL($0) },
+                        onCancel: { model.providerSignIn.cancel() }
+                    )
+                } trailing: {
+                    SKSignInChip()
                 }
-                SKRow("Name") { SKTextField(label: "Name", text: $name, width: 280) }
-                SKRow("API key", detail: custom ? "Leave empty if the server doesn't ask for one." : template?.envKey.map { "Usually in \($0)." }) {
-                    SKTextField(label: "API key", text: $apiKey, placeholder: "Paste key", width: 280, secure: true)
-                }
-                if effectiveDriver == "openai-compatible" {
-                    SKRow("Base URL", detail: custom ? "Required. Usually ends with /v1." : nil) {
-                        SKTextField(label: "Base URL", text: $baseURL, placeholder: "https://api.example.com/v1", width: 280, mono: true)
-                    }
-                }
-            } footer: {
-                Text(custom ? "Psmith asks the server for its models once it's added."
-                     : (effectiveDriver == "openai-compatible" ? "OpenAI-compatible. Pricing and limits come from models.dev." : "Pricing and limits come from models.dev."))
+                // The boards set the divider 16 under the card, not a group's 22.
+                .padding(.bottom, signInOnly ? 0 : -6)
             }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button("Cancel") { model.detailMode = .viewing }.skButton().keyboardShortcut(.cancelAction)
-                Button(creating ? "Adding…" : "Add Provider") { Task { await create() } }
-                    .skButton(.primary)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty
-                              || (effectiveDriver == "openai-compatible" && baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
-                              || (!custom && apiKey.isEmpty))
+            if signInOnly {
+                planLimits
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button("Cancel") { model.detailMode = .viewing }.skButton().keyboardShortcut(.cancelAction)
+                }
+            } else {
+                if signInKind != nil { SKOrDivider(text: "or paste a key") }
+                keyForm
             }
         }
         .onAppear {
             if let preset = model.pendingAddPreset { pick(preset) } else { pickCustom() }
         }
+        .onDisappear(perform: cancelSignIn)
     }
 
-    private func card<L: View>(_ title: String, logo: L, selected: Bool, added: Bool, action: @escaping () -> Void) -> some View {
+    /// Ends a sign-in started on this page and clears its failure: once
+    /// the tile or the page changes it has nowhere to land, and a failure
+    /// left behind would greet the next visit.
+    private func cancelSignIn() {
+        let coordinator = model.providerSignIn
+        if coordinator.activeProviderID == nil, coordinator.state != .idle { coordinator.cancel() }
+    }
+
+    private var planLimits: some View {
+        SKGroup("What plan usage can't do") {
+            SKRawRow(vertical: 8) { Text("No temperature or output-length settings").sk(12.5, SK.secondary) }
+            SKRawRow(vertical: 8) { Text("No image generation or file uploads").sk(12.5, SK.secondary) }
+            SKRawRow(vertical: 8) {
+                Button("Manage usage at chatgpt.com/settings/usage") { openURL(ProviderSignInLinks.chatGPTUsage) }
+                    .buttonStyle(.plain)
+                    .sk(12.5, SK.link)
+            }
+        }
+    }
+
+    private func start(_ kind: PsmithProviderSignInKind) {
+        let open = openURL
+        error = nil
+        Task {
+            guard let provider = try? await model.providerSignIn.signIn(kind: kind, openURL: { open($0) }) else { return }
+            await model.selectProvider(provider.id)
+        }
+    }
+
+    @ViewBuilder
+    private var keyForm: some View {
+        SKGroup(signInKind != nil ? nil : (custom ? "Custom" : (template?.name ?? ""))) {
+            if custom {
+                SKRow("Driver", detail: "How Psmith talks to it.") {
+                    SKSegmented(options: [("anthropic", "Anthropic"), ("openai-compatible", "OpenAI-compatible")], selection: $driver)
+                }
+            }
+            SKRow("Name") { SKTextField(label: "Name", text: $name, width: 280) }
+            SKRow("API key", detail: custom ? "Leave empty if the server doesn't ask for one." : template?.envKey.map { "Usually in \($0)." }) {
+                SKTextField(label: "API key", text: $apiKey, placeholder: "Paste key", width: 280, secure: true)
+            }
+            if effectiveDriver == "openai-compatible" {
+                SKRow("Base URL", detail: custom ? "Required. Usually ends with /v1." : nil) {
+                    SKTextField(label: "Base URL", text: $baseURL, placeholder: "https://api.example.com/v1", width: 280, mono: true)
+                }
+            }
+        } footer: {
+            Text(custom ? "Psmith asks the server for its models once it's added."
+                 : (effectiveDriver == "openai-compatible" ? "OpenAI-compatible. Pricing and limits come from models.dev." : "Pricing and limits come from models.dev."))
+        }
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.detailMode = .viewing }.skButton().keyboardShortcut(.cancelAction)
+            Button(creating ? "Adding…" : "Add Provider") { Task { await create() } }
+                .skButton(.primary)
+                .keyboardShortcut(.defaultAction)
+                .disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty
+                          || (effectiveDriver == "openai-compatible" && baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                          || (!custom && apiKey.isEmpty))
+        }
+    }
+
+    private func card<L: View>(_ title: String, logo: L, selected: Bool, added: Bool, signIn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 logo
                 Text(title).sk(12.5).lineLimit(1)
                 Spacer(minLength: 0)
-                if added { SKChip(text: "Added") }
+                if added { SKChip(text: "Added") } else if signIn { SKSignInChip() }
             }
             .padding(.vertical, 9)
             .padding(.horizontal, 10)
@@ -1062,6 +1200,7 @@ private struct AddProviderPage: View {
     }
 
     private func pick(_ t: PsmithProviderTemplate) {
+        cancelSignIn()
         custom = false
         template = t
         name = t.name
@@ -1070,6 +1209,7 @@ private struct AddProviderPage: View {
     }
 
     private func pickCustom() {
+        cancelSignIn()
         custom = true
         template = nil
         name = "Custom provider"

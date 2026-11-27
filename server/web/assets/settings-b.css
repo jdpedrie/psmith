@@ -181,7 +181,5 @@
 /* The boards draw radios and the range in the light control style on both
    appearances; WebKit's dark controls read as disabled on these grounds. */
 .sb-radios input,.sb-range input{color-scheme:light}
-.sb-fixed{flex:1;min-width:0;font-size:12.5px;color:var(--t3)}
-.sb-fixed-val{font-size:14px;color:var(--t1)}
 .foot-note.warn{color:var(--orange)}
 .foot-note.warn:not([hidden]) + .foot-note{margin-top:4px}

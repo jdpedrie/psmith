@@ -12,6 +12,7 @@ Per-user settings (provider credentials, embedder config, Langfuse keys, plugin 
 | `PSMITH_ADDR` | `:8080` | no | HTTP listen address. `host:port` or `:port`. |
 | `PSMITH_MASTER_KEY` | none | no (strongly recommended) | base64 of exactly 32 bytes. The AES-256-GCM key for at-rest secret encryption and the seed for the file-URL HMAC signing key. Unset means a no-op cipher and plaintext config, with a loud warning. A malformed value (bad base64 or wrong length) is a hard error. |
 | `PSMITH_DEV_AUTOKEY` | none | no | Set to `1` to mint an ephemeral 32-byte key per process. Dev convenience only; data written under it cannot be read after a restart. Ignored when `PSMITH_MASTER_KEY` is set. |
+| `PSMITH_PROVIDER_AUTH_BASE` | none | no | Test suites only. Points provider sign-in at a stand-in (`cmd/fake-provider-auth`) instead of OpenRouter and ChatGPT. Never set it on a real server: sign-ins would go to whatever answers at that address. |
 | `PSMITH_BOOTSTRAP_ADMIN_USERNAME` | none | no | First-run admin username. Acts only when zero users exist. |
 | `PSMITH_BOOTSTRAP_ADMIN_PASSWORD` | none | no | First-run admin password (bcrypt-hashed). Both username and password must be set for bootstrap to fire. |
 | `PSMITH_DATA_DIR` | `psmithd-data` (relative to the working directory) | no | Root for file storage. A `files/` subdirectory is created at mode 0700 on boot. |

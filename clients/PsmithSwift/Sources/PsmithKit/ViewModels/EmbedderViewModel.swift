@@ -44,6 +44,10 @@ public final class EmbedderViewModel {
     public private(set) var saving: Bool = false
     public private(set) var testing: Bool = false
     public private(set) var deleting: Bool = false
+    public private(set) var deletingStoredEmbeddings: Bool = false
+    /// How many vectors the last `deleteStoredEmbeddings` cleared; nil
+    /// until one succeeds.
+    public private(set) var storedEmbeddingsCleared: Int32?
     public private(set) var saveError: String?
     public private(set) var testResult: PsmithEmbedderTestResult?
 
@@ -53,6 +57,17 @@ public final class EmbedderViewModel {
 
     public init(client: PsmithClient) {
         self.client = client
+    }
+
+    /// Puts the model in a loaded state without a server: snapshot tests
+    /// and previews render the settings page from this. The drafts follow
+    /// the saved config, as `load` leaves them.
+    public func seedForPreview(saved: PsmithEmbedderConfig?, stats: PsmithEmbedderStats?, availableTypes: [String] = ["openai"]) {
+        self.saved = saved
+        self.stats = stats
+        self.availableTypes = availableTypes
+        didLoad = true
+        discardChanges()
     }
 
     /// True iff the draft differs from the saved snapshot (or no
@@ -185,6 +200,28 @@ public final class EmbedderViewModel {
             await refreshStatsQuietly()
         } catch {
             saveError = PsmithError.display(error)
+        }
+    }
+
+    /// Clear every stored vector for this user. The config is left
+    /// alone, so an enabled embedder embeds everything again; a caller
+    /// that wants embedding off sets `enabledDraft = false` and saves
+    /// first. Returns true on success.
+    ///
+    /// Stats are refetched, not zeroed locally: with the embedder still
+    /// enabled the worker may already be refilling.
+    @discardableResult
+    public func deleteStoredEmbeddings() async -> Bool {
+        deletingStoredEmbeddings = true
+        defer { deletingStoredEmbeddings = false }
+        saveError = nil
+        do {
+            storedEmbeddingsCleared = try await client.embedder.deleteStoredEmbeddings()
+            await refreshStatsQuietly()
+            return true
+        } catch {
+            saveError = PsmithError.display(error)
+            return false
         }
     }
 

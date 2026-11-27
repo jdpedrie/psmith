@@ -20,6 +20,10 @@ struct ConversationPageView: View {
 
     private func back() { navigator.page = nil }
 
+    private var profileName: String? {
+        model.draftProfile?.name ?? convos.profiles.first(where: { $0.id == model.conversation.profileID })?.name
+    }
+
     /// The clear row: the profile's model, named once the chip knows it.
     private var profileModelLabel: String {
         guard model.selectionIsInferredDefault, let p = model.selectedProviderID, let m = model.selectedModelID,
@@ -42,10 +46,13 @@ struct ConversationPageView: View {
                 SKModelPickerList(
                     models: model.selectableModels,
                     providerLabels: model.providerLabels,
-                    providerLogos: model.providerTypes,
+                    providerLogos: model.providerLogoSlugs,
                     selectedProviderID: model.pinsModel ? model.selectedProviderID : nil,
                     selectedModelID: model.pinsModel ? model.selectedModelID : nil,
-                    inheritLabel: model.canChangeProvider ? profileModelLabel : nil
+                    inheritLabel: model.canChangeProvider ? profileModelLabel : nil,
+                    currentProviderID: model.selectedProviderID,
+                    currentModelID: model.selectedModelID,
+                    currentNote: model.pinsModel ? nil : profileName.map { "From \($0)" }
                 ) { p, m in
                     if let p, let m {
                         Task { await model.selectModel(providerID: p, modelID: m) }

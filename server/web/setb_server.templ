@@ -36,9 +36,9 @@ templ embedderScreen(n snavVM, vm sbEmbedderVM) {
 								@changedFrom("emmodel", vm.ModelOrig, vm.Model != vm.ModelOrig)
 							</div>
 							<div class="grow">
-								<span class="lbl">Dimensions</span>
-								<span class="sb-fixed">Psmith stores 768-dimension vectors. The model has to return that many.</span>
-								<span class="sb-fixed-val tnum">768</span>
+								<label for="emdim" class="lbl">Dimensions</label>
+								<input id="emdim" name="dimensions" type="number" min="1" max="8192" class={ "field num", templ.KV("sb-dirty", vm.Dims != vm.DimsOrig) } value={ vm.Dims } data-orig={ vm.DimsOrig }/>
+								@changedFrom("emdim", vm.DimsOrig, vm.Dims != vm.DimsOrig)
 							</div>
 							<div class="grow">
 								<label for="emkey" class="lbl">API key</label>
@@ -46,7 +46,8 @@ templ embedderScreen(n snavVM, vm sbEmbedderVM) {
 							</div>
 						</div>
 						<p class="foot-note warn" data-changed-for="emmodel" hidden?={ vm.Model == vm.ModelOrig }>Saving a new model deletes the stored vectors. Every message embeds again with it, oldest first.</p>
-						<p class="foot-note">The openai driver works with OpenAI, Ollama, Voyage, Together, or any OpenAI-compatible API. nomic-embed-text and embeddinggemma return 768 dimensions.</p>
+						<p class="foot-note warn" data-changed-for="emdim" hidden?={ vm.Dims == vm.DimsOrig }>Saving a new dimension deletes the stored vectors. Every message embeds again at the new size, oldest first.</p>
+						<p class="foot-note">The openai driver works with OpenAI, Ollama, Voyage, Together, or any OpenAI-compatible API. Dimensions must match what the model returns: nomic-embed-text and embeddinggemma 768, mxbai-embed-large 1024, text-embedding-3-small 1536, text-embedding-3-large 3072.</p>
 					</section>
 					<section aria-labelledby="emstate">
 						<h3 id="emstate" class="sec-title">State</h3>

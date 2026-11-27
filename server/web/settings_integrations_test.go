@@ -38,17 +38,18 @@ func TestEmbedderSettings(t *testing.T) {
 	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), "Embedder") {
 		t.Fatalf("embedder page bad; code=%d", pageRec.Code)
 	}
-	if strings.Contains(pageRec.Body.String(), `name="dimensions"`) {
-		t.Error("the page still asks for dimensions; the column only stores 768")
+	if !strings.Contains(pageRec.Body.String(), `name="dimensions"`) || !strings.Contains(pageRec.Body.String(), `value="768"`) {
+		t.Error("the page does not offer the dimension, defaulted to 768")
 	}
 
 	// Save a config.
 	form := url.Values{
-		"enabled":  {"true"},
-		"type":     {"openai"},
-		"base_url": {"http://localhost:11434/v1"},
-		"model":    {"nomic-embed-text"},
-		"api_key":  {"sk-x"},
+		"enabled":    {"true"},
+		"type":       {"openai"},
+		"base_url":   {"http://localhost:11434/v1"},
+		"model":      {"text-embedding-3-small"},
+		"dimensions": {"1536"},
+		"api_key":    {"sk-x"},
 	}
 	saveReq := httptest.NewRequest("POST", "/settings/embedder", strings.NewReader(form.Encode())).WithContext(userCtx)
 	saveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -61,8 +62,60 @@ func TestEmbedderSettings(t *testing.T) {
 		t.Fatalf("GetEmbedderConfig: %v", err)
 	}
 	c := got.Msg.GetConfig()
-	if c.GetModel() != "nomic-embed-text" || c.GetDimensions() != 768 || !c.GetEnabled() || !c.GetApiKeySet() {
+	if c.GetModel() != "text-embedding-3-small" || c.GetDimensions() != 1536 || !c.GetEnabled() || !c.GetApiKeySet() {
 		t.Errorf("config not persisted: %+v", c)
+	}
+
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/settings/embedder", strings.NewReader(form.Encode())).WithContext(userCtx)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return do(h.handleEmbedderSave, req)
+	}
+	dimensions := func() int32 {
+		got, err := emb.GetEmbedderConfig(userCtx, connect.NewRequest(&psmithv1.GetEmbedderConfigRequest{}))
+		if err != nil {
+			t.Fatalf("GetEmbedderConfig: %v", err)
+		}
+		return got.Msg.GetConfig().GetDimensions()
+	}
+
+	// The page shows the stored dimension, so a save from it can't reset one
+	// set from another client.
+	if body := do(h.handleEmbedder, httptest.NewRequest("GET", "/settings/embedder", nil).WithContext(userCtx)).Body.String(); !strings.Contains(body, `value="1536"`) {
+		t.Error("the page does not show the stored dimension")
+	}
+
+	// A form without the field leaves the dimension alone.
+	form.Del("dimensions")
+	if rec := post(form); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save without dimensions status=%d", rec.Code)
+	}
+	if d := dimensions(); d != 1536 {
+		t.Errorf("dimensions = %d after a save that did not send them, want 1536", d)
+	}
+
+	// A refused save redirects to the page it kept, which has what was
+	// typed and says why.
+	refused := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		loc := rec.Header().Get("Location")
+		if rec.Code != http.StatusSeeOther || !strings.Contains(loc, "shown=") {
+			t.Fatalf("status=%d location=%q, want a redirect to a kept page", rec.Code, loc)
+		}
+		return do(h.shownOr(func(http.ResponseWriter, *http.Request) {
+			t.Errorf("GET %s didn't find the kept page", loc)
+		}), httptest.NewRequest("GET", loc, nil).WithContext(userCtx)).Body.String()
+	}
+	form.Set("dimensions", "lots")
+	if body := refused(post(form)); !strings.Contains(body, "whole number") || !strings.Contains(body, `value="lots"`) {
+		t.Error("a non-numeric dimension was not refused with what was typed")
+	}
+	form.Set("dimensions", "9000")
+	if body := refused(post(form)); !strings.Contains(body, "between 1 and 8192") || !strings.Contains(body, `value="9000"`) {
+		t.Error("an out-of-range dimension was not refused with the range")
+	}
+	if d := dimensions(); d != 1536 {
+		t.Errorf("dimensions = %d after two refused saves, want 1536", d)
 	}
 }
 
