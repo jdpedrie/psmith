@@ -122,3 +122,9 @@ UPDATE contexts SET parent_context_id = $2 WHERE parent_context_id = $1;
 -- ON DELETE CASCADE. Callers must clear stream_runs references first
 -- (their context FKs have no cascade).
 DELETE FROM contexts WHERE id = $1;
+
+-- name: TouchContextHistoryEdited :exec
+-- Stamps an edit or delete of a message in the context. The cost
+-- forecast reads it to tell that the provider's cached prefix no longer
+-- matches the history.
+UPDATE contexts SET history_edited_at = NOW() WHERE id = $1;

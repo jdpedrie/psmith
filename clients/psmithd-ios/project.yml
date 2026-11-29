@@ -118,6 +118,9 @@ targets:
       # Fixtures and stubs shared with the Mac snapshot suite.
       - path: ../psmithd-mac/Tests/SnapshotHarness/Fixtures.swift
       - path: ../psmithd-mac/Tests/SnapshotHarness/Stubs.swift
+      # The in-process model the cost warning E2E tests point psmithd at:
+      # it reports the usage a test sets, cached tokens included.
+      - path: ../PsmithSwift/Tests/Harness/FakeProvider.swift
     settings:
       base:
         SWIFT_VERSION: "6.0"

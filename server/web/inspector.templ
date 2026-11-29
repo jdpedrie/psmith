@@ -413,6 +413,9 @@ templ settingsTab(s *callSettingsVM) {
 				for _, r := range s.Rows {
 					@setRow(r)
 				}
+				if s.Cost != nil {
+					@costRowT(s.Cost)
+				}
 			</div>
 		</section>
 		if len(s.ProviderRows) > 0 {
@@ -428,6 +431,27 @@ templ settingsTab(s *callSettingsVM) {
 		}
 		@inspSaveBar(s.Dirty)
 	</form>
+}
+
+// costRowT is the read-only Cost warning row: the level this conversation's
+// model resolves to and where it comes from, then the two places it is set.
+templ costRowT(c *costRowVM) {
+	<div class="set-cost">
+		<div class="set-cost-top">
+			<span>Cost warning</span>
+			<span class="set-cost-val"><b>{ c.Figure }</b>{ " · " + c.Source }</span>
+		</div>
+		<div class="set-cost-links">
+			<a href={ templ.SafeURL(c.ModelURL) }>
+				Model settings
+				@ii("chev")
+			</a>
+			<a href="/settings/general">
+				General settings
+				@ii("chev")
+			</a>
+		</div>
+	</div>
 }
 
 templ setRow(r setRowVM) {

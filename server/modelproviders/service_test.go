@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -2194,5 +2195,108 @@ func TestDiscoverModels_UnionDriverFailureServesCatalog(t *testing.T) {
 	}
 	if len(resp.Msg.Models) != 1 || resp.Msg.Models[0].ModelId != "claude-old" {
 		t.Errorf("catalog list should still answer, got %+v", resp.Msg.Models)
+	}
+}
+
+func seedModelForCostWarning(t *testing.T, q *store.Queries, providerID uuid.UUID) {
+	t.Helper()
+	in := 5.0
+	if _, err := q.UpsertUserModel(context.Background(), store.UpsertUserModelParams{
+		UserModelProviderID:  providerID,
+		ModelID:              "m1",
+		DisplayName:          "M1",
+		InputPricePerMillion: &in,
+		MetadataSource:       string(modelmeta.SourceManual),
+		MetadataSnapshotAt:   time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+}
+
+func TestUpdateUserModel_CostWarningSetAndClear(t *testing.T) {
+	t.Parallel()
+	svc, q, _, _ := newTestService(t)
+	user := mustUser(t, q, "alice", false)
+	prov := makeProvider(t, q, user.ID, "fake", "main", nil)
+	seedModelForCostWarning(t, q, prov.ID)
+
+	listed := func() *psmithv1.UserModel {
+		t.Helper()
+		resp, err := svc.ListUserModels(ctxAs(user), connect.NewRequest(&psmithv1.ListUserModelsRequest{UserModelProviderId: prov.ID.String()}))
+		if err != nil || len(resp.Msg.Models) != 1 {
+			t.Fatalf("ListUserModels: %v (%d models)", err, len(resp.Msg.GetModels()))
+		}
+		return resp.Msg.Models[0]
+	}
+	if listed().CostWarningUsd != nil {
+		t.Fatalf("fresh model has an override: %v", listed().GetCostWarningUsd())
+	}
+
+	usd := 0.75
+	resp, err := svc.UpdateUserModel(ctxAs(user), connect.NewRequest(&psmithv1.UpdateUserModelRequest{
+		UserModelProviderId: prov.ID.String(), ModelId: "m1", CostWarningUsd: &usd,
+	}))
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if resp.Msg.UserModel.CostWarningUsd == nil || resp.Msg.UserModel.GetCostWarningUsd() != usd {
+		t.Errorf("response override = %v, want 0.75", resp.Msg.UserModel.CostWarningUsd)
+	}
+	if got := listed(); got.CostWarningUsd == nil || got.GetCostWarningUsd() != usd {
+		t.Errorf("stored override = %v, want 0.75", got.CostWarningUsd)
+	}
+
+	// An update that says nothing about the override leaves it alone,
+	// and leaves the price alone too.
+	if _, err := svc.UpdateUserModel(ctxAs(user), connect.NewRequest(&psmithv1.UpdateUserModelRequest{
+		UserModelProviderId: prov.ID.String(), ModelId: "m1", DisplayName: ptr("Renamed"),
+	})); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	got := listed()
+	if got.CostWarningUsd == nil || got.GetCostWarningUsd() != usd {
+		t.Errorf("override after unrelated update = %v, want 0.75", got.CostWarningUsd)
+	}
+	if got.GetPricing().GetInputPerMillionTokens() != 5 || got.GetDisplayName() != "Renamed" {
+		t.Errorf("row after unrelated update = %+v", got)
+	}
+
+	// Clear wins over a value sent alongside it.
+	resp, err = svc.UpdateUserModel(ctxAs(user), connect.NewRequest(&psmithv1.UpdateUserModelRequest{
+		UserModelProviderId: prov.ID.String(), ModelId: "m1", CostWarningUsd: &usd, ClearCostWarningUsd: true,
+	}))
+	if err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if resp.Msg.UserModel.CostWarningUsd != nil {
+		t.Errorf("response override after clear = %v, want unset", resp.Msg.UserModel.GetCostWarningUsd())
+	}
+	if got := listed(); got.CostWarningUsd != nil {
+		t.Errorf("stored override after clear = %v, want unset", got.GetCostWarningUsd())
+	}
+}
+
+func TestUpdateUserModel_CostWarningRejectsNonPositive(t *testing.T) {
+	t.Parallel()
+	svc, q, _, _ := newTestService(t)
+	user := mustUser(t, q, "alice", false)
+	prov := makeProvider(t, q, user.ID, "fake", "main", nil)
+	seedModelForCostWarning(t, q, prov.ID)
+
+	for _, v := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		v := v
+		_, err := svc.UpdateUserModel(ctxAs(user), connect.NewRequest(&psmithv1.UpdateUserModelRequest{
+			UserModelProviderId: prov.ID.String(), ModelId: "m1", CostWarningUsd: &v, DisplayName: ptr("Should Not Land"),
+		}))
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("cost_warning_usd=%v: got %v, want InvalidArgument", v, err)
+		}
+	}
+	row, err := q.GetUserModel(context.Background(), store.GetUserModelParams{UserModelProviderID: prov.ID, ModelID: "m1"})
+	if err != nil {
+		t.Fatalf("GetUserModel: %v", err)
+	}
+	if row.DisplayName != "M1" || row.CostWarningUsd != nil {
+		t.Errorf("rejected update wrote to the row: %+v", row)
 	}
 }

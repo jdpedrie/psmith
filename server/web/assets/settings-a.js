@@ -32,8 +32,14 @@
 					return;
 				}
 				if (s.el.name === "stop") return;
+				// A field that belongs to a radio choice (data-count-with names
+				// the group) is one change with it, and none while the choice
+				// hides it.
+				var group = s.el.getAttribute("data-count-with");
+				if (group && s.el.offsetParent === null) changed = false;
 				if (s.el.type !== "hidden" && s.el.type !== "checkbox") s.el.classList.toggle("is-changed", changed);
-				if (changed) n++;
+				if (changed && group) groups[group] = true;
+				else if (changed) n++;
 			});
 			n += Object.keys(groups).length;
 			var stopsNow = $$('input[name="stop"]', form).map(function (i) { return i.value; }).join("\n");
@@ -66,6 +72,25 @@
 			setTimeout(count, 1);
 		});
 	});
+
+	// --- "Changed from" hints ------------------------------------------------------
+	// A hint names what a control held when the page loaded. It shows while
+	// any field it lists (data-changed-from, by name) differs from that.
+	function syncChangedFrom() {
+		$$("[data-changed-from]").forEach(function (hint) {
+			var form = hint.closest("form");
+			if (!form) return;
+			var dirty = hint.getAttribute("data-changed-from").split(" ").some(function (name) {
+				return $$('[name="' + name + '"]', form).some(function (el) {
+					return el.type === "radio" || el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
+				});
+			});
+			hint.hidden = !dirty;
+		});
+	}
+	document.addEventListener("input", syncChangedFrom);
+	document.addEventListener("change", syncChangedFrom);
+	document.addEventListener("reset", function () { setTimeout(syncChangedFrom, 1); });
 
 	// --- sign-in in a new tab ----------------------------------------------------
 	// When this server can't catch the provider's redirect, the sign-in opens

@@ -76,7 +76,11 @@ templ sbConfirm(c sbConfirmVM) {
 		} else {
 			<div class="grow">
 				<span class="lbl fill">{ c.Label }<span class="sb-sub">{ c.LabelDetail }</span></span>
-				<a class="btn h36 danger" href={ templ.SafeURL(c.OpenHref) } hx-get={ c.OpenHref + sbSep(c.OpenHref) + "fragment=" + c.ID } hx-target={ "#" + c.ID } hx-swap="outerHTML">{ c.Verb }</a>
+				if c.Disabled {
+					<a class="btn h36 danger" role="link" aria-disabled="true">{ c.Verb }</a>
+				} else {
+					<a class="btn h36 danger" href={ templ.SafeURL(c.OpenHref) } hx-get={ c.OpenHref + sbSep(c.OpenHref) + "fragment=" + c.ID } hx-target={ "#" + c.ID } hx-swap="outerHTML">{ c.Verb }</a>
+				}
 			</div>
 		}
 	</div>

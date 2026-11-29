@@ -12,7 +12,7 @@ import (
 )
 
 const getUserPreferences = `-- name: GetUserPreferences :one
-SELECT user_id, context_warning_tokens, created_at, updated_at FROM user_preferences
+SELECT user_id, context_warning_tokens, created_at, updated_at, cost_warning_mode, cost_warning_share_percent, cost_warning_fixed_usd FROM user_preferences
 WHERE user_id = $1
 `
 
@@ -26,34 +26,56 @@ func (q *Queries) GetUserPreferences(ctx context.Context, userID uuid.UUID) (Use
 		&i.ContextWarningTokens,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CostWarningMode,
+		&i.CostWarningSharePercent,
+		&i.CostWarningFixedUsd,
 	)
 	return i, err
 }
 
 const upsertUserPreferences = `-- name: UpsertUserPreferences :one
-INSERT INTO user_preferences (user_id, context_warning_tokens, updated_at)
-VALUES ($1, $2, NOW())
+INSERT INTO user_preferences (
+    user_id, context_warning_tokens,
+    cost_warning_mode, cost_warning_share_percent, cost_warning_fixed_usd,
+    updated_at
+)
+VALUES ($1, $2, $3, $4, $5, NOW())
 ON CONFLICT (user_id) DO UPDATE SET
-    context_warning_tokens = EXCLUDED.context_warning_tokens,
-    updated_at             = NOW()
-RETURNING user_id, context_warning_tokens, created_at, updated_at
+    context_warning_tokens     = EXCLUDED.context_warning_tokens,
+    cost_warning_mode          = EXCLUDED.cost_warning_mode,
+    cost_warning_share_percent = EXCLUDED.cost_warning_share_percent,
+    cost_warning_fixed_usd     = EXCLUDED.cost_warning_fixed_usd,
+    updated_at                 = NOW()
+RETURNING user_id, context_warning_tokens, created_at, updated_at, cost_warning_mode, cost_warning_share_percent, cost_warning_fixed_usd
 `
 
 type UpsertUserPreferencesParams struct {
-	UserID               uuid.UUID
-	ContextWarningTokens int32
+	UserID                  uuid.UUID
+	ContextWarningTokens    int32
+	CostWarningMode         string
+	CostWarningSharePercent float64
+	CostWarningFixedUsd     float64
 }
 
 // Full replace of the row. The service merges the request's set fields
 // onto the current values (or the defaults) before calling this.
 func (q *Queries) UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UserPreference, error) {
-	row := q.db.QueryRow(ctx, upsertUserPreferences, arg.UserID, arg.ContextWarningTokens)
+	row := q.db.QueryRow(ctx, upsertUserPreferences,
+		arg.UserID,
+		arg.ContextWarningTokens,
+		arg.CostWarningMode,
+		arg.CostWarningSharePercent,
+		arg.CostWarningFixedUsd,
+	)
 	var i UserPreference
 	err := row.Scan(
 		&i.UserID,
 		&i.ContextWarningTokens,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CostWarningMode,
+		&i.CostWarningSharePercent,
+		&i.CostWarningFixedUsd,
 	)
 	return i, err
 }

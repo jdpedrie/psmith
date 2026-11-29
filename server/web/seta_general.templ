@@ -7,6 +7,7 @@ type generalVM struct {
 	WarnSel     string
 	WarnCustom  string
 	WarnError   string
+	Cost        costGroupVM
 	UserName    string
 	Login       string
 	Initial     string
@@ -14,6 +15,50 @@ type generalVM struct {
 	Server      string
 	Version     string
 	PwResult    *testVM
+}
+
+// costWarningGroup is General's Cost warning: a two-way choice of how the
+// level is derived, and the one value that choice uses.
+//
+// The mode buttons belong to their own form (form="cost-mode"), so pressing
+// Enter in the value field submits the value and not the first mode button.
+// Each button posts its mode, which works without script.
+templ costWarningGroup(c costGroupVM) {
+	<section aria-labelledby="cost">
+		<h3 id="cost" class="sec-title">Cost warning</h3>
+		<form id="cost-mode" method="post" action="/settings/general/cost-warning"></form>
+		<form class="group" method="post" action="/settings/general/cost-warning" data-autosubmit>
+			<input type="hidden" name="mode" value={ c.Mode }/>
+			<div class="grow">
+				<span id="costby" class="lbl">Warn by</span>
+				<div class="seg" role="radiogroup" aria-labelledby="costby" data-radios>
+					<button type="submit" form="cost-mode" name="mode" value="share" role="radio" aria-checked={ strconv.FormatBool(c.Mode != "fixed") }>Share of input price</button>
+					<button type="submit" form="cost-mode" name="mode" value="fixed" role="radio" aria-checked={ strconv.FormatBool(c.Mode == "fixed") }>Fixed amount</button>
+				</div>
+			</div>
+			<div class="grow">
+				if c.Mode == "fixed" {
+					<label for="costv" class="lbl">Amount</label>
+					<input id="costv" name="value" class="field price" inputmode="decimal" autocomplete="off" aria-invalid?={ c.Error != "" } value={ c.Value }/>
+					<span class="hint">predicted input cost of one message</span>
+				} else {
+					<label for="costv" class="lbl">Share</label>
+					<input id="costv" name="value" class="field price" inputmode="decimal" autocomplete="off" aria-invalid?={ c.Error != "" } value={ c.Value }/>
+					<span class="hint">of the model’s price per million input tokens</span>
+				}
+			</div>
+		</form>
+		if c.Error != "" {
+			<p role="alert" class="result bad"><span class="dot"></span>{ c.Error }</p>
+		}
+		if c.Mode == "fixed" {
+			<p class="foot-note">Warns at the same amount on every model. A model can set its own amount in its settings.</p>
+		} else if c.Example != "" {
+			<p class="foot-note">{ "Warns when a message’s input is predicted to cost more than " + c.Share + " of the model’s price per million input tokens. That is " + c.Example + " on a $5 model. A model can set its own amount in its settings." }</p>
+		} else {
+			<p class="foot-note">Warns when a message’s input is predicted to cost more than this share of the model’s price per million input tokens. A model can set its own amount in its settings.</p>
+		}
+	</section>
 }
 
 var saWarnOpts = []saOpt{{"0", "Off"}, {"50000", "50k tokens"}, {"75000", "75k tokens"}, {"100000", "100k tokens"}, {"150000", "150k tokens"}, {"200000", "200k tokens"}, {"custom", "Custom…"}}
@@ -25,7 +70,7 @@ templ generalScreen(n snavVM, g generalVM) {
 				<span class="sindex" hidden></span>
 			}
 			<div class="spage-inner">
-				@saPageHead(saHead{Crumbs: []saCrumb{{"Settings", "/settings"}}, Title: "General", Lede: "Your context warning follows you to every device. Changes apply as you make them."})
+				@saPageHead(saHead{Crumbs: []saCrumb{{"Settings", "/settings"}}, Title: "General", Lede: "Your warnings follow you to every device. Changes apply as you make them."})
 				<section aria-labelledby="ctx">
 					<h3 id="ctx" class="sec-title">Context warning</h3>
 					<form class="group" method="post" action="/settings/general/warning" data-autosubmit>
@@ -45,8 +90,9 @@ templ generalScreen(n snavVM, g generalVM) {
 					if g.WarnError != "" {
 						<p role="alert" class="result bad"><span class="dot"></span>{ g.WarnError }</p>
 					}
-					<p class="foot-note">Past this size, a conversation’s context shows beside the model under the message field. Click it to compress. Near a model’s own limit it shows in red whatever this is set to. Applies on all your devices.</p>
+					<p class="foot-note">The ring in the conversation header fills as a context nears this size. It turns yellow close to it and red once past it. Click it for the context details.</p>
 				</section>
+				@costWarningGroup(g.Cost)
 				<section aria-labelledby="acct">
 					<h3 id="acct" class="sec-title">Account</h3>
 					<div class="group">

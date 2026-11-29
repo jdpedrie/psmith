@@ -108,6 +108,15 @@ On appear: reads cache size; calls `preferences.load()` (cached copy first, then
   - Compact format: "82k", "1.2M" (`ContextWarning.compact`).
 - Footer: "Past this size, a conversation's context shows beside the model under the message field; click it to compress. Near a model's own limit it shows in red whatever this is set to. Applies on all your devices." Plus `preferences.error` in red when a load or write failed.
 - Behavior note: near-window warning (≥90% of the model's context window) shows regardless of this setting, even when Off.
+- Since the context meter (27 Nov): the Warn at detail reads "The ring on the context chip in a conversation’s header fills toward this size. It turns yellow at 90% of it and red at 100%. Click the chip for the inspector’s Context tab, where Compress is." The header chip follows this level only; the near-window red is in the inspector's Context size card.
+
+### 2.1a Section "Cost warning" (Server, synced)
+`CostWarningSettingsGroup`, under Context warning. Boards CostGeneralShare and CostGeneralFixed.
+- **Warn by**: segmented, "Share of input price" (default) / "Fixed amount". Writes at once (`setCostWarningMode`). Detail in share mode: "Warns when a message’s input is predicted to cost more than 10% of the model’s price per million input tokens. That is $0.50 on a $5 model." (the figures follow the saved share). In fixed mode: "Warns at the same amount on every model."
+- **Share** (share mode): field "10%" + "of input price". Detail "Up to 1,000%. Saves when you press Return." Valid: above 0, up to 1,000. Otherwise the detail turns red: "Enter a share above 0%, up to 1,000%." and nothing is saved.
+- **Amount** (fixed mode): field "$0.50" + "a message". Detail "Saves when you press Return." Valid: above 0. Otherwise "Enter an amount above $0."
+- Footer: "A model can set its own amount on its page in Models." Plus the server's error in red when a cost write failed.
+- After each write the pane posts `.costThresholdChanged`; open conversations refetch their forecast.
 - States: loaded from cache instantly; load failure only shows as red footer text (picker still shows cached/default value). No spinner.
 
 ### 2.2 Section "Notifications" (This Mac) — `NotificationsSettingsSection`

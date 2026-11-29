@@ -67,6 +67,7 @@ Sending and compaction (asynchronous; return a stream run to subscribe to):
 | `SendMessage` | Conversation id, content, optional `parent_message_id`, per-turn `provider_id`/`model_id`/`CallSettings`, `regenerate` flag, `attachment_file_ids`, `device_facts`. Returns the persisted user message and the `StreamRun`. |
 | `Compact` | Trigger compression on the active context. Returns a `StreamRun`. Profile (or per-call override) must supply the compression provider, model, and guide. |
 | `CountContextTokens` | Token count for the active context as it would be sent to a target model (`provider_id`, `model_id` required). |
+| `GetCostForecast` | Predicted input cost of the next message, with the caller's resolved warning threshold. Takes a conversation id and an optional `provider_id` + `model_id` (both or neither; neither resolves the way a plain send does). Reads stored usage and prices only, so no provider is called. Returns a `CostForecast`: `available`, `threshold_usd` + `threshold_source` (`MODEL`, `GLOBAL_FIXED`, `GLOBAL_SHARE`) + `share_percent`, `warm_cost_usd`, `cold_cost_usd`, `cache_expires_at`, `cold_reason` (`EXPIRED`, `MODEL_CHANGED`, or unspecified), and the token counts and per-million rates behind the two costs. An unpriced or unknown model is not an error: `available` is false. See [the forecast](../design/titles-cost-observability.md#cost-forecast). |
 
 Per-conversation plugins:
 
@@ -158,7 +159,7 @@ Models:
 | `EnableModels` / `DisableModels` | Snapshot metadata into `user_models` rows / drop them. A manual row is turned off instead, unless `delete_manual` is set, and `EnableModels` turns it back on as it was ([providers](../design/providers.md#enabled-models)). |
 | `ListUserModels` / `ListAllUserModels` | Enabled models on one provider / flat across all providers (drives the picker). |
 | `ToggleUserModelFavorite` | Favorite flag for the picker's favorites section. |
-| `UpdateUserModel` | Default settings + metadata, with explicit clear flags for nullable fields. |
+| `UpdateUserModel` | Default settings + metadata, with explicit clear flags for nullable fields. Also the per-model cost warning: `cost_warning_usd` (> 0) sets it, `clear_cost_warning_usd` reverts to the global threshold. |
 | `RefreshUserModelMetadata` | Re-snapshot one model from the current catalog; preserves default settings, favorite, enablement. `refreshed=false` when the catalog has no entry (manual/delisted rows stay untouched). |
 | `AddManualModel` | Describe a model by hand (not from catalog or discovery). |
 
@@ -196,10 +197,12 @@ See [embeddings-and-search.md](../design/embeddings-and-search.md).
 
 Per-user client preferences shared by every device the user signs in on. `proto/psmith/v1/preferences.proto`.
 
+`UserPreferences` carries the context warning level (`context_warning_tokens`) and the global cost warning threshold: a mode (`SHARE`, the default, or `FIXED`), a share percent (default 10) and a fixed amount in USD (default 0.50). A model's own `cost_warning_usd` overrides both. See [the forecast](../design/titles-cost-observability.md#cost-forecast).
+
 | RPC | Notes |
 |---|---|
 | `GetPreferences` | Never `NotFound`; the defaults when no row exists. |
-| `UpdatePreferences` | Sparse: unset fields keep the stored value. Returns the full stored preferences. `context_warning_tokens` must be >= 0; 0 turns the warning off. |
+| `UpdatePreferences` | Sparse: unset fields keep the stored value. Returns the full stored preferences. `context_warning_tokens` must be >= 0; 0 turns the warning off. `cost_warning_mode` is `SHARE` or `FIXED`, `cost_warning_share_percent` is in (0, 1000], `cost_warning_fixed_usd` is > 0. |
 
 No account event fires on change; clients re-read on launch, on foreground and after a reconnect.
 

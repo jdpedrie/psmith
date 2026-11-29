@@ -494,7 +494,8 @@ struct ConversationViewModelTests {
         #expect(Array(after.prefix(before.count)) == before)
         // The new turn is present and settled: user row + assistant row.
         let tail = r.vm.messages.suffix(after.count - before.count)
-        #expect(tail.contains(where: { $0.role == .user && $0.content == "second turn" }))
+        let isSecondTurn: (PsmithMessage) -> Bool = { $0.role == .user && $0.content == "second turn" }
+        #expect(tail.contains(where: isSecondTurn))
         #expect(tail.contains(where: { $0.role == .assistant }))
         #expect(r.vm.streamRunID == nil)
     }

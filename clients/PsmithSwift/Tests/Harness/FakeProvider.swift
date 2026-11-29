@@ -5,7 +5,8 @@ import Network
 /// localhost port and answers three endpoints:
 ///
 ///   GET  /v1/models             — `{"data":[{"id":"fake-model-1","object":"model"}]}`
-///   POST /v1/chat/completions   — SSE stream emitting one delta + `[DONE]`
+///   POST /v1/chat/completions   — SSE stream emitting one delta, a usage
+///                                 chunk (see `setUsage`), and `[DONE]`
 ///   POST /v1/embeddings         — one vector of `embeddingDimensions` per input
 ///
 /// Construct one per test. Call `start()` to bind, `stop()` (or `deinit`)
@@ -39,6 +40,36 @@ public final class FakeProvider: @unchecked Sendable {
     private var healthy = true
     private var embeddingDimensions = 768
     private var embeddingInputs = 0
+    private var usage = Usage()
+
+    /// Token usage the next replies report. `promptTokens` is the whole
+    /// prompt, cached part included, the way OpenAI counts it; psmithd
+    /// stores `promptTokens - cachedTokens` as input and `cachedTokens`
+    /// as cache read. Any `cachedTokens` above zero is what makes the
+    /// server's cost forecast treat this provider as caching.
+    public struct Usage: Sendable {
+        public var promptTokens: Int
+        public var cachedTokens: Int
+        public var completionTokens: Int
+
+        public init(promptTokens: Int = 1, cachedTokens: Int = 0, completionTokens: Int = 1) {
+            self.promptTokens = promptTokens
+            self.cachedTokens = cachedTokens
+            self.completionTokens = completionTokens
+        }
+    }
+
+    /// Override the usage reported by subsequent /v1/chat/completions
+    /// replies. Default is 1 prompt token, 1 completion token, none
+    /// cached.
+    public func setUsage(_ usage: Usage) {
+        lock.lock(); defer { lock.unlock() }
+        self.usage = usage
+    }
+
+    public func setUsage(promptTokens: Int, cachedTokens: Int = 0, completionTokens: Int = 1) {
+        setUsage(Usage(promptTokens: promptTokens, cachedTokens: cachedTokens, completionTokens: completionTokens))
+    }
 
     public init(modelID: String = "fake-model-1", replyText: String = "hello") {
         self.modelID = modelID
@@ -250,8 +281,9 @@ public final class FakeProvider: @unchecked Sendable {
             self.lock.lock()
             self.requestBodies.append(body)
             let reply = self.replyText
+            let usage = self.usage
             self.lock.unlock()
-            self.respondSSE(conn: conn, replyText: reply)
+            self.respondSSE(conn: conn, replyText: reply, usage: usage)
             return
         }
         if method == "POST" && path.hasPrefix("/v1/embeddings") {
@@ -282,7 +314,7 @@ public final class FakeProvider: @unchecked Sendable {
         })
     }
 
-    private func respondSSE(conn: NWConnection, replyText: String) {
+    private func respondSSE(conn: NWConnection, replyText: String, usage: Usage) {
         var headers = "HTTP/1.1 200 OK\r\n"
         headers += "Content-Type: text/event-stream\r\n"
         headers += "Cache-Control: no-cache\r\n"
@@ -294,7 +326,7 @@ public final class FakeProvider: @unchecked Sendable {
         // sees deterministic non-zero token counts.
         let escapedReply = jsonEscape(replyText)
         let deltaPayload = "{\"id\":\"fake-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"\(modelID)\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\(escapedReply)\"}}]}"
-        let usagePayload = "{\"id\":\"fake-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"\(modelID)\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}"
+        let usagePayload = "{\"id\":\"fake-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"\(modelID)\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":\(usage.promptTokens),\"completion_tokens\":\(usage.completionTokens),\"total_tokens\":\(usage.promptTokens + usage.completionTokens),\"prompt_tokens_details\":{\"cached_tokens\":\(usage.cachedTokens)}}}"
         let chunk1 = "data: " + deltaPayload + "\n\n"
         let chunk2 = "data: " + usagePayload + "\n\n"
         let done = "data: [DONE]\n\n"

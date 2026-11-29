@@ -274,6 +274,11 @@ message UpdateUserModelRequest {
   bool clear_context_window                = 12;
   bool clear_max_output_tokens             = 13;
   bool clear_knowledge_cutoff              = 14;
+  // Per-model cost warning threshold in USD (> 0). Unset leaves the
+  // column alone; clear_cost_warning_usd reverts it to NULL so the
+  // global threshold applies again.
+  optional double cost_warning_usd         = 15;
+  bool clear_cost_warning_usd              = 16;
 }
 message UpdateUserModelResponse {
   UserModel user_model = 1;

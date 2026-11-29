@@ -81,6 +81,15 @@ final class Navigator {
     /// after consumption.
     var pendingConversationSelection: String?
 
+    /// One-shot signal: Settings should open the Models pane on this
+    /// model's page. Cleared by whoever reads it.
+    var pendingModelSelection: ModelRoute?
+
+    struct ModelRoute: Equatable {
+        let providerID: String
+        let modelID: String
+    }
+
     /// Opens the Settings window. Set by HomeView from SwiftUI's
     /// `openSettings` action, which only views can read.
     var openSettingsWindow: (() -> Void)?
@@ -98,6 +107,12 @@ final class Navigator {
     func showSettings(_ category: SettingsCategory) {
         settingsCategory = category
         openSettingsWindow?()
+    }
+
+    /// Settings, on one model's page in the Models pane.
+    func openModelSettings(providerID: String, modelID: String) {
+        pendingModelSelection = ModelRoute(providerID: providerID, modelID: modelID)
+        showSettings(.models)
     }
 
     /// Called by ProfileCard's gear button: Settings, on that profile.

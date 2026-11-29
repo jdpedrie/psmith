@@ -58,12 +58,50 @@ type sbEmbedderVM struct {
 	DimsOrig  string
 	KeySet    bool
 	Enabled   bool
+	Stored    string
 	Waiting   string
 	Active    bool
 	Status    *testVM
 	Dirty     int
-	Remove    sbConfirmVM
-	Error     string
+	// DeleteStored is the Delete stored embeddings card. WhatNext, when
+	// set, takes its place right after a delete.
+	DeleteStored sbConfirmVM
+	WhatNext     string
+	Remove       sbConfirmVM
+	Error        string
+}
+
+const (
+	embedderPath      = "/settings/embedder"
+	embedderStoredID  = "sb-stored"
+	embedderStoredOff = "/settings/embedder/stored/off"
+)
+
+// embedderDeleteStored is the Delete stored embeddings card for a user
+// holding `stored` vectors. With none there is nothing to ask about, so the
+// action is disabled and ?stored=1 leaves the card closed.
+func embedderDeleteStored(open bool, stored int32) sbConfirmVM {
+	noun := "stored embeddings"
+	if stored == 1 {
+		noun = "stored embedding"
+	}
+	return sbConfirmVM{
+		ID: embedderStoredID, Open: open && stored > 0, Disabled: stored <= 0,
+		Label: "Delete stored embeddings", LabelDetail: "Clears every stored vector. The messages and this configuration stay.",
+		Question: "Delete " + thousands(int64(stored)) + " " + noun + "?",
+		Detail:   "Memory search finds nothing until messages are embedded again. The messages themselves are untouched.",
+		Verb:     "Delete", OpenHref: embedderPath + "?stored=1", CancelHref: embedderPath, Action: "/settings/embedder/stored/delete", InForm: true,
+	}
+}
+
+// embedderWhatNextDetail words the card that follows a delete of `cleared`
+// vectors under the saved model.
+func embedderWhatNextDetail(cleared int, model string) string {
+	what := "all " + thousands(int64(cleared)) + " messages"
+	if cleared == 1 {
+		what = "the 1 message"
+	}
+	return "Re-embedding sends " + what + " through " + orDefault(model, "the model") + " again, oldest first. Turning it off keeps this configuration and stops embedding."
 }
 
 func embedderRemove(open bool) sbConfirmVM {
@@ -87,6 +125,15 @@ func (h *Handler) renderEmbedder(w http.ResponseWriter, r *http.Request, result 
 		h.render(w, r, http.StatusOK, sbConfirm(rm))
 		return
 	}
+	var stats *psmithv1.GetEmbedderStatsResponse
+	if sr, err := h.embedder.GetEmbedderStats(r.Context(), connect.NewRequest(&psmithv1.GetEmbedderStatsRequest{})); err == nil {
+		stats = sr.Msg
+	}
+	del := embedderDeleteStored(r.URL.Query().Get("stored") == "1", stats.GetEmbeddedCount())
+	if fragmentFor(r, del.ID) {
+		h.render(w, r, http.StatusOK, sbConfirm(del))
+		return
+	}
 	cfgResp, err := h.embedder.GetEmbedderConfig(r.Context(), connect.NewRequest(&psmithv1.GetEmbedderConfigRequest{}))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -95,7 +142,13 @@ func (h *Handler) renderEmbedder(w http.ResponseWriter, r *http.Request, result 
 	c := cfgResp.Msg.GetConfig()
 	vm := sbEmbedderVM{
 		BaseURL: c.GetBaseUrl(), Model: c.GetModel(), ModelOrig: c.GetModel(),
-		KeySet: c.GetApiKeySet(), Enabled: c.GetEnabled(), Status: result, Remove: rm,
+		KeySet: c.GetApiKeySet(), Enabled: c.GetEnabled(), Status: result, Remove: rm, DeleteStored: del,
+		Stored: thousands(int64(stats.GetEmbeddedCount())), Waiting: thousands(int64(stats.GetUnembeddedCount())), Active: stats.GetWorkerActive(),
+	}
+	// The question only has two answers while the saved config is on: off,
+	// nothing re-embeds and there is nothing to turn off.
+	if n, err := strconv.Atoi(r.URL.Query().Get("cleared")); err == nil && n > 0 && c.GetEnabled() {
+		vm.WhatNext = embedderWhatNextDetail(n, c.GetModel())
 	}
 	if c.GetDimensions() > 0 {
 		vm.Dims = strconv.Itoa(int(c.GetDimensions()))
@@ -105,10 +158,6 @@ func (h *Handler) renderEmbedder(w http.ResponseWriter, r *http.Request, result 
 		for i, t := range tr.Msg.GetTypes() {
 			vm.TypeOpts = append(vm.TypeOpts, sbOpt{Value: t, Label: t, Selected: t == c.GetType() || (c.GetType() == "" && i == 0)})
 		}
-	}
-	if sr, err := h.embedder.GetEmbedderStats(r.Context(), connect.NewRequest(&psmithv1.GetEmbedderStatsRequest{})); err == nil {
-		vm.Waiting = thousands(int64(sr.Msg.GetUnembeddedCount()))
-		vm.Active = sr.Msg.GetWorkerActive()
 	}
 	if posted != nil {
 		typ := posted.Get("type")
@@ -177,6 +226,42 @@ func (h *Handler) handleEmbedderDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/settings/embedder", http.StatusSeeOther)
+}
+
+// handleEmbedderStoredDelete clears the caller's vectors and lands on the
+// page with the count in the query, which is what draws the what-next card
+// and lets it survive a reload.
+func (h *Handler) handleEmbedderStoredDelete(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.embedder.DeleteStoredEmbeddings(r.Context(), connect.NewRequest(&psmithv1.DeleteStoredEmbeddingsRequest{}))
+	if err != nil {
+		h.renderEmbedder(w, r, &testVM{Message: errMessage(err)}, nil)
+		return
+	}
+	to := embedderPath
+	if n := resp.Msg.GetClearedCount(); n > 0 {
+		to += "?cleared=" + strconv.Itoa(int(n))
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// handleEmbedderStoredOff answers "Turn embedding off". It sends only the
+// flag, so the update's sparse merge keeps the saved config and whatever is
+// typed in the page's form is dropped. A config that is already off is left
+// alone: updating a user with no row would create one from the defaults.
+func (h *Handler) handleEmbedderStoredOff(w http.ResponseWriter, r *http.Request) {
+	cfg, err := h.embedder.GetEmbedderConfig(r.Context(), connect.NewRequest(&psmithv1.GetEmbedderConfigRequest{}))
+	if err != nil {
+		h.renderEmbedder(w, r, &testVM{Message: errMessage(err)}, nil)
+		return
+	}
+	if cfg.Msg.GetConfig().GetEnabled() {
+		off := false
+		if _, err := h.embedder.UpdateEmbedderConfig(r.Context(), connect.NewRequest(&psmithv1.UpdateEmbedderConfigRequest{Enabled: &off})); err != nil {
+			h.renderEmbedder(w, r, &testVM{Message: errMessage(err)}, nil)
+			return
+		}
+	}
+	http.Redirect(w, r, embedderPath, http.StatusSeeOther)
 }
 
 // --- langfuse ---

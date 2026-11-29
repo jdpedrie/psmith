@@ -165,3 +165,11 @@ DELETE FROM stream_runs WHERE context_id = $1;
 -- their result; the FK has no ON DELETE action, so null the pointer
 -- before the context row goes.
 UPDATE stream_runs SET result_context_id = NULL WHERE result_context_id = $1;
+
+-- name: GetStreamRunStartForMessage :one
+-- When the run that produced a message started. Scoped by context so
+-- the lookup rides stream_runs' context index.
+SELECT started_at FROM stream_runs
+WHERE context_id = $1 AND result_message_id = $2
+ORDER BY started_at DESC
+LIMIT 1;

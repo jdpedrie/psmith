@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/jdpedrie/psmith/fakellm"
@@ -54,6 +55,7 @@ type browserEnv struct {
 	providerID string
 	fake       *fakellm.Server
 	q          *store.Queries
+	pool       *pgxpool.Pool
 	out        string
 }
 
@@ -160,7 +162,7 @@ func newBrowserEnvAuth(t *testing.T, mgr *providerauth.Manager) *browserEnv {
 	out = filepath.Join(out, t.Name())
 	_ = os.RemoveAll(out)
 	_ = os.MkdirAll(out, 0o755)
-	return &browserEnv{srv: srv, ctx: bctx, convID: fx.convID.String(), providerID: fx.providerID.String(), fake: fake, q: q, out: out}
+	return &browserEnv{srv: srv, ctx: bctx, convID: fx.convID.String(), providerID: fx.providerID.String(), fake: fake, q: q, pool: pool, out: out}
 }
 
 // frame is one sample of the page.

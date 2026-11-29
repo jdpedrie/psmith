@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+	"github.com/jdpedrie/psmith/server/costforecast"
 	"github.com/jdpedrie/psmith/server/protoconv"
 )
 
@@ -24,6 +25,36 @@ type callSettingsVM struct {
 	ProviderRows  []setRowVM
 	Harness       *harnessVM
 	Dirty         int // unsaved changes the page opens with (fixtures)
+	// Cost is the cost warning level this conversation's model resolves
+	// to. Read-only here: it is set on the model or in General. Nil when
+	// the conversation's model isn't one of the account's.
+	Cost *costRowVM
+}
+
+// costRowVM is the Settings tab's Cost warning row.
+type costRowVM struct {
+	Figure   string // "$0.50", or "None" when nothing resolves
+	Source   string // "10% of input price"
+	ModelURL string // the model's settings page
+}
+
+// costRow resolves the cost warning for one of the account's models.
+func costRow(e *psmithv1.UserModelEntry, s costforecast.ThresholdSettings) *costRowVM {
+	m := e.GetModel()
+	if m.CostWarningUsd != nil {
+		s.ModelOverrideUSD = m.CostWarningUsd
+	}
+	var input *float64
+	if p := m.GetPricing(); p != nil {
+		input = p.InputPerMillionTokens
+	}
+	row := &costRowVM{ModelURL: "/settings/providers/" + e.GetProvider().GetId() + "/models/" + saModelPath(m.GetModelId())}
+	if t, ok := costforecast.ResolveThreshold(s, input); ok {
+		row.Figure, row.Source = usdAmount(t.USD), costSourceText(t)
+	} else {
+		row.Figure, row.Source = "None", "this model has no input price"
+	}
+	return row
 }
 
 // setRowVM is one setting.
@@ -105,6 +136,7 @@ func (h *Handler) callSettings(ctx context.Context, conv *psmithv1.Conversation,
 			provCS, modelCS = e.GetProvider().GetDefaultSettings(), e.GetModel().GetDefaultSettings()
 			provLabel = orName(e.GetProvider().GetLabel(), e.GetProvider().GetType())
 			provType = e.GetProvider().GetType()
+			vm.Cost = costRow(e, h.costSettings(ctx))
 		}
 	}
 	layers := []layer{

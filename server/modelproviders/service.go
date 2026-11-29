@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -904,9 +905,31 @@ func (s *Service) UpdateUserModel(ctx context.Context, req *connect.Request[psmi
 		params.DefaultSettings = raw
 	}
 
+	// Validated before any write so a bad threshold cannot leave the
+	// rest of the request half applied.
+	setCostWarning := req.Msg.ClearCostWarningUsd || req.Msg.CostWarningUsd != nil
+	var costWarning *float64
+	if !req.Msg.ClearCostWarningUsd && req.Msg.CostWarningUsd != nil {
+		v := req.Msg.GetCostWarningUsd()
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("cost_warning_usd must be > 0, got %g", v))
+		}
+		costWarning = &v
+	}
+
 	written, err := s.queries.UpsertUserModel(ctx, params)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if setCostWarning {
+		written, err = s.queries.SetUserModelCostWarning(ctx, store.SetUserModelCostWarningParams{
+			UserModelProviderID: row.ID,
+			ModelID:             existing.ModelID,
+			CostWarningUsd:      costWarning,
+		})
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
 	}
 	s.publishProviderEvent(ctx, row.UserID, row.ID, events.ProviderChangeUpdated)
 	return connect.NewResponse(&psmithv1.UpdateUserModelResponse{

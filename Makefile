@@ -65,15 +65,18 @@ swift-test-l1:
 # fails on diff. NSHostingView's `cacheDisplay(in:to:)` doesn't capture
 # Liquid Glass / Metal effects; baselines therefore record text + layout
 # structure (which is where most regressions land anyway).
+# --no-parallel: the event tests drive offscreen windows with real events,
+# and suites doing that side by side interfere (the row-rename and
+# compress-drag tests fail in a parallel run and pass alone).
 swift-test-l2:
-	cd clients/psmithd-mac && swift test --filter PsmithMacSnapshotTests
+	cd clients/psmithd-mac && swift test --no-parallel --filter PsmithMacSnapshotTests
 
 # Re-baseline after intentional UI changes — sets the pointfreeco
 # RECORD_SNAPSHOTS env var so every assertion writes its current output
 # to disk (overwriting committed PNGs). Review the diff in git before
 # committing.
 swift-test-l2-record:
-	cd clients/psmithd-mac && RECORD_SNAPSHOTS=1 swift test --filter PsmithMacSnapshotTests
+	cd clients/psmithd-mac && RECORD_SNAPSHOTS=1 swift test --no-parallel --filter PsmithMacSnapshotTests
 
 # Run all swift tests — L1 (behavior) + L2 (layout snapshots).
 swift-test: swift-test-l1 swift-test-l2

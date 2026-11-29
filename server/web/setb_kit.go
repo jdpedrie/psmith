@@ -37,6 +37,9 @@ type sbConfirmVM struct {
 	// InForm renders the open state's button as a formaction on the page's
 	// own form, since a form can't nest in another.
 	InForm bool
+	// Disabled draws the closed row's action as unavailable: no link, and
+	// aria-disabled for the reader.
+	Disabled bool
 }
 
 func selectedValue(opts []sbOpt) string {

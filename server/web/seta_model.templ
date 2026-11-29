@@ -25,6 +25,23 @@ type modelPageVM struct {
 	EffortPrev                 string // set when the page arrives with effort dirty
 	Dirty                      int
 	Error                      string
+	Cost                       modelCostVM
+}
+
+// modelCostVM is the model page's Cost warning row: the global level as it
+// resolves for this model, or the model's own amount.
+type modelCostVM struct {
+	Custom bool   // the model sets its own amount
+	Amount string // the custom field: "$0.05", or what was typed
+	// Global is what "Use global" comes to for this model ("$0.50"), and
+	// Source says why ("10% of input price"). Global is empty when a
+	// share has no input price to work on.
+	Global, Source string
+	// Was is the saved choice, as the "Changed from" hint names it: "Use
+	// global ($0.10)" or "$0.05".
+	Was string
+	// Changed draws the row as it looks with an unsaved change (fixtures).
+	Changed bool
 }
 
 type probeRowVM struct {
@@ -65,6 +82,8 @@ templ modelActions(m modelPageVM) {
 var saCapOpts = []saOpt{{"streaming", "Streaming"}, {"thinking", "Thinking"}, {"tool_use", "Tool use"}, {"vision", "Vision"}, {"prompt_caching", "Prompt caching"}, {"generates_images", "Makes images"}}
 var saModOpts = []saOpt{{"text", "Text"}, {"image", "Image"}, {"pdf", "PDF"}, {"audio", "Audio"}, {"video", "Video"}}
 
+// saLimitsRows are the limits and prices every model form shares. Children
+// land after the cache price row; the model page puts its cost warning there.
 templ saLimitsRows(cwin, out, in, outp, cr, cw, cutoff string, ph bool) {
 	<div class="grow">
 		<label for="mctx" class="lbl">Context window</label>
@@ -90,10 +109,47 @@ templ saLimitsRows(cwin, out, in, outp, cr, cw, cutoff string, ph bool) {
 		<input id="pcw" name="price_cache_write" aria-label="Cache write price" class="field price" inputmode="decimal" value={ cw } placeholder={ saPhIf(ph, "0.00") }/>
 		<span class="hint">USD per 1M tokens</span>
 	</div>
+	{ children... }
 	<div class="grow">
 		<label for="mcut" class="lbl">Knowledge cutoff</label>
 		<input id="mcut" name="knowledge_cutoff" type="date" class="field date" value={ cutoff }/>
 		<span class="hint">What it knows stops here</span>
+	</div>
+}
+
+// modelCostRow is the model's cost warning: follow the global level, or set
+// an amount of its own. Both halves are in the page and CSS shows the one
+// the radios pick (.cwrow), so the choice works without script; the save bar
+// commits it. The "Changed from" hints show while the row differs from what
+// was saved (settings-a.js, data-changed-from).
+templ modelCostRow(c modelCostVM) {
+	<div class="grow cwrow">
+		<span id="mcw" class="lbl">Cost warning</span>
+		<div class="seg" role="radiogroup" aria-labelledby="mcw">
+			<label>
+				<input type="radio" name="cost_warning" value="global" checked?={ !c.Custom }/>
+				Use global
+			</label>
+			<label>
+				<input type="radio" name="cost_warning" value="custom" checked?={ c.Custom }/>
+				Custom
+			</label>
+		</div>
+		<span class="cw-global">
+			if c.Global != "" {
+				<span class="cw-fig">{ c.Global }</span>
+				<span class="hint">{ c.Source + ", set in " }<a href="/settings/general">General</a></span>
+			} else {
+				<span class="hint">{ "No warning: " + c.Source + ", and this model has no input price. Set in " }<a href="/settings/general">General</a></span>
+			}
+			if c.Custom {
+				<span class="changed" data-changed-from="cost_warning" hidden?={ !c.Changed }>{ "Changed from " + c.Was }</span>
+			}
+		</span>
+		<span class="cw-custom">
+			<input id="mcwv" name="cost_warning_usd" aria-label="Cost warning amount" class={ "field", "price", templ.KV("is-changed", c.Changed && c.Custom) } inputmode="decimal" autocomplete="off" value={ c.Amount } placeholder={ orDefault(c.Global, "$0.50") } data-count-with="cost_warning"/>
+			<span class="changed" data-changed-from="cost_warning cost_warning_usd" hidden?={ !c.Changed }>{ "Changed from " + c.Was }</span>
+		</span>
 	</div>
 }
 
@@ -153,7 +209,9 @@ templ modelScreen(n snavVM, m modelPageVM) {
 					<section aria-labelledby="limits">
 						<h3 id="limits" class="sec-title">Limits and prices</h3>
 						<div class="group">
-							@saLimitsRows(m.Ctx, m.Out, m.In, m.OutP, m.CR, m.CW, m.Cutoff, false)
+							@saLimitsRows(m.Ctx, m.Out, m.In, m.OutP, m.CR, m.CW, m.Cutoff, false) {
+								@modelCostRow(m.Cost)
+							}
 						</div>
 					</section>
 					<section aria-labelledby="caps">

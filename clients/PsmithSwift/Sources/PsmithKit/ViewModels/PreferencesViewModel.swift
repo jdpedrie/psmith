@@ -36,10 +36,40 @@ public final class PreferencesViewModel {
     /// back if the write fails, since a settings control that snaps
     /// back after a round-trip reads as broken.
     public func setContextWarningTokens(_ tokens: Int32) async {
+        await write({ $0.contextWarningTokens = tokens }) {
+            try await $0.update(contextWarningTokens: tokens)
+        }
+    }
+
+    /// Share of the model's input price, or one fixed amount.
+    public func setCostWarningMode(_ mode: PsmithCostWarningMode) async {
+        await write({ $0.costWarningMode = mode }) {
+            try await $0.update(costWarningMode: mode)
+        }
+    }
+
+    /// Share mode's percent. The server refuses values outside (0, 1000].
+    public func setCostWarningSharePercent(_ percent: Double) async {
+        await write({ $0.costWarningSharePercent = percent }) {
+            try await $0.update(costWarningSharePercent: percent)
+        }
+    }
+
+    /// Fixed mode's threshold in USD. The server refuses values <= 0.
+    public func setCostWarningFixedUSD(_ usd: Double) async {
+        await write({ $0.costWarningFixedUSD = usd }) {
+            try await $0.update(costWarningFixedUSD: usd)
+        }
+    }
+
+    private func write(
+        _ optimistic: (inout PsmithUserPreferences) -> Void,
+        _ send: (PreferencesRepository) async throws -> PsmithUserPreferences
+    ) async {
         let previous = preferences
-        preferences.contextWarningTokens = tokens
+        optimistic(&preferences)
         do {
-            preferences = try await client.preferences.update(contextWarningTokens: tokens)
+            preferences = try await send(client.preferences)
             error = nil
         } catch {
             preferences = previous

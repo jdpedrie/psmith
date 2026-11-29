@@ -6,6 +6,7 @@ import "net/http"
 func (h *Handler) mountConversation(mux *http.ServeMux) {
 	mux.HandleFunc("GET /c/{id}", h.requireUser(h.handleConversation))
 	mux.HandleFunc("GET /c/{id}/partials/messages", h.requireUser(h.handleMessagesPartial))
+	mux.HandleFunc("GET /c/{id}/partials/cost", h.requireUser(h.handleCostPartial))
 	mux.HandleFunc("GET /c/{id}/head", h.requireUser(h.handleHead))
 	mux.HandleFunc("POST /c/{id}/rename", h.requireUser(h.handleRename))
 	mux.HandleFunc("POST /c/{id}/title/generate", h.requireUser(h.handleGenerateTitle))

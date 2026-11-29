@@ -2,8 +2,8 @@ import SwiftUI
 import PsmithKit
 import PsmithUI
 
-/// One model's own description (board SettingsModelDetail), or a new one
-/// added by hand. The form is the truth: saving writes back every field as
+/// One model's own description (boards SettingsModelDetail,
+/// ModelCostGlobal, ModelCostCustom), or a new one added by hand. The form is the truth: saving writes back every field as
 /// shown, and a blank number clears its column. Edits stage until the
 /// save bar commits them.
 struct ModelDetailScreen: View {
@@ -74,6 +74,8 @@ struct ModelDetailScreen: View {
                     pairRow("Input / output", $form.inputPrice, $form.outputPrice)
                     pairRow("Cache read / write", $form.cacheReadPrice, $form.cacheWritePrice)
                 }
+
+                costWarning
 
                 IKPageHead(text: "Capabilities")
                 chips(ModelForm.capabilityNames, isOn: { form.capabilities.contains($0) }) { form.toggleCapability($0) }
@@ -173,6 +175,77 @@ struct ModelDetailScreen: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 14).fill(IK.settingsGroup))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(IK.ring(0.05), lineWidth: 1))
+    }
+
+    /// What the global setting comes to for this model, from the input
+    /// price as the form shows it now.
+    private var globalCost: (amount: String, source: String)? {
+        CostThresholdText.global(app.preferences.preferences, inputPerMillion: form.double(form.inputPrice))
+    }
+
+    @ViewBuilder
+    private var costWarning: some View {
+        IKPageHead(text: "Cost warning")
+        IKGroup {
+            IKSSegmented(options: [(false, "Use global"), (true, "Custom")],
+                         selection: Binding(get: { form.costCustom }, set: { custom in
+                             guard custom != form.costCustom else { return }
+                             form.costCustom = custom
+                             // Custom starts from the amount it replaces.
+                             if custom, form.costAmount.trimmingCharacters(in: .whitespaces).isEmpty,
+                                let t = CostThreshold.resolve(preferences: app.preferences.preferences, modelOverrideUSD: nil,
+                                                              inputPerMillion: form.double(form.inputPrice)) {
+                                 form.costAmount = CostThresholdText.dollars(t.usd)
+                             }
+                         }))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            if form.costCustom {
+                IKRow(title: "Warn above") {
+                    CostAmountField(text: $form.costAmount, unit: .dollars, invalid: form.costInvalid,
+                                    placeholder: "0.50", label: "Amount in dollars")
+                }
+            } else {
+                IKRow(title: "Warn above") {
+                    // The figure and where it comes from stay whole; the
+                    // row's title gives way first.
+                    Text(globalCost.map { "\($0.amount) · \($0.source)" } ?? "No input price")
+                        .font(.system(size: 15)).foregroundStyle(IK.secondary).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .layoutPriority(1)
+                }
+            }
+        }
+        if form.costCustom {
+            if form.costInvalid && !form.costAmount.trimmingCharacters(in: .whitespaces).isEmpty {
+                IKSError(text: "Enter an amount above $0.")
+            }
+            IKPageNote(customCostNote, settings: true)
+        } else {
+            NavigationLink { SettingsGeneral() } label: {
+                (Text("Follows ") + Text("Settings, General").foregroundStyle(theme.accentInk)
+                    + Text(". Choose Custom to give this model its own amount."))
+                    .font(.system(size: 13))
+                    .ikLineHeight(13, 18)
+                    .foregroundStyle(IK.tertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(EdgeInsets(top: 6, leading: 4, bottom: 0, trailing: 4))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var customCostNote: String {
+        guard let g = globalCost else {
+            return "Only this model. Use global has nothing to go back to until this model has an input price."
+        }
+        switch app.preferences.preferences.costWarningMode {
+        case .share: return "Only this model. Use global goes back to \(g.amount), which is \(g.source.replacingOccurrences(of: "of input price", with: "of its input price"))."
+        case .fixed: return "Only this model. Use global goes back to \(g.amount), the fixed amount for every model."
+        }
     }
 
     private var callSettingsLink: some View {
@@ -301,6 +374,7 @@ struct ModelDetailScreen: View {
                     modalities: form.modalityList, capabilities: form.capabilityValue,
                     knowledgeCutoff: form.cutoffString, clearKnowledgeCutoff: !form.cutoffOn,
                     defaultSettings: form.defaults)
+                try await saveCostWarning()
                 baseline = form
             } else {
                 _ = try await app.providers.addManualModel(
@@ -309,12 +383,23 @@ struct ModelDetailScreen: View {
                     maxOutputTokens: form.int(form.maxOutput), pricing: form.pricing, modalities: form.modalityList,
                     capabilities: form.capabilityValue, knowledgeCutoff: form.cutoffString,
                     defaultSettings: form.defaults.isEmpty ? nil : form.defaults)
+                try await saveCostWarning()
                 dismiss()
             }
             await app.providers.selectProvider(provider.id)
         } catch {
             self.error = PsmithError.display(error)
         }
+    }
+
+    /// The override has its own write: the full update carries the
+    /// stored value through untouched.
+    private func saveCostWarning() async throws {
+        let usd = form.costWarningUSD
+        guard usd != baseline.costWarningUSD else { return }
+        _ = try await app.providers.setModelCostWarning(
+            providerID: provider.id, modelID: form.modelID.trimmingCharacters(in: .whitespaces), usd: usd)
+        NotificationCenter.default.post(name: .psmithCostThresholdChanged, object: nil)
     }
 
     private func refresh(_ m: PsmithUserModel) async {
@@ -354,6 +439,9 @@ struct ModelForm: Equatable {
     var cutoffOn = false
     var cutoff = Date()
     var defaults = PsmithCallSettings()
+    /// The model's own cost warning: off follows the global setting.
+    var costCustom = false
+    var costAmount = ""
     /// Carried through untouched: the form has no tier editor, and the server
     /// replaces pricing as a block.
     var tiers: [PsmithPricingTier] = []
@@ -379,7 +467,24 @@ struct ModelForm: Equatable {
         if let c = m.knowledgeCutoff.flatMap(Self.parseCutoff) { cutoffOn = true; cutoff = c }
         defaults = m.defaultSettings ?? PsmithCallSettings()
         tiers = m.pricing?.tiers ?? []
+        if let usd = m.costWarningUSD {
+            costCustom = true
+            costAmount = CostThresholdText.dollars(usd)
+        }
     }
+
+    /// The override to store: nil follows the global setting.
+    var costWarningUSD: Double? {
+        guard costCustom, let v = CostThresholdText.parse(costAmount), CostThresholdText.validAmount(v) else { return nil }
+        return v
+    }
+
+    /// One change however it was made: the override's value, with a
+    /// custom amount that isn't valid yet standing apart from all of them.
+    fileprivate var costChangeKey: Double? { costCustom ? (costWarningUSD ?? -1) : nil }
+
+    /// Custom with nothing above zero typed.
+    var costInvalid: Bool { costCustom && costWarningUSD == nil }
 
     static func capabilitySet(_ c: PsmithModelCapabilities) -> Set<String> {
         var s: Set<String> = []
@@ -420,7 +525,7 @@ struct ModelForm: Equatable {
         return out
     }
 
-    var canSave: Bool { !blank(modelID) && invalid.isEmpty }
+    var canSave: Bool { !blank(modelID) && invalid.isEmpty && !costInvalid }
 
     func changes(from b: ModelForm) -> Int {
         var n = 0
@@ -429,6 +534,7 @@ struct ModelForm: Equatable {
             (inputPrice, b.inputPrice), (outputPrice, b.outputPrice), (cacheReadPrice, b.cacheReadPrice),
             (cacheWritePrice, b.cacheWritePrice), (capabilities, b.capabilities), (modalities, b.modalities),
             (cutoffOn, b.cutoffOn), (cutoffOn ? cutoffString : nil, b.cutoffOn ? b.cutoffString : nil),
+            (costChangeKey, b.costChangeKey),
         ]
         for (x, y) in pairs where x != y { n += 1 }
         return n + IKCallSettingsDiff.count(defaults, b.defaults)

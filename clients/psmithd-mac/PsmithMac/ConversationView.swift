@@ -155,6 +155,7 @@ struct ConversationBody: View {
     @Environment(ConversationsModel.self) private var convos
     @Environment(Navigator.self) private var navigator
     @Environment(\.theme) private var theme
+    @Environment(\.preferencesPreview) private var preferencesPreview
 
     /// Bumped to move keyboard focus into the composer: on entry and on
     /// every conversation switch.
@@ -274,6 +275,9 @@ struct ConversationBody: View {
             navigator.page = nil
             composerFocusRequest += 1
         }
+        .onReceive(NotificationCenter.default.publisher(for: .costThresholdChanged)) { _ in
+            Task { await model.refreshCostForecast() }
+        }
     }
 
     private func openInspector(_ tab: InspectorTab) {
@@ -324,39 +328,14 @@ struct ConversationBody: View {
         .disabled(model.selectableModels.isEmpty)
     }
 
-    /// The context's size, always: a power user wants the number. Past
-    /// the user's threshold it turns amber, near the model's own window
-    /// red. Opens the inspector's context tab, where the remedy is.
+    /// The context's size, always: a power user wants the number. The
+    /// ring fills toward the user's warning level and the chip takes the
+    /// meter's colour. Opens the inspector's context tab, where the
+    /// remedy is.
     private func contextButton(_ tokens: Int32) -> some View {
-        let warning = model.contextWarning(threshold: app.preferences.preferences.contextWarningTokens)
-        let tint: Color = switch warning {
-        case .nearWindow: SK.red
-        case .overThreshold: SK.orange
-        case nil: SK.secondary
-        }
-        return Button {
+        let level = (preferencesPreview ?? app.preferences.preferences).contextWarningTokens
+        return ContextChip(tokens: tokens, meter: model.contextMeter(warningLevel: level), hasLevel: level > 0) {
             openInspector(.context)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "gauge.with.needle").font(.system(size: 11.5, weight: .medium))
-                Text(ContextWarning.compact(tokens)).sk(12.5, tint, weight: warning == nil ? .medium : .semibold).monospacedDigit()
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(warning.map(contextChipHelp) ?? "Context: \(tokens.formatted()) tokens")
-        .accessibilityLabel("Context \(ContextWarning.compact(tokens))")
-    }
-
-    private func contextChipHelp(_ warning: ContextWarning) -> String {
-        switch warning {
-        case .overThreshold(let t):
-            return "Context is \(t.formatted()) tokens, past your warning level. Click for the context inspector, where you can compress."
-        case .nearWindow(let t, let w):
-            return "Context is \(t.formatted()) of the model's \(w.formatted()) tokens. Click for the context inspector, where you can compress."
         }
     }
 
@@ -745,6 +724,7 @@ struct ConversationBody: View {
                             .sk(11.5, SK.tertiary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
+                        ComposerCostLabel(model: model)
                         sendOrStopButton
                     }
                     .padding(.top, 10)

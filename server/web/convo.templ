@@ -69,8 +69,8 @@ templ convHead(c convVM) {
 				}
 				@icon("caret")
 			</a>
-			<a class={ "gauge", c.Gauge.State } href={ templ.SafeURL("/c/" + c.ID + "?tab=context") } aria-label={ gaugeLabel(c.Gauge) }>
-				@icon("gauge")
+			<a class={ "gauge", c.Gauge.Ring } href={ templ.SafeURL("/c/" + c.ID + "?tab=context") } aria-label={ gaugeLabel(c.Gauge) }>
+				@gaugeRing(c.Gauge.Fill)
 				{ c.Gauge.Label }
 			</a>
 			<button class="insp-toggle" type="button" data-key="i" data-toggle-inspector aria-pressed={ strconv.FormatBool(c.ShowInsp) } aria-label={ inspLabel(c.ShowInsp) }>
@@ -137,18 +137,48 @@ templ renameHead(c convVM) {
 	</header>
 }
 
+// gaugeRing is the header's context meter: a track, and an arc over it for
+// the share of the warning level in use. Full is a closed circle, so the
+// round caps of an arc don't leave a seam.
+templ gaugeRing(fill float64) {
+	<svg class="ring" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+		<circle class="ring-track" cx="8" cy="8" r="6.6" stroke-width="2.2"></circle>
+		if fill >= 1 {
+			<circle class="ring-fill" cx="8" cy="8" r="6.6" stroke-width="2.2"></circle>
+		} else if fill > 0 {
+			<circle class="ring-fill" cx="8" cy="8" r="6.6" stroke-width="2.2" stroke-linecap="round" stroke-dasharray={ ringDash(fill) } transform="rotate(-90 8 8)"></circle>
+		}
+	</svg>
+}
+
+// ringCircumference is 2πr for the ring's r of 6.6.
+const ringCircumference = 41.47
+
+func ringDash(fill float64) string {
+	return fmt.Sprintf("%.2f %.2f", fill*ringCircumference, ringCircumference)
+}
+
 func gaugeLabel(g gaugeVM) string {
-	s := fmt.Sprintf("Context %s tokens", g.Label)
-	if g.Window > 0 {
-		s += " of " + abbrevTokens(int32(g.Window))
-	}
-	switch g.State {
-	case "warn":
+	s := "Context " + spokenTokens(g.Tokens) + " tokens"
+	switch {
+	case g.Ring == "over":
 		s += ", past your warning level"
-	case "over":
-		s += ", nearly full"
+	case g.Warn > 0:
+		s += fmt.Sprintf(", %d%% of your warning level", g.Tokens*100/g.Warn)
 	}
-	return s
+	return s + ". Open context details"
+}
+
+// spokenTokens reads a count the way the gauge abbreviates it, in words a
+// screen reader says right: "93 thousand" for the gauge's "93k".
+func spokenTokens(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0") + " million"
+	case n >= 1_000:
+		return fmt.Sprintf("%d thousand", n/1_000)
+	}
+	return fmt.Sprint(n)
 }
 
 func inspLabel(open bool) string {
@@ -1153,6 +1183,9 @@ templ composer2(c convVM) {
 				}
 				<span class="h-off">{ "Not connected. We hold it and send when " + orDefault(c.Host, "the server") + " is back." }</span>
 			</span>
+			if c.Cost.Refresh != "" {
+				@costLabel(c.Cost.unlessLive(c.RunID != ""))
+			}
 			<button class="stop-btn" type="button" data-stop={ "/c/" + c.ID + "/stop" } aria-label="Stop reply"><i></i><span>Stop</span></button>
 			<button class="send-btn csend" type="submit" aria-label="Send">
 				<span class="lbl">Send</span>
@@ -1161,6 +1194,32 @@ templ composer2(c convVM) {
 			</button>
 		</div>
 	</form>
+}
+
+// costLabel is the composer's cost warning: one line of orange ink between
+// the keyboard hint and Send. The element is always there, hidden when
+// nothing warns, so a refresh has somewhere to land and the row keeps its
+// height. Two spans carry the two widths' forms (CSS shows one): the full
+// sentence with the arithmetic as its tooltip, and at phone width the amount
+// alone with the sentence as its label. data-expires and the data-cold-*
+// attributes are what conv.js flips to when the cache runs out.
+templ costLabel(l costLabelVM) {
+	<span
+		id="cost-label"
+		class="cost-label"
+		hidden?={ !l.Show }
+		data-refresh={ l.Refresh }
+		if l.ExpiresMs > 0 {
+			data-expires={ strconv.FormatInt(l.ExpiresMs, 10) }
+			data-cold-full={ l.Cold.Full }
+			data-cold-short={ l.Cold.Short }
+			data-cold-title={ l.Cold.Title }
+			data-cold-aria={ l.Cold.Aria }
+		}
+	>
+		<span class="cl-full" role="status" title={ l.Now.Title }>{ l.Now.Full }</span>
+		<span class="cl-short" role="status" aria-label={ l.Now.Aria } title={ l.Now.Aria }>{ l.Now.Short }</span>
+	</span>
 }
 
 func uploadingHint(n int) string {

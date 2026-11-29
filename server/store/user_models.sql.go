@@ -29,7 +29,7 @@ func (q *Queries) DeleteUserModel(ctx context.Context, arg DeleteUserModelParams
 }
 
 const getEnabledUserModel = `-- name: GetEnabledUserModel :one
-SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled FROM user_models
+SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd FROM user_models
 WHERE user_model_provider_id = $1 AND model_id = $2 AND enabled
 `
 
@@ -61,12 +61,13 @@ func (q *Queries) GetEnabledUserModel(ctx context.Context, arg GetEnabledUserMod
 		&i.Favorite,
 		&i.PricingTiers,
 		&i.Enabled,
+		&i.CostWarningUsd,
 	)
 	return i, err
 }
 
 const getUserModel = `-- name: GetUserModel :one
-SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled FROM user_models
+SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd FROM user_models
 WHERE user_model_provider_id = $1 AND model_id = $2
 `
 
@@ -101,12 +102,13 @@ func (q *Queries) GetUserModel(ctx context.Context, arg GetUserModelParams) (Use
 		&i.Favorite,
 		&i.PricingTiers,
 		&i.Enabled,
+		&i.CostWarningUsd,
 	)
 	return i, err
 }
 
 const listUserModelsByProvider = `-- name: ListUserModelsByProvider :many
-SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled FROM user_models
+SELECT user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd FROM user_models
 WHERE user_model_provider_id = $1
 ORDER BY model_id
 `
@@ -143,6 +145,7 @@ func (q *Queries) ListUserModelsByProvider(ctx context.Context, userModelProvide
 			&i.Favorite,
 			&i.PricingTiers,
 			&i.Enabled,
+			&i.CostWarningUsd,
 		); err != nil {
 			return nil, err
 		}
@@ -155,7 +158,7 @@ func (q *Queries) ListUserModelsByProvider(ctx context.Context, userModelProvide
 }
 
 const listUserModelsByUser = `-- name: ListUserModelsByUser :many
-SELECT um.user_model_provider_id, um.model_id, um.display_name, um.context_window, um.max_output_tokens, um.input_price_per_million, um.output_price_per_million, um.cache_read_per_million, um.cache_write_per_million, um.knowledge_cutoff, um.modalities, um.capabilities, um.default_settings, um.metadata_source, um.metadata_snapshot_at, um.enabled_at, um.favorite, um.pricing_tiers, um.enabled
+SELECT um.user_model_provider_id, um.model_id, um.display_name, um.context_window, um.max_output_tokens, um.input_price_per_million, um.output_price_per_million, um.cache_read_per_million, um.cache_write_per_million, um.knowledge_cutoff, um.modalities, um.capabilities, um.default_settings, um.metadata_source, um.metadata_snapshot_at, um.enabled_at, um.favorite, um.pricing_tiers, um.enabled, um.cost_warning_usd
 FROM user_models um
 JOIN user_model_providers ump ON ump.id = um.user_model_provider_id
 WHERE ump.user_id = $1 AND um.enabled
@@ -191,6 +194,7 @@ func (q *Queries) ListUserModelsByUser(ctx context.Context, userID uuid.UUID) ([
 			&i.Favorite,
 			&i.PricingTiers,
 			&i.Enabled,
+			&i.CostWarningUsd,
 		); err != nil {
 			return nil, err
 		}
@@ -202,11 +206,55 @@ func (q *Queries) ListUserModelsByUser(ctx context.Context, userID uuid.UUID) ([
 	return items, nil
 }
 
+const setUserModelCostWarning = `-- name: SetUserModelCostWarning :one
+UPDATE user_models
+SET cost_warning_usd = $3
+WHERE user_model_provider_id = $1 AND model_id = $2
+RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd
+`
+
+type SetUserModelCostWarningParams struct {
+	UserModelProviderID uuid.UUID
+	ModelID             string
+	CostWarningUsd      *float64
+}
+
+// The per-model cost warning threshold. NULL clears it, so the user's
+// global threshold applies again. Not in UpsertUserModel's update set:
+// a metadata refresh must not wipe a setting the catalog never carried.
+func (q *Queries) SetUserModelCostWarning(ctx context.Context, arg SetUserModelCostWarningParams) (UserModel, error) {
+	row := q.db.QueryRow(ctx, setUserModelCostWarning, arg.UserModelProviderID, arg.ModelID, arg.CostWarningUsd)
+	var i UserModel
+	err := row.Scan(
+		&i.UserModelProviderID,
+		&i.ModelID,
+		&i.DisplayName,
+		&i.ContextWindow,
+		&i.MaxOutputTokens,
+		&i.InputPricePerMillion,
+		&i.OutputPricePerMillion,
+		&i.CacheReadPerMillion,
+		&i.CacheWritePerMillion,
+		&i.KnowledgeCutoff,
+		&i.Modalities,
+		&i.Capabilities,
+		&i.DefaultSettings,
+		&i.MetadataSource,
+		&i.MetadataSnapshotAt,
+		&i.EnabledAt,
+		&i.Favorite,
+		&i.PricingTiers,
+		&i.Enabled,
+		&i.CostWarningUsd,
+	)
+	return i, err
+}
+
 const setUserModelEnabled = `-- name: SetUserModelEnabled :one
 UPDATE user_models
 SET enabled = $3
 WHERE user_model_provider_id = $1 AND model_id = $2
-RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled
+RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd
 `
 
 type SetUserModelEnabledParams struct {
@@ -240,6 +288,7 @@ func (q *Queries) SetUserModelEnabled(ctx context.Context, arg SetUserModelEnabl
 		&i.Favorite,
 		&i.PricingTiers,
 		&i.Enabled,
+		&i.CostWarningUsd,
 	)
 	return i, err
 }
@@ -265,7 +314,7 @@ const updateUserModelCapabilities = `-- name: UpdateUserModelCapabilities :one
 UPDATE user_models
 SET capabilities = $3
 WHERE user_model_provider_id = $1 AND model_id = $2
-RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled
+RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd
 `
 
 type UpdateUserModelCapabilitiesParams struct {
@@ -300,6 +349,7 @@ func (q *Queries) UpdateUserModelCapabilities(ctx context.Context, arg UpdateUse
 		&i.Favorite,
 		&i.PricingTiers,
 		&i.Enabled,
+		&i.CostWarningUsd,
 	)
 	return i, err
 }
@@ -349,7 +399,7 @@ ON CONFLICT (user_model_provider_id, model_id) DO UPDATE SET
     metadata_source           = EXCLUDED.metadata_source,
     metadata_snapshot_at      = EXCLUDED.metadata_snapshot_at,
     pricing_tiers             = EXCLUDED.pricing_tiers
-RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled
+RETURNING user_model_provider_id, model_id, display_name, context_window, max_output_tokens, input_price_per_million, output_price_per_million, cache_read_per_million, cache_write_per_million, knowledge_cutoff, modalities, capabilities, default_settings, metadata_source, metadata_snapshot_at, enabled_at, favorite, pricing_tiers, enabled, cost_warning_usd
 `
 
 type UpsertUserModelParams struct {
@@ -411,6 +461,7 @@ func (q *Queries) UpsertUserModel(ctx context.Context, arg UpsertUserModelParams
 		&i.Favorite,
 		&i.PricingTiers,
 		&i.Enabled,
+		&i.CostWarningUsd,
 	)
 	return i, err
 }

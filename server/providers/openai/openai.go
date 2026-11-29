@@ -137,6 +137,22 @@ func isOfficialOpenAIBaseURL(baseURL string) bool {
 	return strings.Contains(low, "api.openai.com")
 }
 
+// IsOfficialEndpoint reports whether a stored config blob resolves to
+// OpenAI's own API, after preset defaults. Callers outside the driver
+// use it to tell OpenAI's documented behaviour (prompt cache retention,
+// for one) from that of the many endpoints that only share its wire
+// format. An unparseable blob is not official.
+func IsOfficialEndpoint(configBytes []byte) bool {
+	var cfg Config
+	if err := json.Unmarshal(configBytes, &cfg); err != nil {
+		return false
+	}
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = PresetByID(cfg.PresetID).BaseURL
+	}
+	return isOfficialOpenAIBaseURL(cfg.BaseURL)
+}
+
 // ForceResponsesAPIForTest is a testing-only escape hatch. The routing
 // rule in New() forces non-OpenAI base URLs to chat-completions, but
 // httptest base URLs are localhost — so package-external tests that

@@ -1762,9 +1762,15 @@ type UserModel struct {
 	// empirically discovered via cmd/discover-constraints. Sparse: any
 	// field left empty means "no known constraint" — UI offers the full
 	// range and reactively renders any upstream rejection inline.
-	Constraints   *ModelConstraints `protobuf:"bytes,15,opt,name=constraints,proto3,oneof" json:"constraints,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Constraints *ModelConstraints `protobuf:"bytes,15,opt,name=constraints,proto3,oneof" json:"constraints,omitempty"`
+	// Per-model cost warning threshold in USD. Set, it replaces the
+	// user's global threshold (UserPreferences.cost_warning_*) for sends
+	// to this model. Unset means the global threshold applies. > 0.
+	// Survives a metadata refresh: it is the user's own setting, not
+	// catalog data.
+	CostWarningUsd *float64 `protobuf:"fixed64,16,opt,name=cost_warning_usd,json=costWarningUsd,proto3,oneof" json:"cost_warning_usd,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UserModel) Reset() {
@@ -1900,6 +1906,13 @@ func (x *UserModel) GetConstraints() *ModelConstraints {
 		return x.Constraints
 	}
 	return nil
+}
+
+func (x *UserModel) GetCostWarningUsd() float64 {
+	if x != nil && x.CostWarningUsd != nil {
+		return *x.CostWarningUsd
+	}
+	return 0
 }
 
 // ModelConstraints carries per-model UI guardrails for CallSettings.
@@ -4747,7 +4760,7 @@ const file_psmith_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"\b_pricingB\x13\n" +
 	"\x11_knowledge_cutoffB\x0f\n" +
-	"\r_capabilities\"\xa0\a\n" +
+	"\r_capabilities\"\xe4\a\n" +
 	"\tUserModel\x123\n" +
 	"\x16user_model_provider_id\x18\x01 \x01(\tR\x13userModelProviderId\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12!\n" +
@@ -4767,7 +4780,8 @@ const file_psmith_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"enabled_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tenabledAt\x12\x1a\n" +
 	"\bfavorite\x18\x0e \x01(\bR\bfavorite\x12B\n" +
-	"\vconstraints\x18\x0f \x01(\v2\x1b.psmith.v1.ModelConstraintsH\x06R\vconstraints\x88\x01\x01B\x11\n" +
+	"\vconstraints\x18\x0f \x01(\v2\x1b.psmith.v1.ModelConstraintsH\x06R\vconstraints\x88\x01\x01\x12-\n" +
+	"\x10cost_warning_usd\x18\x10 \x01(\x01H\aR\x0ecostWarningUsd\x88\x01\x01B\x11\n" +
 	"\x0f_context_windowB\x14\n" +
 	"\x12_max_output_tokensB\n" +
 	"\n" +
@@ -4775,7 +4789,8 @@ const file_psmith_v1_types_proto_rawDesc = "" +
 	"\x11_knowledge_cutoffB\x0f\n" +
 	"\r_capabilitiesB\x13\n" +
 	"\x11_default_settingsB\x0e\n" +
-	"\f_constraints\"}\n" +
+	"\f_constraintsB\x13\n" +
+	"\x11_cost_warning_usd\"}\n" +
 	"\x10ModelConstraints\x127\n" +
 	"\vtemperature\x18\x01 \x01(\v2\x10.psmith.v1.RangeH\x00R\vtemperature\x88\x01\x01\x12 \n" +
 	"\vunsupported\x18\x02 \x03(\tR\vunsupportedB\x0e\n" +

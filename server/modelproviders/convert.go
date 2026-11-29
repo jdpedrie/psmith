@@ -96,6 +96,7 @@ func storeUserModelToProto(m store.UserModel, providerType string) *psmithv1.Use
 		MetadataSnapshotAt:  timestamppb.New(m.MetadataSnapshotAt),
 		EnabledAt:           timestamppb.New(m.EnabledAt),
 		Favorite:            m.Favorite,
+		CostWarningUsd:      m.CostWarningUsd,
 	}
 	if pricing := pricingFromCols(m.InputPricePerMillion, m.OutputPricePerMillion, m.CacheReadPerMillion, m.CacheWritePerMillion); pricing != nil {
 		pricing.Tiers = pricingTiersFromJSON(m.PricingTiers)

@@ -714,6 +714,23 @@ public nonisolated struct Psmith_V1_UpdateUserModelRequest: @unchecked Sendable 
     set {_uniqueStorage()._clearKnowledgeCutoff_p = newValue}
   }
 
+  /// Per-model cost warning threshold in USD (> 0). Unset leaves the
+  /// column alone; clear_cost_warning_usd reverts it to NULL so the
+  /// global threshold applies again.
+  public var costWarningUsd: Double {
+    get {_storage._costWarningUsd ?? 0}
+    set {_uniqueStorage()._costWarningUsd = newValue}
+  }
+  /// Returns true if `costWarningUsd` has been explicitly set.
+  public var hasCostWarningUsd: Bool {_storage._costWarningUsd != nil}
+  /// Clears the value of `costWarningUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearCostWarningUsd() {_uniqueStorage()._costWarningUsd = nil}
+
+  public var clearCostWarningUsd_p: Bool {
+    get {_storage._clearCostWarningUsd_p}
+    set {_uniqueStorage()._clearCostWarningUsd_p = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2270,7 +2287,7 @@ nonisolated extension Psmith_V1_ToggleUserModelFavoriteResponse: SwiftProtobuf.M
 
 nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateUserModelRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_model_provider_id\0\u{3}model_id\0\u{3}default_settings\0\u{3}display_name\0\u{3}context_window\0\u{3}max_output_tokens\0\u{1}pricing\0\u{3}update_modalities\0\u{1}modalities\0\u{1}capabilities\0\u{3}knowledge_cutoff\0\u{3}clear_context_window\0\u{3}clear_max_output_tokens\0\u{3}clear_knowledge_cutoff\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_model_provider_id\0\u{3}model_id\0\u{3}default_settings\0\u{3}display_name\0\u{3}context_window\0\u{3}max_output_tokens\0\u{1}pricing\0\u{3}update_modalities\0\u{1}modalities\0\u{1}capabilities\0\u{3}knowledge_cutoff\0\u{3}clear_context_window\0\u{3}clear_max_output_tokens\0\u{3}clear_knowledge_cutoff\0\u{3}cost_warning_usd\0\u{3}clear_cost_warning_usd\0")
 
   fileprivate class _StorageClass {
     var _userModelProviderID: String = String()
@@ -2287,6 +2304,8 @@ nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, S
     var _clearContextWindow_p: Bool = false
     var _clearMaxOutputTokens_p: Bool = false
     var _clearKnowledgeCutoff_p: Bool = false
+    var _costWarningUsd: Double? = nil
+    var _clearCostWarningUsd_p: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -2311,6 +2330,8 @@ nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, S
       _clearContextWindow_p = source._clearContextWindow_p
       _clearMaxOutputTokens_p = source._clearMaxOutputTokens_p
       _clearKnowledgeCutoff_p = source._clearKnowledgeCutoff_p
+      _costWarningUsd = source._costWarningUsd
+      _clearCostWarningUsd_p = source._clearCostWarningUsd_p
     }
   }
 
@@ -2343,6 +2364,8 @@ nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, S
         case 12: try { try decoder.decodeSingularBoolField(value: &_storage._clearContextWindow_p) }()
         case 13: try { try decoder.decodeSingularBoolField(value: &_storage._clearMaxOutputTokens_p) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._clearKnowledgeCutoff_p) }()
+        case 15: try { try decoder.decodeSingularDoubleField(value: &_storage._costWarningUsd) }()
+        case 16: try { try decoder.decodeSingularBoolField(value: &_storage._clearCostWarningUsd_p) }()
         default: break
         }
       }
@@ -2397,6 +2420,12 @@ nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, S
       if _storage._clearKnowledgeCutoff_p != false {
         try visitor.visitSingularBoolField(value: _storage._clearKnowledgeCutoff_p, fieldNumber: 14)
       }
+      try { if let v = _storage._costWarningUsd {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 15)
+      } }()
+      if _storage._clearCostWarningUsd_p != false {
+        try visitor.visitSingularBoolField(value: _storage._clearCostWarningUsd_p, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2420,6 +2449,8 @@ nonisolated extension Psmith_V1_UpdateUserModelRequest: SwiftProtobuf.Message, S
         if _storage._clearContextWindow_p != rhs_storage._clearContextWindow_p {return false}
         if _storage._clearMaxOutputTokens_p != rhs_storage._clearMaxOutputTokens_p {return false}
         if _storage._clearKnowledgeCutoff_p != rhs_storage._clearKnowledgeCutoff_p {return false}
+        if _storage._costWarningUsd != rhs_storage._costWarningUsd {return false}
+        if _storage._clearCostWarningUsd_p != rhs_storage._clearCostWarningUsd_p {return false}
         return true
       }
       if !storagesAreEqual {return false}

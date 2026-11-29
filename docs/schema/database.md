@@ -74,6 +74,7 @@ pgvector is the only required extension, used by `messages.embedding`. It is not
 | 00054 | user_preferences | `user_preferences` (per-user singleton): `context_warning_tokens`. |
 | 00056 | user_model_enabled | `user_models.enabled` (NOT NULL default true). Turning a hand-added model off keeps its row with `enabled = false`. |
 | 00058 | embedding_any_dimension | `messages.embedding` becomes an untyped `vector` so the dimension can be a per-user setting; the HNSW index is dropped and search is an exact scan. Rewrites `messages`. Down clears vectors that aren't 768 long. |
+| 00059 | cost_warning | `user_preferences.cost_warning_mode` / `cost_warning_share_percent` / `cost_warning_fixed_usd` (the global cost warning threshold), `user_models.cost_warning_usd` (the per-model override), `contexts.history_edited_at` (stamped by message edits and deletes, read by the cost forecast). |
 
 Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dropped in 00017), `gemini_caches` (dropped in 00020), `harness_sessions` (dropped in 00052).
 
@@ -91,7 +92,7 @@ Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dro
 
 **user_model_providers** — `id` PK; `user_id` FK ON DELETE CASCADE; `type` (driver name); `label`; `config` JSONB nullable; `default_settings` JSONB nullable; `config_encrypted` BYTEA nullable; timestamps. Unique on `(user_id, type, label)`. Index on `user_id`. The plaintext `config` was relaxed to nullable when `config_encrypted` arrived; encrypted deployments store the blob in `config_encrypted`.
 
-**user_models** — composite PK `(user_model_provider_id, model_id)`; FK to the provider ON DELETE CASCADE; `display_name`; `context_window`, `max_output_tokens` nullable; four pricing columns (`input_price_per_million`, `output_price_per_million`, `cache_read_per_million`, `cache_write_per_million`); `knowledge_cutoff` DATE; `modalities` TEXT[]; `capabilities` JSONB; `default_settings` JSONB; `metadata_source` CHECK in (`catalog`, `driver`, `manual`); `metadata_snapshot_at`; `enabled_at`; `favorite`; `enabled` (NOT NULL default true; only manual rows are ever false, see [providers](../design/providers.md#enabled-models)). This row is the user-owned metadata snapshot. It is deliberately not foreign-keyed to any catalog table.
+**user_models** — composite PK `(user_model_provider_id, model_id)`; FK to the provider ON DELETE CASCADE; `display_name`; `context_window`, `max_output_tokens` nullable; four pricing columns (`input_price_per_million`, `output_price_per_million`, `cache_read_per_million`, `cache_write_per_million`); `knowledge_cutoff` DATE; `modalities` TEXT[]; `capabilities` JSONB; `default_settings` JSONB; `metadata_source` CHECK in (`catalog`, `driver`, `manual`); `metadata_snapshot_at`; `enabled_at`; `favorite`; `enabled` (NOT NULL default true; only manual rows are ever false, see [providers](../design/providers.md#enabled-models)); `cost_warning_usd` DOUBLE PRECISION nullable (CHECK > 0; the per-model cost warning threshold, NULL means the global one applies; left alone by metadata refresh). This row is the user-owned metadata snapshot. It is deliberately not foreign-keyed to any catalog table.
 
 ### Profiles
 
@@ -101,7 +102,7 @@ Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dro
 
 **conversations** — `id` PK; `user_id` FK ON DELETE CASCADE; `profile_id` FK (NO ACTION); `title` nullable; `settings` JSONB nullable; timestamps. Index on `user_id`.
 
-**contexts** — `id` PK; `conversation_id` FK ON DELETE CASCADE; `parent_context_id` self-FK (NO ACTION, the context this was compressed from); `context_activation_time` (newest wins for "active"); `created_at`; `current_leaf_message_id` FK to messages ON DELETE SET NULL; `title` nullable. Index on `(conversation_id, context_activation_time DESC)`.
+**contexts** — `id` PK; `conversation_id` FK ON DELETE CASCADE; `parent_context_id` self-FK (NO ACTION, the context this was compressed from); `context_activation_time` (newest wins for "active"); `created_at`; `current_leaf_message_id` FK to messages ON DELETE SET NULL; `title` nullable. `history_edited_at` nullable: when a message in the context was last edited or deleted. The cost forecast compares it with the last reply's time to know the provider's cached prefix went stale. Index on `(conversation_id, context_activation_time DESC)`.
 
 **messages** — the widest table. `id` PK; `context_id` FK ON DELETE CASCADE; `parent_id` self-FK ON DELETE CASCADE (the message tree); `role` CHECK in (`system`, `context`, `user`, `assistant`, `compression_summary`); `content` NOT NULL; `raw_content` nullable (the pre-plugin form, set only when a transform changed the content); `thinking` JSONB nullable (raw per-provider shape); `thinking_provider_type`, `thinking_rendered_text` nullable; `provider_id` FK to providers ON DELETE SET NULL; `model_id` nullable; `created_at`. Usage and cost: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `provider_usage_raw` JSONB, and the matching `*_cost_usd` NUMERIC(12,6) columns plus `total_cost_usd`. Lifecycle and features: `edited_at`, `error_payload` JSONB, `thinking_duration_ms`, `explicit_cache_attached`, `tool_calls` JSONB, `finish_reason`, `tool_cost_usd`, `is_welcome` (default false), `persona` / `persona_index` (council mode: who spoke and which roster slot they hold), `harness_handle` (a stateful provider's session id for the state *including* this turn; the next turn walks up to the nearest ancestor holding one and forks from there). Embeddings: `embedding` `vector` (any dimension; a row's is `vector_dims(embedding)`), `embedding_model`, `embedding_at`, all nullable and governed by a triple-NULL CHECK (all three NULL together or all three set together). Indexes: `(context_id, parent_id)`; `(context_id, id)` partial on `harness_handle IS NOT NULL`; and an unembedded index on `created_at` partial on `embedding IS NULL`. The vectors have no index; see [embeddings-and-search.md](../design/embeddings-and-search.md).
 
@@ -134,7 +135,7 @@ Tables that no longer exist: `catalog_model_providers` and `catalog_models` (dro
 
 **user_langfuse_config** — `user_id` PK (one row per user); FK ON DELETE CASCADE; `host` (default the Langfuse US cloud host); `public_key` (default empty); `secret_key_encrypted` BYTEA nullable; `enabled` (default false); timestamps.
 
-**user_preferences** — `user_id` PK (one row per user); FK ON DELETE CASCADE; `context_warning_tokens` INTEGER (default 0 = no warning, CHECK >= 0); timestamps. Client preferences that follow the user across devices. Absent until the user changes a setting; the service returns the defaults until then.
+**user_preferences** — `user_id` PK (one row per user); FK ON DELETE CASCADE; `context_warning_tokens` INTEGER (default 0 = no warning, CHECK >= 0); `cost_warning_mode` TEXT (default `share`); `cost_warning_share_percent` DOUBLE PRECISION (default 10, CHECK in (0, 1000]); `cost_warning_fixed_usd` DOUBLE PRECISION (default 0.5, CHECK > 0); timestamps. Client preferences that follow the user across devices. Absent until the user changes a setting; the service returns the defaults until then.
 
 **user_embedder_config** — `user_id` PK (one row per user); FK ON DELETE CASCADE; `type`; `config` JSONB (default empty object); `api_key_encrypted` BYTEA nullable; `enabled` (default true); timestamps.
 
@@ -154,6 +155,7 @@ Audit and display edges set null, so the referencing row survives the delete wit
 
 - `messages.role`: `system`, `context`, `user`, `assistant`, `compression_summary`.
 - `user_models.metadata_source`: `catalog`, `driver`, `manual`.
+- `user_preferences.cost_warning_mode`: `share`, `fixed`.
 - `profiles.compression_mode`: `REPLACE`, `APPEND`.
 - `stream_runs.status`: `running`, `completed`, `errored`, `cancelled`, `interrupted`.
 - `stream_runs.purpose`: `assistant_response`, `compression`.

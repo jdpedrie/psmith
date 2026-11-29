@@ -373,6 +373,24 @@ private func createDatabase(dbName: String, rootDSN: String) throws {
 }
 
 extension TestPsmithdServer {
+    /// Runs SQL against this server's own test database and returns
+    /// psql's output. For arranging state no RPC can produce, such as
+    /// rows dated in the past. Throws on any SQL error.
+    @discardableResult
+    public func sql(_ statement: String) throws -> String {
+        let env = ProcessInfo.processInfo.environment
+        let (rc, out) = try runPSQLInContainer(
+            user: env["PGTESTDB_USER"] ?? "clark",
+            password: env["PGTESTDB_PASSWORD"] ?? "clark",
+            db: dbName,
+            sql: statement
+        )
+        if rc != 0 {
+            throw HarnessError.databaseSetupFailed("sql failed: \(out)")
+        }
+        return out
+    }
+
     fileprivate static func dropDatabase(dbName: String, rootDSN: String) throws {
         let env = ProcessInfo.processInfo.environment
         let user = env["PGTESTDB_USER"] ?? "clark"

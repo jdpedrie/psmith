@@ -1,6 +1,9 @@
 package web
 
-import psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+import (
+	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+	"github.com/jdpedrie/psmith/server/costforecast"
+)
 
 // Board fixtures for the settings-a screens: General, Appearance, Usage,
 // providers and models, users. Settings (the Anthropic page) uses
@@ -8,7 +11,8 @@ import psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 
 func saBoardGeneral(index bool) generalVM {
 	return generalVM{Index: index, WarnSel: "100000", UserName: "John", Login: "john", Initial: "J", Admin: true,
-		Server: "psmith.home", Version: "0.14.2", PwResult: &testVM{OK: true, Message: "Password changed just now"}}
+		Server: "psmith.home", Version: "0.14.2", PwResult: &testVM{OK: true, Message: "Password changed just now"},
+		Cost: costGroupOf(costforecast.DefaultThresholdSettings())}
 }
 
 func saBoardAppearance() appearanceVM {
@@ -78,7 +82,8 @@ func saBoardModel() modelPageVM {
 		Caps: caps, Mods: saModToggles([]string{"text", "image", "pdf"}),
 		TempHint: "Model default", MaxInherit: "16,384", MaxHint: "Inherits 16,384 from Anthropic",
 		Effort: "high", EffortInherit: "Medium", EffortPrev: "Inherit (Medium)", Dirty: 1,
-		TempLock: "1", Cutoff: "2025-03-01"}
+		TempLock: "1", Cutoff: "2025-03-01",
+		Cost: modelCostVM{Global: "$1.50", Source: "10% of input price", Was: "Use global ($1.50)"}}
 }
 
 // saBoardProviderCompat is board SettingsProviderCompat: an OpenAI-compatible
@@ -106,7 +111,8 @@ func saBoardModelManual() modelPageVM {
 	return modelPageVM{ProvID: "ollama", ProvName: "Home Ollama", ProvType: "openai-compatible", ID: "support-ft:v2", Name: "Support tune",
 		MetaLine: "Entered by hand, Nov 4", Ctx: "32,768", Out: "4,096", Cutoff: "2025-01-15",
 		Caps: saCapToggles(&psmithv1.ModelCapabilities{Streaming: true, Thinking: true, ToolUse: true, Vision: true, PromptCaching: true}),
-		Mods: saModToggles([]string{"text", "image", "pdf"}), TempHint: "Model default", Manual: true, Deleting: true}
+		Mods: saModToggles([]string{"text", "image", "pdf"}), TempHint: "Model default", Manual: true, Deleting: true,
+		Cost: modelCostVM{Source: "10% of input price", Was: "Use global"}}
 }
 
 func saBoardDefaults() defaultsPageVM {

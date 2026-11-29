@@ -21,6 +21,7 @@ final class ConversationProbeTests: XCTestCase {
         var queued: [String] = []
         var elicit: ElicitRequest?
         var followPill = false
+        var warningLevel: Int32?
         var configure: (ConversationViewModel, ConversationUIState) -> Void = { _, _ in }
     }
 
@@ -33,7 +34,7 @@ final class ConversationProbeTests: XCTestCase {
                              contextWindow: s.contextWindow, stream: s.stream, draft: s.draft, queued: s.queued)
         let ui = ConversationUIState()
         s.configure(vm, ui)
-        return ProbeHost(model: vm, ui: ui, elicit: s.elicit, followPill: s.followPill)
+        return ProbeHost(model: vm, ui: ui, elicit: s.elicit, followPill: s.followPill, warningLevel: s.warningLevel)
             .environment(app)
             .environment(convos)
     }
@@ -254,6 +255,7 @@ struct ProbeHost: View {
     let ui: ConversationUIState
     var elicit: ElicitRequest?
     var followPill = false
+    var warningLevel: Int32?
     var onSend: (() -> Void)?
     var onStop: (() -> Void)?
     @State private var path = [1]
@@ -266,7 +268,7 @@ struct ProbeHost: View {
                 Color.clear
                     .navigationDestination(for: Int.self) { _ in
                         ConversationScreen(model: model, ui: ui, elicitOverride: elicit, onSend: onSend, onStop: onStop,
-                                           forceFollowPill: followPill)
+                                           forceFollowPill: followPill, warningLevelOverride: warningLevel)
                             .frame(width: geo.size.width)
                     }
             }

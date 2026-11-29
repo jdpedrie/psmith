@@ -15,7 +15,7 @@ import SnapshotHarness
 struct ParityTests {
     // MARK: Rig
 
-    private func mount(setup: (inout BoardProbe.Scene) -> Void = { _ in }) async -> BoardProbe.Scene {
+    func mount(setup: (inout BoardProbe.Scene) -> Void = { _ in }) async -> BoardProbe.Scene {
         MacE2E.enableAccessibility()
         var s = BoardProbe.scene(size: CGSize(width: 1280, height: 800))
         setup(&s)
@@ -28,7 +28,7 @@ struct ParityTests {
     }
 
     /// A view on its own in an offscreen window, with the app's environment.
-    private func host<V: View>(_ view: V, size: CGSize, keyed: Bool = true) async -> NSWindow {
+    func host<V: View>(_ view: V, size: CGSize, keyed: Bool = true) async -> NSWindow {
         MacE2E.enableAccessibility()
         let env = SnapshotEnvironment.standard()
         let root = PsmithMacEnvironment(app: env.app, convos: env.convos, navigator: env.navigator, windowState: env.windowState) {
@@ -44,7 +44,7 @@ struct ParityTests {
         return window
     }
 
-    private func pump(_ seconds: Double) async {
+    func pump(_ seconds: Double) async {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             Self.spin()
@@ -52,11 +52,11 @@ struct ParityTests {
         }
     }
 
-    nonisolated private static func spin() {
+    nonisolated static func spin() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
     }
 
-    private func mouse(_ window: NSWindow, _ type: NSEvent.EventType, _ p: CGPoint, count: Int = 1) {
+    func mouse(_ window: NSWindow, _ type: NSEvent.EventType, _ p: CGPoint, count: Int = 1) {
         window.sendEvent(NSEvent.mouseEvent(
             with: type, location: NSPoint(x: p.x, y: window.contentView!.bounds.height - p.y), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -64,7 +64,7 @@ struct ParityTests {
     }
 
     /// A click at a point given from the window's top-left.
-    private func click(_ window: NSWindow, _ p: CGPoint, count: Int = 1) async {
+    func click(_ window: NSWindow, _ p: CGPoint, count: Int = 1) async {
         for n in 1...count {
             mouse(window, .leftMouseDown, p, count: n)
             await pump(0.03)
@@ -74,7 +74,7 @@ struct ParityTests {
         await pump(0.4)
     }
 
-    private func drag(_ window: NSWindow, from a: CGPoint, to b: CGPoint) async {
+    func drag(_ window: NSWindow, from a: CGPoint, to b: CGPoint) async {
         mouse(window, .leftMouseDown, a)
         await pump(0.05)
         for step in 1...10 {
@@ -86,7 +86,7 @@ struct ParityTests {
         await pump(0.5)
     }
 
-    private func key(_ window: NSWindow, _ code: UInt16, _ chars: String, modifiers: NSEvent.ModifierFlags = []) async {
+    func key(_ window: NSWindow, _ code: UInt16, _ chars: String, modifiers: NSEvent.ModifierFlags = []) async {
         let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                  context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
@@ -102,7 +102,7 @@ struct ParityTests {
 
     // MARK: Accessibility
 
-    private func elements(_ window: NSWindow) -> [NSObject] {
+    func elements(_ window: NSWindow) -> [NSObject] {
         guard let root = window.contentView else { return [] }
         var out: [NSObject] = []
         var seen = Set<ObjectIdentifier>()
@@ -116,16 +116,16 @@ struct ParityTests {
         return out
     }
 
-    private func labels(_ window: NSWindow) -> [String] {
+    func labels(_ window: NSWindow) -> [String] {
         elements(window).map(MacE2E.name).filter { !$0.isEmpty }
     }
 
-    private func element(_ window: NSWindow, where matches: (String) -> Bool) -> NSObject? {
+    func element(_ window: NSWindow, where matches: (String) -> Bool) -> NSObject? {
         elements(window).last { matches(MacE2E.name($0)) }
     }
 
     /// The element's frame from the window's top-left.
-    private func frame(_ e: NSObject, in window: NSWindow) -> CGRect? {
+    func frame(_ e: NSObject, in window: NSWindow) -> CGRect? {
         guard e.responds(to: NSSelectorFromString("accessibilityFrame")),
               let screen = (e.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue else { return nil }
         let r = window.convertFromScreen(screen)
@@ -134,7 +134,7 @@ struct ParityTests {
 
     /// Clicks the control a person would read as `label`, where it is.
     @discardableResult
-    private func click(_ window: NSWindow, labeled label: String, prefix: Bool = false,
+    func click(_ window: NSWindow, labeled label: String, prefix: Bool = false,
                        sourceLocation: SourceLocation = #_sourceLocation) async -> Bool {
         guard let e = element(window, where: { prefix ? $0.hasPrefix(label) : $0 == label }), let f = frame(e, in: window) else {
             Issue.record("No control “\(label)”. Have: \(labels(window))", sourceLocation: sourceLocation)
@@ -144,7 +144,7 @@ struct ParityTests {
         return true
     }
 
-    private func find<T: NSView>(_ type: T.Type, in window: NSWindow, where matches: (T) -> Bool = { _ in true }) -> [T] {
+    func find<T: NSView>(_ type: T.Type, in window: NSWindow, where matches: (T) -> Bool = { _ in true }) -> [T] {
         LiveProbe.Rig.find(window.contentView!) { ($0 as? T).map { !$0.isHiddenOrHasHiddenAncestor && matches($0) } ?? false } as! [T]
     }
 

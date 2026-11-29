@@ -11,6 +11,7 @@ import AppKit
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(AppPreferences.self) private var prefs
+    @Environment(\.preferencesPreview) private var preferencesPreview
 
     @State private var capMB: Int = CachePreferences.capBytes / (1024 * 1024)
     @State private var usedBytes: Int = 0
@@ -22,6 +23,9 @@ struct GeneralSettingsView: View {
     @State private var locationEnabled = LocationFactPreference.enabled
     @State private var location = LocationProvider.shared
     @State private var serverVersion = "…"
+    /// Which group's save the server last refused, so its message shows
+    /// under the control that caused it.
+    @State private var costWriteFailed = false
 
     private static let warningPresets: [Int32] = [50_000, 75_000, 100_000, 150_000, 200_000]
     private static let capPresets: [Int] = [50, 100, 250, 500, 1024]
@@ -30,6 +34,7 @@ struct GeneralSettingsView: View {
         @Bindable var prefs = prefs
         SKFormPage {
             contextWarning
+            costWarning
             SKGroup("Notifications") {
                 SKRow("Notify when a reply finishes", detail: "Only while Psmith is in the background.") {
                     Toggle("Notify when a reply finishes", isOn: $prefs.notifyOnUnfocusedCompletion).skSwitch()
@@ -64,7 +69,9 @@ struct GeneralSettingsView: View {
 
     // MARK: Context warning
 
-    private var warningTokens: Int32 { app.preferences.preferences.contextWarningTokens }
+    private var synced: PsmithUserPreferences { preferencesPreview ?? app.preferences.preferences }
+
+    private var warningTokens: Int32 { synced.contextWarningTokens }
 
     private var isCustomWarning: Bool {
         warningTokens > 0 && !Self.warningPresets.contains(warningTokens)
@@ -78,7 +85,7 @@ struct GeneralSettingsView: View {
 
     private var contextWarning: some View {
         SKGroup("Context warning") {
-            SKRow("Warn at", detail: "Past this size the context chip in a conversation’s header turns amber. Click the chip for the inspector’s Context tab, where Compress is.") {
+            SKRow("Warn at", detail: "The ring on the context chip in a conversation’s header fills toward this size. It turns yellow at 90% of it and red at 100%. Click the chip for the inspector’s Context tab, where Compress is.") {
                 SKPopup(value: warningLabel, minWidth: 150) {
                     Button("Off") { setWarning(0) }
                     ForEach(Self.warningPresets, id: \.self) { preset in
@@ -109,7 +116,7 @@ struct GeneralSettingsView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Near a model's own limit the context shows in red whatever this is set to.")
-                if let error = app.preferences.error {
+                if !costWriteFailed, let error = app.preferences.error {
                     Text(error).foregroundStyle(SK.red)
                 }
             }
@@ -118,13 +125,37 @@ struct GeneralSettingsView: View {
 
     private func setWarning(_ tokens: Int32) {
         showingCustom = false
+        costWriteFailed = false
         Task { await app.preferences.setContextWarningTokens(tokens) }
     }
 
     private func saveCustomWarning() {
         guard let k = Int32(customWarning.trimmingCharacters(in: .whitespaces)), (1...2_000).contains(k) else { return }
         showingCustom = false
+        costWriteFailed = false
         Task { await app.preferences.setContextWarningTokens(k * 1_000) }
+    }
+
+    // MARK: Cost warning
+
+    private var costWarning: some View {
+        CostWarningSettingsGroup(
+            preferences: synced,
+            serverError: costWriteFailed ? app.preferences.error : nil,
+            setMode: { mode in saveCost { await $0.setCostWarningMode(mode) } },
+            setShare: { percent in saveCost { await $0.setCostWarningSharePercent(percent) } },
+            setFixed: { usd in saveCost { await $0.setCostWarningFixedUSD(usd) } })
+    }
+
+    /// Writes one cost warning setting, then tells open conversations:
+    /// the threshold in their forecast is the server's, so they refetch
+    /// once the write has landed.
+    private func saveCost(_ write: @escaping (PreferencesViewModel) async -> Void) {
+        Task {
+            await write(app.preferences)
+            costWriteFailed = app.preferences.error != nil
+            NotificationCenter.default.post(name: .costThresholdChanged, object: nil)
+        }
     }
 
     // MARK: Notifications

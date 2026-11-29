@@ -47,7 +47,7 @@ func boardConv() convVM {
 	return convVM{
 		ID: "c-scroll", Title: "Scroll architecture review", Profile: "Demo", Color: 2, CtxLabel: "Context 2 of 2",
 		Model:       modelChipVM{Value: "anthropic|claude-opus-4-7", Name: "Claude Opus 4.7", Provider: "Anthropic"},
-		Gauge:       gaugeVM{Tokens: 82140, Window: 200000, Warn: 75000, Label: "82k", State: "warn", Percent: 41, WarnPct: 37.5},
+		Gauge:       gaugeVM{Tokens: 82140, Window: 200000, Warn: 75000, Label: "82k", State: "warn", Percent: 41, WarnPct: 37.5, Fill: 1, Ring: "over"},
 		Placeholder: "Message Demo",
 		Draft:       "Then compare it with paging by date",
 		Pending:     []attachVM{{ID: "f1", Name: "trace.png", Size: "112 KB", URL: "#"}},

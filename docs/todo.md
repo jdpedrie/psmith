@@ -30,6 +30,14 @@ The web client is rebuilt to the "Psmith web design" canvas ([clients/web-redesi
 - **No plugin draws `plugin:` actions inside a reply yet.** The route exists end to end (fragments name their plugin, web, Mac and iOS send the action, `InvokePluginAction` accepts a plugin with no panel); only `context_packs` takes actions today, from its panel.
 - **External MCP servers can't elicit.** The elicitation card names who is asking, but only Psmith's own tools elicit: `plugins/mcp` doesn't forward a server's `elicitation/create` request.
 - **Left from the 2026-11-09 todo pass (web):** boardcheck's pixel scores weren't run for the new and changed boards (PhoneRowMenu, ListEmptyFilter, ListEmptyArchive, ListLoadError, ContextCharts, PluginConfigList, ReviewStopped, InspectorInfoError, InspectorSettingsLocked, SettingsProviderCompat, SettingsModelManual, SettingsLangfuseSetup, SettingsServerFailing, SettingsEditServer). A failed later page of the list (Show more) still renders nothing. A refused save on a provider's page redraws the stored values instead of what was typed. The web reads "Summary stopped" off the cancelled compression run; the server now marks the summary itself (`finish_reason` user_cancelled, as Mac and iOS read it), so the run lookup can go. Locked call settings draw a locked temperature only: the server's constraint table lists no unsupported settings yet. Unread marks live in each browser's storage, as the apps keep theirs per device, so a reply that lands while no tab is open isn't marked.
+- **Context meter and cost warning (web, shipped 2026-11-27).** Boards CostMeter*, CostLabel*, CostSettings*, CostModel* and CostConversation; [clients/web.md](clients/web.md#context-meter-and-cost-warning) has the mechanics. Loose ends:
+  - The warm tooltip follows PsmithKit, not the board. Board CostLabelStates prices the whole warm prompt at the cache-read rate ("1,040,000 input tokens at $0.50 per million (cache read)"), which doesn't add up to the amount beside it. `Forecast.Arithmetic` splits it the way `CostForecast.arithmetic(at:)` does: "980,000 cached tokens at $0.50 per million and 4,800 new at $6.25."
+  - The label's timer trusts the browser's clock. The expiry is the server's time in Unix milliseconds, so a device a minute off flips a minute early or late. The next page load or transcript refresh corrects it.
+  - A threshold changed in Settings reaches an open conversation on its next load or transcript refresh, not at once. Settings is its own page on the web, so there is no open composer to update from it; another tab waits.
+  - A refused save on the model page brings back the cost warning as typed, but the page's other fields still redraw from the stored values (the provider page's old gap, same cause).
+  - The label isn't drawn on a new conversation's draft page. There is no conversation to forecast yet.
+  - The inspector's own meter (Context tab) still colors against the model's window and the warning level as before. Only the header control moved to the ring.
+  - Boardcheck's pixel scores weren't run for the eleven new boards; we compared headless renders of the probes with the board renders by eye.
 - **Web browser-test flake:** `TestBrowser_DeleteMessagesInPlace` sometimes finds Cancel on the delete strip didn't bring the row back, about one group run in ten, only under load. A click can land on a row a refresh is replacing; the timeline the test logs on failure should show which.
 
 ## iOS redesign
@@ -51,7 +59,14 @@ The iOS app is rebuilt to the "Psmith iOS redesign" canvas ([clients/ios-redesig
   - The compress card's drag is tested as arithmetic on `ConversationUIState` and by an E2E test that taps the grabber and reads frames. Nothing drives a real finger drag on the grabber.
   - Select Text failed because the row's menu long-press (0.4s) beat the text view's own (0.5s). The menu gesture is now left off the row while its text is being selected. A real hold in the simulator selects a word and raises Copy (checked 26 Nov), but no test can do that: SwiftUI doesn't build these recognizers in the test host. The E2E test only checks that the text view appears, holds a selection and goes away. Not tried on a phone. Selection mode still shows the reply's markdown markers (`##`, `-`) as text.
   - `ConversationScreen` holds the title bar's clearance still within 2 points. With a short transcript (an SE-size screen under a tall compress card) the clearance and the bar's height chased each other by a point forever. The dead band stops it; the cause, a margin that depends on the bar it moves under, is still there.
-  - The web client has no control for `DeleteStoredEmbeddings` and doesn't show `embedded_count`.
+
+- **27 Nov changes, built to the "Proposed 27 Nov" boards.** The context warning left the chat for a ring on the Info button, the composer carries a one-line cost label, General and the model page set the cost warning, and Info's Settings tab reads it out with links to both. Loose ends:
+  - The cost label's wide form is chosen by pane width (560 points) or a regular size class. No test puts the app on an iPad or turns a phone on its side; the wide form is covered by a 600-point render read back with OCR.
+  - The cost field in General saves after a 0.7 second pause, when the mode switches and when the page goes away. There is no Save button on the board and the decimal pad has no Return. A value typed and abandoned by killing the app inside the pause is lost.
+  - `ConversationScreen.warningLevelOverride` and the `costLabelHooks` environment value exist for tests: `PreferencesViewModel.preferences` and the view model's fetched forecast can't be set without a server. The E2E suite covers the real ones.
+  - The meter reads the warning level only. Nearing the model's own window no longer shows anywhere in the chat; Info's gauge still shows it.
+  - The compress card still says how many tokens it will summarize. That is the card describing its own job, not a warning, so it stayed.
+  - The E2E label test waits about fifteen real seconds for an aged cache to run out. `scripts/ios-e2e.sh` runs a small helper that moves a conversation's rows into the past, because the tests run in the simulator and can't reach Postgres.
 
 ## Mac Settings rebuild
 
@@ -78,6 +93,15 @@ The main window is built to the boards on the "Main window" page of the redesign
 - Settings E2E (`SettingsE2ETests`, `AccountsE2ETests`) can't reach anything behind an `SKPopup`: SwiftUI draws it as a native menu, and opening one runs menu tracking on the real screen. Untested end to end: General's context warning threshold and cache cap, a provider's model catalog, the embedder's type and dimension presets, speech's reused provider key, and the plugin select fields.
 - Not covered by the Settings E2E: profile import (needs a file panel or a drop) and export (writes to the real Downloads folder), choosing a notes folder (file panel), the location switch (asks macOS for permission), and a plugin's per-profile settings page.
 
+- **Cost warning and context meter (27 Nov boards), loose ends.** `clients/psmithd-mac/PsmithMac/CostWarningViews.swift`.
+  - The cost label's tooltip is the system one; no test hovers. Tests read the help text off the accessibility tree.
+  - The label re-reads the clock when the app comes to the front (`didBecomeActive`); no test posts that notification. The scheduled wake-up is tested both with a stub and end to end.
+  - A model being added has no Cost warning group: the level is saved on the model's row, which doesn't exist until Add Model. Set it on the model's page afterwards.
+  - Changing a model's price refetches open conversations' forecasts only when saved from this Mac's model page. A price changed elsewhere shows at the next fetch.
+  - The Share row says "Up to 1,000%" where board CostGeneralShare says "1% to 100%": the server takes anything above 0 up to 1,000, and the row should not promise a refusal that doesn't come. Change the board or the server range if 100% is the intent.
+  - General's footnote "Near a model's own limit the context shows in red whatever this is set to" is now true of the inspector's Context size card only. The header chip follows the warning level alone.
+  - `cmd/demo-seed`'s fake model reports no cached tokens, so `CostWarningE2ETests` write a reply's usage with SQL. A keyword that makes it report cached tokens would let the test send the turn instead.
+
 - The Mac e2e accessibility walk doesn't see a row's actions change after its state does (a pinned row still lists Pin until the window is rebuilt). VoiceOver itself wasn't checked; if it hears the stale actions too, the rows need a fix. Giving the row a new identity per pin state doesn't change what the walk sees, so that isn't the fix.
 
 ## Embeddings
@@ -86,7 +110,8 @@ The main window is built to the boards on the "Main window" page of the redesign
 - **The openai embedding driver doesn't send `dimensions`.** The configured dimension has to be the model's native length. text-embedding-3 models can shorten their output on request (1536 down to 512, say); sending the parameter would allow that, but Ollama and other compatible servers have to be checked first, since some reject fields they don't know.
 - A model or dimension change clears the user's vectors that no longer match and the backfill worker re-embeds everything. A worker batch in flight with the old embedder can still land a few stale vectors after the clear, and the same goes for `DeleteStoredEmbeddings`. Search never reads a stale one. The next save clears them. Closing the race needs the worker's write to check the config it embedded under.
 - After a user turns the embedder on, the worker can take up to a minute to notice. A user with pending messages and no embedder is set aside for `NoEmbedderRetry`, and saving a config invalidates the resolver cache but not the worker's skip list.
-- Neither the Mac nor the web settings page has a control for `DeleteStoredEmbeddings` or shows `embedded_count`. The RPC, `EmbedderRepository.deleteStoredEmbeddings()` and `EmbedderViewModel.deleteStoredEmbeddings()` are in place.
+- On the web Embedder page the what-next card after a delete lives in the URL (`?cleared=N`), not on the server. Opening Remove without script from that state loads `?remove=1` and drops the question, and a hand-typed `?cleared=N` shows it with no delete behind it. Both buttons are harmless there (Re-embed sends nothing, Turn embedding off does what it says), so we left it.
+- With `PSMITH_EMBEDDER` set and no saved row, the web page offers Delete stored embeddings but never asks what next: the question needs an enabled saved config. The worker re-embeds under the server default without saying so.
 - **A refused reasoning summary is remembered per driver instance, and drivers are built per send.** An OpenAI account in an unverified organization pays one doomed request on every thinking send. Persist the refusal on the provider row (or cache it in `providerkit.Opener`) and clear it when the key changes.
 - With `PSMITH_EMBEDDER` set, a user can't turn embedding off: a disabled row falls back to the server default. `worker_active` reports this honestly, but the switch in settings does nothing for that user.
 
@@ -413,6 +438,21 @@ Captured after surveying the `pluginapi` capability set. Two entries that lived 
 - **`TitleGenerator`** (pluginify auto-titling). Current Apple-Foundation + cloud-model + per-profile-guide path is already configurable; haven't hit the wall.
 
 ---
+
+## Cost forecast (server and PsmithKit shipped 2026-11-27)
+
+Design in [titles-cost-observability.md](design/titles-cost-observability.md#cost-forecast). Loose ends:
+
+- **No off switch.** The threshold has a mode, a percent and an amount, and none of them means "never warn". A fixed amount nobody reaches does the job today. Add a third mode if anyone asks.
+- **The token estimate counts no draft.** `server/conversations/cost_forecast.go` prices the stored history. The message being typed, and its attachments, are not in it. A pasted 50-page document shows up in the forecast only after it is sent.
+- **Tool turns read the cache up to one request late.** `lastRequestTime` uses the reply's timestamp when the turn called tools, because only the run's first request time is stored. Stamping the last provider request on `stream_runs` fixes it.
+- **A Gemini explicit cache is priced as if it covered the whole last prompt.** It covers the prefix it was created from; turns since then are uncached input. The warm figure reads a little low on long-lived caches. Storage cost is not counted at all.
+- **Recorded cost bills 1-hour Anthropic writes at the 5-minute rate.** `server/stream/consume.go` multiplies cache-write tokens by the model row's cache-write price whatever the TTL. The forecast prices 1-hour writes at 2x input, so on those conversations it reads higher than the cost chip afterwards. The forecast is the one that matches the bill.
+- **Anthropic's minimum cacheable prompt is ignored.** Under the minimum (512 to 4,096 tokens by model) nothing is cached. The forecast still prices a warm read. The amounts involved are under a cent.
+- **OpenAI retention is assumed in-memory.** If the driver grows a `prompt_cache_retention` setting, `server/costforecast/lifetimes.go` should read it. GPT-5.6 and later also bill writes at 1.25x; that prices correctly only when the model row has a cache-write price.
+- **Disabling and re-enabling a catalog model drops its override.** The row is deleted on disable, and `user_models.cost_warning_usd` goes with it. Hand-added rows keep it.
+- **No account event on a threshold change.** Another device's open conversation keeps its forecast until its next fetch. Same as the context warning level.
+- **Web surface.** In (see "Web redesign"). The web layer calls `conversations.Service.ForecastCost` in process and words the label and its tooltip with `server/costforecast/warning.go` and `arithmetic.go`, ports of PsmithKit's `CostWarning` and `CostForecast.arithmetic(at:)` whose tests assert the same strings. iOS is in (see "iOS redesign"), and Mac (see "Mac").
 
 ## How to use this doc
 

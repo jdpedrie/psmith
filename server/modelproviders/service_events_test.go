@@ -160,6 +160,7 @@ func TestRefreshUserModelMetadata_RestoresCatalogSnapshot(t *testing.T) {
 		DisplayName:         ptr("Hand Edited"),
 		ContextWindow:       ptr(int32(1234)),
 		DefaultSettings:     &psmithv1.CallSettings{Temperature: &temp},
+		CostWarningUsd:      ptr(1.5),
 	})); err != nil {
 		t.Fatalf("UpdateUserModel: %v", err)
 	}
@@ -193,6 +194,9 @@ func TestRefreshUserModelMetadata_RestoresCatalogSnapshot(t *testing.T) {
 	}
 	if !got.Favorite {
 		t.Errorf("favorite not preserved through refresh")
+	}
+	if got.CostWarningUsd == nil || got.GetCostWarningUsd() != 1.5 {
+		t.Errorf("cost_warning_usd not preserved through refresh: %v", got.CostWarningUsd)
 	}
 	if got.MetadataSource != psmithv1.MetadataSource_METADATA_SOURCE_CATALOG {
 		t.Errorf("metadata_source = %v, want catalog", got.MetadataSource)

@@ -26,6 +26,7 @@ type convVM struct {
 	CtxLabel    string // "Context 2 of 2"
 	Model       modelChipVM
 	Gauge       gaugeVM
+	Cost        costLabelVM
 	Items       []msgItem
 	RunID       string
 	Slot        string // "", "archived", "review"
@@ -75,9 +76,14 @@ type gaugeVM struct {
 	Window  int64
 	Warn    int64
 	Label   string // "82k"
-	State   string // "", "warn", "over"
+	State   string // "", "warn", "over": against the model's window, for the inspector's meter
 	Percent float64
 	WarnPct float64
+	// The header ring: tokens over the warning level, capped at 1, and
+	// "", "near" (from 90%) or "over" (from 100%). Both zero with no
+	// warning level set.
+	Fill float64
+	Ring string
 }
 
 // msgItem is one row of the transcript.
@@ -267,6 +273,9 @@ func (h *Handler) loadConversation(ctx context.Context, r *http.Request, id stri
 	}
 
 	vm.Gauge = h.gauge(ctx, active, pick.Current.ContextWindow)
+	if rendersComposer(r) {
+		vm.Cost = h.costLabel(ctx, id, vm.Model.Value)
+	}
 	vm.Inspector.Tab = "context"
 	vm.Inspector.Cost = fmt.Sprintf("$%.4f", active.GetCumulativeCostUsd())
 	vm.Inspector.Turns, vm.Inspector.Cache, vm.Inspector.Changes = turnStats(msgs)
@@ -413,7 +422,29 @@ func (h *Handler) gauge(ctx context.Context, active *psmithv1.Context, window in
 	if g.State == "" && g.Warn > 0 && g.Tokens >= g.Warn {
 		g.State = "warn"
 	}
+	g.Fill, g.Ring = contextMeter(g.Tokens, g.Warn)
 	return g
+}
+
+// meterNear is the share of the warning level from which the ring turns
+// orange. PsmithKit's ContextMeter uses the same figure.
+const meterNear = 0.9
+
+// contextMeter is how full a context is against the user's warning level:
+// the fraction capped at 1, and "", "near" or "over". No level (0 or less)
+// reads empty rather than guessing a scale.
+func contextMeter(tokens, warn int64) (fill float64, state string) {
+	if warn <= 0 || tokens <= 0 {
+		return 0, ""
+	}
+	raw := float64(tokens) / float64(warn)
+	switch {
+	case raw >= 1:
+		return 1, "over"
+	case raw >= meterNear:
+		return raw, "near"
+	}
+	return raw, ""
 }
 
 // branchTree maps each parent to its children, oldest first, so the

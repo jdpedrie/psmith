@@ -400,6 +400,59 @@ public final class ConversationViewModel {
         ContextWarning.evaluate(tokens: contextTokens, threshold: threshold, window: contextWindow)
     }
 
+    /// The context meter's reading against the user's warning level
+    /// (`PsmithUserPreferences.contextWarningTokens`; 0 means none set).
+    public func contextMeter(warningLevel: Int32) -> ContextMeter {
+        ContextMeter.evaluate(tokens: contextTokens, warningLevel: warningLevel)
+    }
+
+    // MARK: Cost forecast
+
+    /// The server's prediction for the next message's input cost, for
+    /// the selected model. Nil while a reply is streaming (the figure
+    /// describes a history that is about to change), before the first
+    /// fetch, and when the server has nothing to price.
+    public var costForecast: CostForecast? {
+        isStreaming || sending ? nil : fetchedCostForecast
+    }
+
+    /// What the composer shows at `date`, or nil for nothing.
+    public func costWarning(at date: Date = Date()) -> CostWarning? {
+        costForecast?.warning(at: date)
+    }
+
+    /// When `costWarning(at:)` next changes its answer without any new
+    /// fetch: the moment the provider cache is predicted to expire.
+    /// Nil when it will not. Views schedule one re-render for it.
+    public func costWarningNextChange(after date: Date = Date()) -> Date? {
+        costForecast?.nextChange(after: date)
+    }
+
+    private var fetchedCostForecast: CostForecast?
+    private var costForecastGeneration = 0
+
+    /// Refetches the forecast for the selected model. Runs on load,
+    /// after every terminal, on a model switch, and after edits and
+    /// deletes. A failure keeps nothing: a stale figure is worse than
+    /// no figure, and the next refresh retries.
+    public func refreshCostForecast() async {
+        guard !isDraft else {
+            fetchedCostForecast = nil
+            return
+        }
+        costForecastGeneration += 1
+        let generation = costForecastGeneration
+        let result = try? await client.conversations.costForecast(
+            conversationID: conversation.id,
+            providerID: selectedProviderID,
+            modelID: selectedModelID
+        )
+        // A model switch mid-flight starts a newer fetch; only the
+        // newest answer describes the current selection.
+        guard generation == costForecastGeneration else { return }
+        fetchedCostForecast = result ?? nil
+    }
+
     // MARK: Computed
 
     /// Total spend across every context in this conversation, summed from
@@ -765,7 +818,8 @@ public final class ConversationViewModel {
             async let tokens: Void = refreshTokenCount()
             async let tree: Void = loadTree()
             async let ctxs: Void = loadContexts()
-            _ = await (tokens, tree, ctxs)
+            async let cost: Void = refreshCostForecast()
+            _ = await (tokens, tree, ctxs, cost)
         } catch {
             TranscriptTrace.note(conversation.id, "load failed: \(error)")
             self.loadError = PsmithError.display(error)
@@ -863,6 +917,10 @@ public final class ConversationViewModel {
             // if persistence fails. Surface the error so they know.
             loadError = PsmithError.display(error)
         }
+        // The forecast is per model: a switch is a cache bust and a
+        // different rate card. Fetched for the in-memory selection, so
+        // it is right even when persisting the pick failed.
+        await refreshCostForecast()
     }
 
     /// The conversation names its own model rather than following its
@@ -893,6 +951,7 @@ public final class ConversationViewModel {
         selectedModelID = nil
         selectionIsInferredDefault = false
         await loadAvailableModels()
+        await refreshCostForecast()
     }
 
     // MARK: Local (on-device) title generation
@@ -1659,6 +1718,8 @@ public final class ConversationViewModel {
             // Adopt the server's view so later writes start from what
             // was actually persisted.
             conversation = updated
+            // Cache settings (on, off, lifetime) feed the forecast.
+            await refreshCostForecast()
         } catch {
             loadError = PsmithError.display(error)
         }
@@ -1811,6 +1872,7 @@ public final class ConversationViewModel {
                 messages[idx] = updated
             }
             await persistTranscriptToCache()
+            await refreshCostForecast()
         } catch {
             loadError = PsmithError.display(error)
         }
@@ -2022,7 +2084,8 @@ public final class ConversationViewModel {
             async let tokens: Void = refreshTokenCount()
             async let tree: Void = loadTree()
             async let ctxs: Void = loadContexts()
-            _ = await (tokens, tree, ctxs)
+            async let cost: Void = refreshCostForecast()
+            _ = await (tokens, tree, ctxs, cost)
         } catch {
             loadError = PsmithError.display(error)
         }
@@ -2061,6 +2124,11 @@ public final class ConversationViewModel {
         }
         streamingThinkingExpanded = false
         liveThinkingFolded = false
+        // The pre-send forecast describes a history that no longer
+        // exists. Drop it now, and any fetch still in flight, so the
+        // composer shows nothing until the post-reply fetch lands.
+        costForecastGeneration += 1
+        fetchedCostForecast = nil
 
         // ---- Atomic streamed-to-settled swap ----
         //
@@ -2108,7 +2176,8 @@ public final class ConversationViewModel {
             async let tokens: Void = refreshTokenCount()
             async let tree: Void = loadTree()
             async let ctxs: Void = loadContexts()
-            _ = await (tokens, tree, ctxs)
+            async let cost: Void = refreshCostForecast()
+            _ = await (tokens, tree, ctxs, cost)
         } else {
             // Slow path: assign the chain and clear the hub between the
             // same two awaits (same one-frame swap contract), then full

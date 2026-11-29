@@ -340,3 +340,52 @@ document.body.addEventListener("htmx:afterSwap", function (e) {
 	if (!head || head.querySelector("form.rename")) return;
 	htmx.ajax("GET", path.replace(/\/partials\/messages$/, "/head"), { target: "#conv-head", swap: "outerHTML" });
 });
+
+// The composer's cost label. The server renders what applies now and, when
+// a live cache will run out, the moment it does and what the label says from
+// then on (data-expires, data-cold-*). One timer flips it at that moment, so
+// the label appears by itself on a page left idle; nothing polls. Timers
+// slip in a background tab or a sleeping laptop, so becoming visible checks
+// again. A transcript change (a reply ended, an edit, a delete) asks the
+// server for a fresh label.
+(function () {
+	"use strict";
+	var timer = null;
+	function label() { return document.getElementById("cost-label"); }
+	function flip(el) {
+		var full = el.getAttribute("data-cold-full") || "";
+		var f = el.querySelector(".cl-full"), s = el.querySelector(".cl-short");
+		el.removeAttribute("data-expires");
+		if (!f || !s) return;
+		var aria = full ? el.getAttribute("data-cold-aria") || "" : "";
+		f.textContent = full;
+		f.title = full ? el.getAttribute("data-cold-title") || "" : "";
+		s.textContent = full ? el.getAttribute("data-cold-short") || "" : "";
+		s.title = aria;
+		s.setAttribute("aria-label", aria);
+		el.hidden = !full;
+	}
+	function arm() {
+		clearTimeout(timer);
+		timer = null;
+		var el = label();
+		if (!el || !el.hasAttribute("data-expires")) return;
+		var left = parseInt(el.getAttribute("data-expires"), 10) - Date.now();
+		if (!(left > 0)) { flip(el); return; }
+		timer = setTimeout(arm, Math.min(left, 2147483647));
+	}
+	function refresh() {
+		var el = label();
+		if (!el || !window.htmx || !el.getAttribute("data-refresh")) return;
+		htmx.ajax("GET", el.getAttribute("data-refresh"), { target: "#cost-label", swap: "outerHTML" });
+	}
+	document.addEventListener("visibilitychange", function () { if (!document.hidden) arm(); });
+	document.body.addEventListener("htmx:afterSwap", function (e) {
+		var cfg = (e.detail || {}).requestConfig;
+		var path = cfg && cfg.path;
+		if (!path) return;
+		if (/\/partials\/cost(\?|$)/.test(path)) { arm(); return; }
+		if (/\/partials\/messages$/.test(path) || (cfg.verb !== "get" && /^\/c\/[^/]+\//.test(path))) refresh();
+	});
+	arm();
+})();

@@ -495,3 +495,25 @@ SELECT EXISTS (
       AND m.harness_handle IS NULL
       AND m.error_payload IS NULL
 );
+
+-- name: ListMessageChainForForecast :many
+-- The ancestor chain of a leaf, root-first, as the few columns the cost
+-- forecast reads: usage, model, timing, and the content LENGTH rather
+-- than the content, so message bodies stay unread.
+WITH RECURSIVE chain AS (
+    SELECT m.id, m.parent_id, 0 AS depth
+    FROM messages m
+    WHERE m.id = $1
+    UNION ALL
+    SELECT p.id, p.parent_id, chain.depth + 1
+    FROM messages p
+    JOIN chain ON chain.parent_id = p.id
+)
+SELECT m.id, m.role, m.provider_id, m.model_id,
+       m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens,
+       m.created_at,
+       (m.tool_calls IS NOT NULL)::BOOLEAN AS has_tool_calls,
+       char_length(m.content)::INT AS content_chars
+FROM messages m
+JOIN chain ON chain.id = m.id
+ORDER BY chain.depth DESC;

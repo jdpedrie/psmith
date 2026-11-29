@@ -220,6 +220,13 @@ message UserModel {
   // field left empty means "no known constraint" — UI offers the full
   // range and reactively renders any upstream rejection inline.
   optional ModelConstraints constraints = 15;
+
+  // Per-model cost warning threshold in USD. Set, it replaces the
+  // user's global threshold (UserPreferences.cost_warning_*) for sends
+  // to this model. Unset means the global threshold applies. > 0.
+  // Survives a metadata refresh: it is the user's own setting, not
+  // catalog data.
+  optional double cost_warning_usd = 16;
 }
 
 // ModelConstraints carries per-model UI guardrails for CallSettings.

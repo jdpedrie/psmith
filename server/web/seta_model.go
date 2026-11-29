@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+	"github.com/jdpedrie/psmith/server/costforecast"
 )
 
 // loadModel finds one enabled model and its provider.
@@ -114,6 +116,34 @@ func (h *Handler) modelPageVM(prov *psmithv1.UserModelProvider, m *psmithv1.User
 	return vm
 }
 
+// modelCost builds the Cost warning row: the model's own amount when it has
+// one, and what the global setting comes to for this model's input price.
+func modelCost(m *psmithv1.UserModel, s costforecast.ThresholdSettings) modelCostVM {
+	var c modelCostVM
+	var input *float64
+	if p := m.GetPricing(); p != nil {
+		input = p.InputPerMillionTokens
+	}
+	global, ok := costforecast.ResolveThreshold(s, input)
+	if ok {
+		c.Global = usdAmount(global.USD)
+	}
+	c.Source = costSourceText(global)
+	if !ok {
+		// A share with nothing to take it of: still say which share.
+		c.Source = saFloat(s.SharePercent) + "% of input price"
+	}
+	c.Was = "Use global"
+	if c.Global != "" {
+		c.Was += " (" + c.Global + ")"
+	}
+	if m.CostWarningUsd != nil && m.GetCostWarningUsd() > 0 {
+		c.Custom, c.Amount = true, usdAmount(m.GetCostWarningUsd())
+		c.Was = c.Amount
+	}
+	return c
+}
+
 // saTempLock is the one temperature the model's constraints allow, or "".
 func saTempLock(m *psmithv1.UserModel) string {
 	if t := m.GetConstraints().GetTemperature(); t != nil && t.LockedAt != nil {
@@ -153,7 +183,12 @@ func (h *Handler) renderModel(w http.ResponseWriter, r *http.Request, status int
 		return
 	}
 	vm := h.modelPageVM(prov, m)
+	vm.Cost = modelCost(m, h.costSettings(r.Context()))
 	vm.Result, vm.Probe, vm.Error = res, probe, errMsg
+	// A refused save comes back with the cost warning as it was posted.
+	if choice := r.PostForm.Get("cost_warning"); status == http.StatusUnprocessableEntity && choice != "" {
+		vm.Cost.Custom, vm.Cost.Amount, vm.Cost.Changed = choice == "custom", r.PostForm.Get("cost_warning_usd"), true
+	}
 	vm.Deleting = vm.Manual && r.Method == http.MethodGet && r.URL.Query().Get("delete") != ""
 	h.render(w, r, status, modelScreen(h.loadSnav(r.Context(), r, "providers"), vm))
 }
@@ -292,6 +327,21 @@ func modelUpdateFromForm(r *http.Request, m *psmithv1.UserModel) (*psmithv1.Upda
 		ds.Thinking = nil
 	}
 	req.DefaultSettings = ds
+	// A form without the choice (an older page, another client) leaves the
+	// model's cost warning alone.
+	switch r.PostFormValue("cost_warning") {
+	case "custom":
+		if strings.TrimSpace(r.PostFormValue("cost_warning_usd")) == "" {
+			return nil, errors.New("Enter a cost warning amount, or choose Use global")
+		}
+		usd, err := parseCostAmount(r.PostFormValue("cost_warning_usd"))
+		if err != nil {
+			return nil, errors.New(strings.Replace(err.Error(), "The amount", "The cost warning", 1))
+		}
+		req.CostWarningUsd = &usd
+	case "global":
+		req.ClearCostWarningUsd = true
+	}
 	return req, nil
 }
 

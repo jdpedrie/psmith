@@ -241,6 +241,34 @@ final class MacE2E {
         await spin(0.4)
     }
 
+    /// Points the helpers at a window mounted earlier, for a test that
+    /// acts in Settings and reads the result in the main window.
+    func focus(_ w: NSWindow) { window = w }
+
+    /// Runs SQL against the server's database (`make mac-e2e` names it),
+    /// for state no RPC can produce, such as replies dated in the past.
+    @discardableResult
+    static func sql(_ statement: String) throws -> String {
+        let env = ProcessInfo.processInfo.environment
+        guard let db = env["PSMITH_E2E_DB"] else {
+            throw NSError(domain: "MacE2E", code: 1, userInfo: [NSLocalizedDescriptionKey: "PSMITH_E2E_DB is not set; run through scripts/mac-e2e.sh"])
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        proc.arguments = ["docker", "exec", "-i", "-e", "PGPASSWORD=\(env["PSMITH_E2E_DB_PASSWORD"] ?? "clark")", "clark-postgres",
+                          "psql", "-U", env["PSMITH_E2E_DB_USER"] ?? "clark", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", statement]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        try proc.run()
+        proc.waitUntilExit()
+        let out = String(data: (try? pipe.fileHandleForReading.readToEnd()) ?? Data(), encoding: .utf8) ?? ""
+        guard proc.terminationStatus == 0 else {
+            throw NSError(domain: "MacE2E", code: 2, userInfo: [NSLocalizedDescriptionKey: "sql failed: \(out)"])
+        }
+        return out
+    }
+
     /// The reading pane's current view model.
     var model: ConversationViewModel? { built.last }
 

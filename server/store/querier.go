@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -202,6 +203,9 @@ type Querier interface {
 	GetServerSetting(ctx context.Context, key string) (string, error)
 	GetSessionWithUser(ctx context.Context, tokenHash string) (GetSessionWithUserRow, error)
 	GetStreamRunByID(ctx context.Context, id uuid.UUID) (StreamRun, error)
+	// When the run that produced a message started. Scoped by context so
+	// the lookup rides stream_runs' context index.
+	GetStreamRunStartForMessage(ctx context.Context, arg GetStreamRunStartForMessageParams) (time.Time, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
 	// Returns the user's embedder config row, if any. pgx ErrNoRows on
@@ -357,6 +361,10 @@ type Querier interface {
 	// branches forking off the same parent. The UI uses it to render fork
 	// indicators alongside the linear chain.
 	ListMessageAncestorChain(ctx context.Context, id uuid.UUID) ([]ListMessageAncestorChainRow, error)
+	// The ancestor chain of a leaf, root-first, as the few columns the cost
+	// forecast reads: usage, model, timing, and the content LENGTH rather
+	// than the content, so message bodies stay unread.
+	ListMessageChainForForecast(ctx context.Context, id uuid.UUID) ([]ListMessageChainForForecastRow, error)
 	// The ancestor chain of a leaf as FULL message rows (message_headers /
 	// message_trailers included — the wire envelope needs them), returned
 	// root-first. History assembly runs on every send and every token
@@ -559,10 +567,18 @@ type Querier interface {
 	// the diagnostics computed against the previous turn (NULL on the first
 	// turn for a context — no comparison possible).
 	SetStreamRunPrefixHashes(ctx context.Context, arg SetStreamRunPrefixHashesParams) error
+	// The per-model cost warning threshold. NULL clears it, so the user's
+	// global threshold applies again. Not in UpsertUserModel's update set:
+	// a metadata refresh must not wipe a setting the catalog never carried.
+	SetUserModelCostWarning(ctx context.Context, arg SetUserModelCostWarningParams) (UserModel, error)
 	// Upserts leave enabled alone (it is not in UpsertUserModel's update set), so
 	// this is the only way a row's enabled flag changes.
 	SetUserModelEnabled(ctx context.Context, arg SetUserModelEnabledParams) (UserModel, error)
 	SetUserModelFavorite(ctx context.Context, arg SetUserModelFavoriteParams) error
+	// Stamps an edit or delete of a message in the context. The cost
+	// forecast reads it to tell that the provider's cached prefix no longer
+	// matches the history.
+	TouchContextHistoryEdited(ctx context.Context, id uuid.UUID) error
 	// Bump the coarse mutation stamp without changing any field. Message
 	// edits and deletes call this so clients' cheap staleness check
 	// (compare updated_at + active context + leaf) can detect content

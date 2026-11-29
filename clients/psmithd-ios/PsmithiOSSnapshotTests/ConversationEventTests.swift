@@ -27,7 +27,7 @@ final class ConversationEventTests: XCTestCase {
                              contextWindow: s.contextWindow, stream: s.stream, draft: s.draft)
         let ui = ConversationUIState()
         s.configure(vm, ui)
-        let root = ProbeHost(model: vm, ui: ui, elicit: s.elicit)
+        let root = ProbeHost(model: vm, ui: ui, elicit: s.elicit, warningLevel: s.warningLevel)
             .environment(app)
             .environment(convos)
             .environment(\.theme, .slate)

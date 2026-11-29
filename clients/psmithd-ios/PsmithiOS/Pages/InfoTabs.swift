@@ -5,9 +5,12 @@ import PsmithUI
 // MARK: - Settings tab
 
 /// What the next send runs with, and where each value comes from. Read
-/// only: the model row opens the picker, the button opens the editor.
+/// only: the model row opens the picker, the button opens the editor,
+/// and the cost warning's links open the two places it is set (board
+/// InfoCostWarning).
 struct InfoSettingsTab: View {
     @Bindable var model: ConversationViewModel
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -57,7 +60,44 @@ struct InfoSettingsTab: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 16)
+
+            IKPageHead(text: "Cost warning")
+            IKPageGroup {
+                IKPageRow(title: "Cost warning") {
+                    let shown = costThreshold
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(shown?.amount ?? "None").font(.system(size: 13.5, design: .monospaced))
+                            .foregroundStyle(shown == nil ? IK.secondary : IK.text)
+                        Text(shown?.source ?? "no input price").font(.system(size: 12)).foregroundStyle(IK.tertiary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                NavigationLink {
+                    ConversationModelSettingsScreen(providerID: model.ikProviderID ?? "", modelID: model.ikModelID ?? "")
+                } label: {
+                    IKPageRow(title: "Model settings", titleColor: theme.accentInk) { IKPageChevron() }
+                }
+                .buttonStyle(.plain)
+                .disabled(model.ikModel == nil)
+                NavigationLink { SettingsGeneral() } label: {
+                    IKPageRow(title: "General settings", titleColor: theme.accentInk) { IKPageChevron() }
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    /// The threshold in force for the model the next send goes to: the
+    /// server's own answer when a forecast is in hand, else the same
+    /// resolution done here.
+    private var costThreshold: (amount: String, source: String)? {
+        let prefs = app.preferences.preferences
+        if let f = model.costForecast {
+            return (CostThresholdText.amount(f.thresholdUSD),
+                    CostThresholdText.source(f.thresholdSource, sharePercent: f.sharePercent ?? prefs.costWarningSharePercent))
+        }
+        guard let m = model.ikModel, let t = CostThreshold.resolve(preferences: prefs, model: m) else { return nil }
+        return (CostThresholdText.amount(t.usd), CostThresholdText.source(t.source, sharePercent: prefs.costWarningSharePercent))
     }
 
     /// The layers in resolution order, highest first, with the word the
@@ -85,6 +125,57 @@ struct InfoSettingsTab: View {
                     Text(source).font(.system(size: 12))
                         .foregroundStyle(source == "this conversation" ? theme.accentInk : IK.tertiary)
                 }
+            }
+        }
+    }
+}
+
+/// The conversation's model in Settings, reached from Info. The model
+/// page wants the provider and the stored row, so both are read fresh.
+struct ConversationModelSettingsScreen: View {
+    let providerID: String
+    let modelID: String
+    @Environment(AppModel.self) private var app
+    @State private var found: Found?
+    @State private var failure: String?
+
+    private struct Found {
+        let provider: PsmithUserModelProvider
+        let model: PsmithUserModel
+    }
+
+    var body: some View {
+        Group {
+            if let found {
+                ModelDetailScreen(provider: found.provider, mode: .edit(found.model))
+            } else {
+                Group {
+                    if let failure {
+                        IKBanner(systemImage: "exclamationmark.triangle", text: failure, color: IK.red).padding(16)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .ikSettingsPage("Model")
+            }
+        }
+        .task {
+            guard found == nil else { return }
+            do {
+                if !app.providers.providers.contains(where: { $0.id == providerID }) { await app.providers.load() }
+                guard let provider = app.providers.providers.first(where: { $0.id == providerID }) else {
+                    failure = "This model’s provider is no longer set up."
+                    return
+                }
+                let models = try await app.client.modelProviders.listModels(providerID: providerID)
+                guard let m = models.first(where: { $0.modelID == modelID }) else {
+                    failure = "This model is no longer turned on."
+                    return
+                }
+                found = Found(provider: provider, model: m)
+            } catch {
+                failure = PsmithError.display(error)
             }
         }
     }

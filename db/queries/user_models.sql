@@ -84,3 +84,12 @@ UPDATE user_models
 SET capabilities = $3
 WHERE user_model_provider_id = $1 AND model_id = $2
 RETURNING *;
+
+-- name: SetUserModelCostWarning :one
+-- The per-model cost warning threshold. NULL clears it, so the user's
+-- global threshold applies again. Not in UpsertUserModel's update set:
+-- a metadata refresh must not wipe a setting the catalog never carried.
+UPDATE user_models
+SET cost_warning_usd = sqlc.narg('cost_warning_usd')
+WHERE user_model_provider_id = $1 AND model_id = $2
+RETURNING *;

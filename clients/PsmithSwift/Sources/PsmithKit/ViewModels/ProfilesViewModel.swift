@@ -215,7 +215,10 @@ public final class ProfilesViewModel {
             modalities: original.modalities,
             capabilities: original.capabilities,
             favorite: newValue,
-            defaultSettings: original.defaultSettings
+            defaultSettings: original.defaultSettings,
+            constraints: original.constraints,
+            metadataSource: original.metadataSource,
+            costWarningUSD: original.costWarningUSD
         )
         do {
             _ = try await client.modelProviders.toggleModelFavorite(providerID: providerID, modelID: modelID, favorite: newValue)

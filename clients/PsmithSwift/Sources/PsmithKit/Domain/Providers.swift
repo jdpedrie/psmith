@@ -391,6 +391,9 @@ public struct PsmithUserModel: Sendable, Identifiable, Hashable, Codable {
     /// "driver" rows have nothing to refresh against. Mirrors the
     /// proto MetadataSource enum as its lowercase name.
     public let metadataSource: String
+    /// This model's own cost warning threshold in USD. Nil means the
+    /// user's global threshold applies.
+    public let costWarningUSD: Double?
 
     public init(
         providerID: String,
@@ -405,7 +408,8 @@ public struct PsmithUserModel: Sendable, Identifiable, Hashable, Codable {
         favorite: Bool,
         defaultSettings: PsmithCallSettings? = nil,
         constraints: PsmithModelConstraints? = nil,
-        metadataSource: String = "manual"
+        metadataSource: String = "manual",
+        costWarningUSD: Double? = nil
     ) {
         self.providerID = providerID
         self.modelID = modelID
@@ -420,6 +424,7 @@ public struct PsmithUserModel: Sendable, Identifiable, Hashable, Codable {
         self.defaultSettings = defaultSettings
         self.constraints = constraints
         self.metadataSource = metadataSource
+        self.costWarningUSD = costWarningUSD
     }
 }
 
@@ -443,6 +448,7 @@ extension PsmithUserModel {
         case .manual:    metadataSource = "manual"
         default:         metadataSource = "manual"
         }
+        costWarningUSD = p.hasCostWarningUsd ? p.costWarningUsd : nil
     }
 }
 

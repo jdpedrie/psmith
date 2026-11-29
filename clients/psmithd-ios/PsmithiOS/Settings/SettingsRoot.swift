@@ -142,7 +142,7 @@ struct SettingsRootScreen: View {
 
     private var entries: [Entry] {
         [
-            Entry(id: "General", section: "", icon: "gearshape", keywords: "cache context warning") { AnyView(SettingsGeneral()) },
+            Entry(id: "General", section: "", icon: "gearshape", keywords: "cache context cost warning") { AnyView(SettingsGeneral()) },
             Entry(id: "Appearance", section: "", icon: "paintpalette", value: summary.theme,
                   keywords: "theme turn details text") { AnyView(SettingsAppearance()) },
             Entry(id: "Notifications", section: "", icon: "bell", value: summary.notifications) { AnyView(SettingsNotifications()) },

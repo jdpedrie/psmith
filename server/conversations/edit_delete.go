@@ -95,6 +95,7 @@ func (s *Service) EditMessage(ctx context.Context, req *connect.Request[psmithv1
 	if err := s.queries.TouchConversationUpdatedAt(ctx, conv.ID); err != nil {
 		s.logger.Warn("touch conversation after edit failed", "err", err)
 	}
+	s.markHistoryEdited(ctx, msg.ContextID)
 	s.publishConversationEvent(ctx, caller.ID, conv.ID, events.ConversationChangeUpdated)
 	return connect.NewResponse(&psmithv1.EditMessageResponse{Message: proto}), nil
 }
@@ -143,6 +144,7 @@ func (s *Service) DeleteMessage(ctx context.Context, req *connect.Request[psmith
 		if err := s.queries.TouchConversationUpdatedAt(ctx, conv.ID); err != nil {
 			s.logger.Warn("touch conversation after delete failed", "err", err)
 		}
+		s.markHistoryEdited(ctx, msg.ContextID)
 		s.publishConversationEvent(ctx, caller.ID, conv.ID, events.ConversationChangeUpdated)
 		return connect.NewResponse(&psmithv1.DeleteMessageResponse{}), nil
 	}
@@ -177,6 +179,7 @@ func (s *Service) DeleteMessage(ctx context.Context, req *connect.Request[psmith
 	if err := s.queries.TouchConversationUpdatedAt(ctx, conv.ID); err != nil {
 		s.logger.Warn("touch conversation after delete failed", "err", err)
 	}
+	s.markHistoryEdited(ctx, msg.ContextID)
 	s.publishConversationEvent(ctx, caller.ID, conv.ID, events.ConversationChangeUpdated)
 	return connect.NewResponse(&psmithv1.DeleteMessageResponse{}), nil
 }
@@ -540,5 +543,15 @@ func messageRoleToStorage(r psmithv1.MessageRole) (string, error) {
 		return roleCompressionSummary, nil
 	default:
 		return "", fmt.Errorf("unspecified or unknown role")
+	}
+}
+
+// markHistoryEdited stamps the context after an edit or delete. The
+// cost forecast reads the stamp to know the provider's cached prefix no
+// longer matches. Best effort: a missed stamp costs one optimistic
+// forecast, never the edit.
+func (s *Service) markHistoryEdited(ctx context.Context, contextID uuid.UUID) {
+	if err := s.queries.TouchContextHistoryEdited(ctx, contextID); err != nil {
+		s.logger.Warn("stamp history edit failed", "err", err, "context_id", contextID)
 	}
 }

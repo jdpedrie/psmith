@@ -381,7 +381,10 @@ public final class ProvidersViewModel {
             modalities: original.modalities,
             capabilities: original.capabilities,
             favorite: newValue,
-            defaultSettings: original.defaultSettings
+            defaultSettings: original.defaultSettings,
+            constraints: original.constraints,
+            metadataSource: original.metadataSource,
+            costWarningUSD: original.costWarningUSD
         )
         do {
             _ = try await client.modelProviders.toggleModelFavorite(providerID: providerID, modelID: modelID, favorite: newValue)
@@ -443,6 +446,18 @@ public final class ProvidersViewModel {
         if let idx = enabledModels.firstIndex(where: { $0.modelID == modelID }) {
             enabledModels[idx] = updated
         }
+    }
+
+    /// Sets or clears (nil) one model's cost warning threshold and
+    /// adopts the server's row. Not optimistic: the server validates
+    /// the amount, and the model form saves on an explicit action.
+    @discardableResult
+    public func setModelCostWarning(providerID: String, modelID: String, usd: Double?) async throws -> PsmithUserModel {
+        let updated = try await client.modelProviders.setModelCostWarning(providerID: providerID, modelID: modelID, usd: usd)
+        if let idx = enabledModels.firstIndex(where: { $0.providerID == providerID && $0.modelID == modelID }) {
+            enabledModels[idx] = updated
+        }
+        return updated
     }
 
     /// Full edit of every metadata field on an enabled model row. Every

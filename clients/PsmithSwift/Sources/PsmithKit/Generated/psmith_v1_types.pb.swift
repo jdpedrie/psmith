@@ -1383,6 +1383,20 @@ public nonisolated struct Psmith_V1_UserModel: @unchecked Sendable {
   /// Clears the value of `constraints`. Subsequent reads from it will return its default value.
   public mutating func clearConstraints() {_uniqueStorage()._constraints = nil}
 
+  /// Per-model cost warning threshold in USD. Set, it replaces the
+  /// user's global threshold (UserPreferences.cost_warning_*) for sends
+  /// to this model. Unset means the global threshold applies. > 0.
+  /// Survives a metadata refresh: it is the user's own setting, not
+  /// catalog data.
+  public var costWarningUsd: Double {
+    get {_storage._costWarningUsd ?? 0}
+    set {_uniqueStorage()._costWarningUsd = newValue}
+  }
+  /// Returns true if `costWarningUsd` has been explicitly set.
+  public var hasCostWarningUsd: Bool {_storage._costWarningUsd != nil}
+  /// Clears the value of `costWarningUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearCostWarningUsd() {_uniqueStorage()._costWarningUsd = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4109,7 +4123,7 @@ nonisolated extension Psmith_V1_CatalogModel: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_model_provider_id\0\u{3}model_id\0\u{3}display_name\0\u{3}context_window\0\u{3}max_output_tokens\0\u{1}pricing\0\u{3}knowledge_cutoff\0\u{1}modalities\0\u{1}capabilities\0\u{3}default_settings\0\u{3}metadata_source\0\u{3}metadata_snapshot_at\0\u{3}enabled_at\0\u{1}favorite\0\u{1}constraints\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}user_model_provider_id\0\u{3}model_id\0\u{3}display_name\0\u{3}context_window\0\u{3}max_output_tokens\0\u{1}pricing\0\u{3}knowledge_cutoff\0\u{1}modalities\0\u{1}capabilities\0\u{3}default_settings\0\u{3}metadata_source\0\u{3}metadata_snapshot_at\0\u{3}enabled_at\0\u{1}favorite\0\u{1}constraints\0\u{3}cost_warning_usd\0")
 
   fileprivate class _StorageClass {
     var _userModelProviderID: String = String()
@@ -4127,6 +4141,7 @@ nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf.
     var _enabledAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
     var _favorite: Bool = false
     var _constraints: Psmith_V1_ModelConstraints? = nil
+    var _costWarningUsd: Double? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4152,6 +4167,7 @@ nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf.
       _enabledAt = source._enabledAt
       _favorite = source._favorite
       _constraints = source._constraints
+      _costWarningUsd = source._costWarningUsd
     }
   }
 
@@ -4185,6 +4201,7 @@ nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf.
         case 13: try { try decoder.decodeSingularMessageField(value: &_storage._enabledAt) }()
         case 14: try { try decoder.decodeSingularBoolField(value: &_storage._favorite) }()
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._constraints) }()
+        case 16: try { try decoder.decodeSingularDoubleField(value: &_storage._costWarningUsd) }()
         default: break
         }
       }
@@ -4242,6 +4259,9 @@ nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf.
       try { if let v = _storage._constraints {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
       } }()
+      try { if let v = _storage._costWarningUsd {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 16)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4266,6 +4286,7 @@ nonisolated extension Psmith_V1_UserModel: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._enabledAt != rhs_storage._enabledAt {return false}
         if _storage._favorite != rhs_storage._favorite {return false}
         if _storage._constraints != rhs_storage._constraints {return false}
+        if _storage._costWarningUsd != rhs_storage._costWarningUsd {return false}
         return true
       }
       if !storagesAreEqual {return false}

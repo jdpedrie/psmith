@@ -1022,6 +1022,75 @@ func (q *Queries) ListMessageAncestorChain(ctx context.Context, id uuid.UUID) ([
 	return items, nil
 }
 
+const listMessageChainForForecast = `-- name: ListMessageChainForForecast :many
+WITH RECURSIVE chain AS (
+    SELECT m.id, m.parent_id, 0 AS depth
+    FROM messages m
+    WHERE m.id = $1
+    UNION ALL
+    SELECT p.id, p.parent_id, chain.depth + 1
+    FROM messages p
+    JOIN chain ON chain.parent_id = p.id
+)
+SELECT m.id, m.role, m.provider_id, m.model_id,
+       m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens,
+       m.created_at,
+       (m.tool_calls IS NOT NULL)::BOOLEAN AS has_tool_calls,
+       char_length(m.content)::INT AS content_chars
+FROM messages m
+JOIN chain ON chain.id = m.id
+ORDER BY chain.depth DESC
+`
+
+type ListMessageChainForForecastRow struct {
+	ID               uuid.UUID
+	Role             string
+	ProviderID       *uuid.UUID
+	ModelID          *string
+	InputTokens      *int32
+	OutputTokens     *int32
+	CacheReadTokens  *int32
+	CacheWriteTokens *int32
+	CreatedAt        time.Time
+	HasToolCalls     bool
+	ContentChars     int32
+}
+
+// The ancestor chain of a leaf, root-first, as the few columns the cost
+// forecast reads: usage, model, timing, and the content LENGTH rather
+// than the content, so message bodies stay unread.
+func (q *Queries) ListMessageChainForForecast(ctx context.Context, id uuid.UUID) ([]ListMessageChainForForecastRow, error) {
+	rows, err := q.db.Query(ctx, listMessageChainForForecast, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageChainForForecastRow
+	for rows.Next() {
+		var i ListMessageChainForForecastRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.ProviderID,
+			&i.ModelID,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CreatedAt,
+			&i.HasToolCalls,
+			&i.ContentChars,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMessageChainForHistory = `-- name: ListMessageChainForHistory :many
 WITH RECURSIVE chain AS (
     SELECT m.id, m.parent_id, 0 AS depth

@@ -40,6 +40,8 @@ func (h *Handler) mountSettingsB(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings/embedder", h.requireUser(h.handleEmbedderSave))
 	mux.HandleFunc("POST /settings/embedder/test", h.requireUser(h.handleEmbedderTest))
 	mux.HandleFunc("POST /settings/embedder/delete", h.requireUser(h.handleEmbedderDelete))
+	mux.HandleFunc("POST /settings/embedder/stored/delete", h.requireUser(h.handleEmbedderStoredDelete))
+	mux.HandleFunc("POST /settings/embedder/stored/off", h.requireUser(h.handleEmbedderStoredOff))
 	mux.HandleFunc("GET /settings/langfuse", h.requireUser(h.shownOr(h.handleLangfuse)))
 	mux.HandleFunc("POST /settings/langfuse", h.requireUser(h.handleLangfuseSave))
 	mux.HandleFunc("POST /settings/langfuse/test", h.requireUser(h.handleLangfuseTest))

@@ -40,6 +40,8 @@
 .grow .field.mono{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 .grow .field.sb-w240{width:240px}
 .sb-dirty{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.sb-stack{display:flex;flex-direction:column;gap:10px}
+.grow .btn[aria-disabled="true"]{color:var(--t3);cursor:default}
 .grow.sb-confirm{min-height:60px}
 .sb-ask strong{display:block;font-weight:600;color:var(--t1)}
 .grow > .sb-ask{color:var(--t1)}

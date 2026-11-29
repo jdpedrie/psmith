@@ -8,7 +8,8 @@ import PsmithUI
 /// The composer (Conversation, Streaming, ComposerTray, Council,
 /// DraftStart, DraftNoProfile, Compacting): a glass card with the text
 /// on top and one row under it: "+" for the tray, the model chip, call
-/// settings, then send, stop or resend. "+" opens the tray in the
+/// settings, the cost label when the next message is dear, then send,
+/// stop or resend. "+" opens the tray in the
 /// keyboard's place rather than a menu or a sheet.
 struct Composer: View {
     @Bindable var model: ConversationViewModel
@@ -121,7 +122,14 @@ struct Composer: View {
                     if !model.isDraft && !isCouncil { callSettingsButton }
                 }
                 .opacity(model.isCompacting ? 0.5 : 1)
-                Spacer(minLength: 0)
+                // The controls keep their width; the cost label gets what
+                // is left and steps down to fit it.
+                .layoutPriority(1)
+                if model.isDraft || model.isCompacting {
+                    Spacer(minLength: 0)
+                } else {
+                    ComposerCostLabel(model: model)
+                }
                 trailingButton
             }
             .opacity(noProfile ? 0.45 : 1)

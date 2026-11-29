@@ -130,6 +130,58 @@ public enum Fixtures {
         return (fake, provider, model, profile)
     }
 
+    /// Gives a model a rate card, USD per million tokens. The fake
+    /// provider's model enables with no prices, and the cost forecast
+    /// has nothing to say about an unpriced model. Nil leaves a rate
+    /// unset; pricing is replaced as a block.
+    @discardableResult
+    public static func priceModel(
+        client: PsmithClient,
+        providerID: String,
+        modelID: String,
+        inputPerMillion: Double?,
+        cacheReadPerMillion: Double? = nil,
+        cacheWritePerMillion: Double? = nil,
+        outputPerMillion: Double? = nil
+    ) async throws -> PsmithUserModel {
+        try await client.modelProviders.updateModelFull(
+            providerID: providerID,
+            modelID: modelID,
+            displayName: nil,
+            contextWindow: nil,
+            maxOutputTokens: nil,
+            pricing: PsmithModelPricing(
+                inputPerMillion: inputPerMillion,
+                outputPerMillion: outputPerMillion,
+                cacheReadPerMillion: cacheReadPerMillion,
+                cacheWritePerMillion: cacheWritePerMillion
+            ),
+            modalities: nil,
+            capabilities: nil,
+            knowledgeCutoff: nil,
+            defaultSettings: nil
+        )
+    }
+
+    /// Moves a conversation's replies into the past, as if `seconds`
+    /// had gone by since they landed. The cost forecast measures cache
+    /// lifetime from the last request, and tests cannot wait five
+    /// minutes for one to expire. Shifts message timestamps and the
+    /// stream runs that produced them.
+    public static func ageConversation(server: TestPsmithdServer, conversationID: String, bySeconds seconds: Int) throws {
+        guard UUID(uuidString: conversationID) != nil else {
+            throw NSError(domain: "Fixtures", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "ageConversation: not a conversation id: \(conversationID)"
+            ])
+        }
+        try server.sql("""
+            UPDATE messages SET created_at = created_at - interval '\(seconds) seconds'
+            WHERE context_id IN (SELECT id FROM contexts WHERE conversation_id = '\(conversationID)');
+            UPDATE stream_runs SET started_at = started_at - interval '\(seconds) seconds'
+            WHERE conversation_id = '\(conversationID)';
+            """)
+    }
+
     /// Convenience JSON config for an `anthropic`-driver provider — the
     /// driver requires `api_key`, nothing else. base_url stays unset
     /// (anthropic.com is the implicit default at runtime).

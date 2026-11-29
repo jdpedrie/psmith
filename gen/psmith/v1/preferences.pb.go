@@ -21,14 +21,74 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// CostWarningMode selects how the global cost warning threshold is
+// derived. A per-model override (UserModel.cost_warning_usd) beats both.
+type CostWarningMode int32
+
+const (
+	CostWarningMode_COST_WARNING_MODE_UNSPECIFIED CostWarningMode = 0
+	CostWarningMode_COST_WARNING_MODE_SHARE       CostWarningMode = 1
+	CostWarningMode_COST_WARNING_MODE_FIXED       CostWarningMode = 2
+)
+
+// Enum value maps for CostWarningMode.
+var (
+	CostWarningMode_name = map[int32]string{
+		0: "COST_WARNING_MODE_UNSPECIFIED",
+		1: "COST_WARNING_MODE_SHARE",
+		2: "COST_WARNING_MODE_FIXED",
+	}
+	CostWarningMode_value = map[string]int32{
+		"COST_WARNING_MODE_UNSPECIFIED": 0,
+		"COST_WARNING_MODE_SHARE":       1,
+		"COST_WARNING_MODE_FIXED":       2,
+	}
+)
+
+func (x CostWarningMode) Enum() *CostWarningMode {
+	p := new(CostWarningMode)
+	*p = x
+	return p
+}
+
+func (x CostWarningMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CostWarningMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_psmith_v1_preferences_proto_enumTypes[0].Descriptor()
+}
+
+func (CostWarningMode) Type() protoreflect.EnumType {
+	return &file_psmith_v1_preferences_proto_enumTypes[0]
+}
+
+func (x CostWarningMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CostWarningMode.Descriptor instead.
+func (CostWarningMode) EnumDescriptor() ([]byte, []int) {
+	return file_psmith_v1_preferences_proto_rawDescGZIP(), []int{0}
+}
+
 type UserPreferences struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Conversation context size, in tokens, past which clients show a
 	// context warning. 0 means no warning. A warning near the model's
 	// own context window is the clients' business and shows regardless.
 	ContextWarningTokens int32 `protobuf:"varint,1,opt,name=context_warning_tokens,json=contextWarningTokens,proto3" json:"context_warning_tokens,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// How the cost warning threshold is derived when the model carries
+	// no override of its own. Never UNSPECIFIED on a response.
+	CostWarningMode CostWarningMode `protobuf:"varint,2,opt,name=cost_warning_mode,json=costWarningMode,proto3,enum=psmith.v1.CostWarningMode" json:"cost_warning_mode,omitempty"`
+	// SHARE mode: the threshold is this percent of the model's flat
+	// (untiered) input price per million tokens, read as dollars. 10 on
+	// a $5/M model is $0.50. In (0, 1000]. Default 10.
+	CostWarningSharePercent float64 `protobuf:"fixed64,3,opt,name=cost_warning_share_percent,json=costWarningSharePercent,proto3" json:"cost_warning_share_percent,omitempty"`
+	// FIXED mode: the threshold in USD. > 0. Default 0.50.
+	CostWarningFixedUsd float64 `protobuf:"fixed64,4,opt,name=cost_warning_fixed_usd,json=costWarningFixedUsd,proto3" json:"cost_warning_fixed_usd,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *UserPreferences) Reset() {
@@ -64,6 +124,27 @@ func (*UserPreferences) Descriptor() ([]byte, []int) {
 func (x *UserPreferences) GetContextWarningTokens() int32 {
 	if x != nil {
 		return x.ContextWarningTokens
+	}
+	return 0
+}
+
+func (x *UserPreferences) GetCostWarningMode() CostWarningMode {
+	if x != nil {
+		return x.CostWarningMode
+	}
+	return CostWarningMode_COST_WARNING_MODE_UNSPECIFIED
+}
+
+func (x *UserPreferences) GetCostWarningSharePercent() float64 {
+	if x != nil {
+		return x.CostWarningSharePercent
+	}
+	return 0
+}
+
+func (x *UserPreferences) GetCostWarningFixedUsd() float64 {
+	if x != nil {
+		return x.CostWarningFixedUsd
 	}
 	return 0
 }
@@ -152,8 +233,14 @@ type UpdatePreferencesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Unset leaves the stored value unchanged. Must be >= 0.
 	ContextWarningTokens *int32 `protobuf:"varint,1,opt,name=context_warning_tokens,json=contextWarningTokens,proto3,oneof" json:"context_warning_tokens,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Unset leaves the stored value unchanged. UNSPECIFIED is rejected.
+	CostWarningMode *CostWarningMode `protobuf:"varint,2,opt,name=cost_warning_mode,json=costWarningMode,proto3,enum=psmith.v1.CostWarningMode,oneof" json:"cost_warning_mode,omitempty"`
+	// Unset leaves the stored value unchanged. Must be in (0, 1000].
+	CostWarningSharePercent *float64 `protobuf:"fixed64,3,opt,name=cost_warning_share_percent,json=costWarningSharePercent,proto3,oneof" json:"cost_warning_share_percent,omitempty"`
+	// Unset leaves the stored value unchanged. Must be > 0.
+	CostWarningFixedUsd *float64 `protobuf:"fixed64,4,opt,name=cost_warning_fixed_usd,json=costWarningFixedUsd,proto3,oneof" json:"cost_warning_fixed_usd,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *UpdatePreferencesRequest) Reset() {
@@ -189,6 +276,27 @@ func (*UpdatePreferencesRequest) Descriptor() ([]byte, []int) {
 func (x *UpdatePreferencesRequest) GetContextWarningTokens() int32 {
 	if x != nil && x.ContextWarningTokens != nil {
 		return *x.ContextWarningTokens
+	}
+	return 0
+}
+
+func (x *UpdatePreferencesRequest) GetCostWarningMode() CostWarningMode {
+	if x != nil && x.CostWarningMode != nil {
+		return *x.CostWarningMode
+	}
+	return CostWarningMode_COST_WARNING_MODE_UNSPECIFIED
+}
+
+func (x *UpdatePreferencesRequest) GetCostWarningSharePercent() float64 {
+	if x != nil && x.CostWarningSharePercent != nil {
+		return *x.CostWarningSharePercent
+	}
+	return 0
+}
+
+func (x *UpdatePreferencesRequest) GetCostWarningFixedUsd() float64 {
+	if x != nil && x.CostWarningFixedUsd != nil {
+		return *x.CostWarningFixedUsd
 	}
 	return 0
 }
@@ -241,17 +349,30 @@ var File_psmith_v1_preferences_proto protoreflect.FileDescriptor
 
 const file_psmith_v1_preferences_proto_rawDesc = "" +
 	"\n" +
-	"\x1bpsmith/v1/preferences.proto\x12\tpsmith.v1\"G\n" +
+	"\x1bpsmith/v1/preferences.proto\x12\tpsmith.v1\"\x81\x02\n" +
 	"\x0fUserPreferences\x124\n" +
-	"\x16context_warning_tokens\x18\x01 \x01(\x05R\x14contextWarningTokens\"\x17\n" +
+	"\x16context_warning_tokens\x18\x01 \x01(\x05R\x14contextWarningTokens\x12F\n" +
+	"\x11cost_warning_mode\x18\x02 \x01(\x0e2\x1a.psmith.v1.CostWarningModeR\x0fcostWarningMode\x12;\n" +
+	"\x1acost_warning_share_percent\x18\x03 \x01(\x01R\x17costWarningSharePercent\x123\n" +
+	"\x16cost_warning_fixed_usd\x18\x04 \x01(\x01R\x13costWarningFixedUsd\"\x17\n" +
 	"\x15GetPreferencesRequest\"V\n" +
 	"\x16GetPreferencesResponse\x12<\n" +
-	"\vpreferences\x18\x01 \x01(\v2\x1a.psmith.v1.UserPreferencesR\vpreferences\"p\n" +
+	"\vpreferences\x18\x01 \x01(\v2\x1a.psmith.v1.UserPreferencesR\vpreferences\"\x89\x03\n" +
 	"\x18UpdatePreferencesRequest\x129\n" +
-	"\x16context_warning_tokens\x18\x01 \x01(\x05H\x00R\x14contextWarningTokens\x88\x01\x01B\x19\n" +
-	"\x17_context_warning_tokens\"Y\n" +
+	"\x16context_warning_tokens\x18\x01 \x01(\x05H\x00R\x14contextWarningTokens\x88\x01\x01\x12K\n" +
+	"\x11cost_warning_mode\x18\x02 \x01(\x0e2\x1a.psmith.v1.CostWarningModeH\x01R\x0fcostWarningMode\x88\x01\x01\x12@\n" +
+	"\x1acost_warning_share_percent\x18\x03 \x01(\x01H\x02R\x17costWarningSharePercent\x88\x01\x01\x128\n" +
+	"\x16cost_warning_fixed_usd\x18\x04 \x01(\x01H\x03R\x13costWarningFixedUsd\x88\x01\x01B\x19\n" +
+	"\x17_context_warning_tokensB\x14\n" +
+	"\x12_cost_warning_modeB\x1d\n" +
+	"\x1b_cost_warning_share_percentB\x19\n" +
+	"\x17_cost_warning_fixed_usd\"Y\n" +
 	"\x19UpdatePreferencesResponse\x12<\n" +
-	"\vpreferences\x18\x01 \x01(\v2\x1a.psmith.v1.UserPreferencesR\vpreferences2\xcb\x01\n" +
+	"\vpreferences\x18\x01 \x01(\v2\x1a.psmith.v1.UserPreferencesR\vpreferences*n\n" +
+	"\x0fCostWarningMode\x12!\n" +
+	"\x1dCOST_WARNING_MODE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17COST_WARNING_MODE_SHARE\x10\x01\x12\x1b\n" +
+	"\x17COST_WARNING_MODE_FIXED\x10\x022\xcb\x01\n" +
 	"\x12PreferencesService\x12U\n" +
 	"\x0eGetPreferences\x12 .psmith.v1.GetPreferencesRequest\x1a!.psmith.v1.GetPreferencesResponse\x12^\n" +
 	"\x11UpdatePreferences\x12#.psmith.v1.UpdatePreferencesRequest\x1a$.psmith.v1.UpdatePreferencesResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
@@ -268,26 +389,30 @@ func file_psmith_v1_preferences_proto_rawDescGZIP() []byte {
 	return file_psmith_v1_preferences_proto_rawDescData
 }
 
+var file_psmith_v1_preferences_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_psmith_v1_preferences_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_psmith_v1_preferences_proto_goTypes = []any{
-	(*UserPreferences)(nil),           // 0: psmith.v1.UserPreferences
-	(*GetPreferencesRequest)(nil),     // 1: psmith.v1.GetPreferencesRequest
-	(*GetPreferencesResponse)(nil),    // 2: psmith.v1.GetPreferencesResponse
-	(*UpdatePreferencesRequest)(nil),  // 3: psmith.v1.UpdatePreferencesRequest
-	(*UpdatePreferencesResponse)(nil), // 4: psmith.v1.UpdatePreferencesResponse
+	(CostWarningMode)(0),              // 0: psmith.v1.CostWarningMode
+	(*UserPreferences)(nil),           // 1: psmith.v1.UserPreferences
+	(*GetPreferencesRequest)(nil),     // 2: psmith.v1.GetPreferencesRequest
+	(*GetPreferencesResponse)(nil),    // 3: psmith.v1.GetPreferencesResponse
+	(*UpdatePreferencesRequest)(nil),  // 4: psmith.v1.UpdatePreferencesRequest
+	(*UpdatePreferencesResponse)(nil), // 5: psmith.v1.UpdatePreferencesResponse
 }
 var file_psmith_v1_preferences_proto_depIdxs = []int32{
-	0, // 0: psmith.v1.GetPreferencesResponse.preferences:type_name -> psmith.v1.UserPreferences
-	0, // 1: psmith.v1.UpdatePreferencesResponse.preferences:type_name -> psmith.v1.UserPreferences
-	1, // 2: psmith.v1.PreferencesService.GetPreferences:input_type -> psmith.v1.GetPreferencesRequest
-	3, // 3: psmith.v1.PreferencesService.UpdatePreferences:input_type -> psmith.v1.UpdatePreferencesRequest
-	2, // 4: psmith.v1.PreferencesService.GetPreferences:output_type -> psmith.v1.GetPreferencesResponse
-	4, // 5: psmith.v1.PreferencesService.UpdatePreferences:output_type -> psmith.v1.UpdatePreferencesResponse
-	4, // [4:6] is the sub-list for method output_type
-	2, // [2:4] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	0, // 0: psmith.v1.UserPreferences.cost_warning_mode:type_name -> psmith.v1.CostWarningMode
+	1, // 1: psmith.v1.GetPreferencesResponse.preferences:type_name -> psmith.v1.UserPreferences
+	0, // 2: psmith.v1.UpdatePreferencesRequest.cost_warning_mode:type_name -> psmith.v1.CostWarningMode
+	1, // 3: psmith.v1.UpdatePreferencesResponse.preferences:type_name -> psmith.v1.UserPreferences
+	2, // 4: psmith.v1.PreferencesService.GetPreferences:input_type -> psmith.v1.GetPreferencesRequest
+	4, // 5: psmith.v1.PreferencesService.UpdatePreferences:input_type -> psmith.v1.UpdatePreferencesRequest
+	3, // 6: psmith.v1.PreferencesService.GetPreferences:output_type -> psmith.v1.GetPreferencesResponse
+	5, // 7: psmith.v1.PreferencesService.UpdatePreferences:output_type -> psmith.v1.UpdatePreferencesResponse
+	6, // [6:8] is the sub-list for method output_type
+	4, // [4:6] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_psmith_v1_preferences_proto_init() }
@@ -301,13 +426,14 @@ func file_psmith_v1_preferences_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psmith_v1_preferences_proto_rawDesc), len(file_psmith_v1_preferences_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_psmith_v1_preferences_proto_goTypes,
 		DependencyIndexes: file_psmith_v1_preferences_proto_depIdxs,
+		EnumInfos:         file_psmith_v1_preferences_proto_enumTypes,
 		MessageInfos:      file_psmith_v1_preferences_proto_msgTypes,
 	}.Build()
 	File_psmith_v1_preferences_proto = out.File

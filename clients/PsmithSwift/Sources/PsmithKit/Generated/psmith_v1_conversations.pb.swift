@@ -111,6 +111,101 @@ public nonisolated enum Psmith_V1_ResolvedPipelineSource: SwiftProtobuf.Enum, Sw
 
 }
 
+public nonisolated enum Psmith_V1_CostThresholdSource: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+
+  /// UserModel.cost_warning_usd.
+  case model // = 1
+
+  /// UserPreferences in FIXED mode.
+  case globalFixed // = 2
+
+  /// UserPreferences in SHARE mode.
+  case globalShare // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .model
+    case 2: self = .globalFixed
+    case 3: self = .globalShare
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .model: return 1
+    case .globalFixed: return 2
+    case .globalShare: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Psmith_V1_CostThresholdSource] = [
+    .unspecified,
+    .model,
+    .globalFixed,
+    .globalShare,
+  ]
+
+}
+
+public nonisolated enum Psmith_V1_CostColdReason: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// No cache to speak of: the provider does not cache, caching is
+  /// off, or the history changed since the last reply (edit, delete,
+  /// compression).
+  case unspecified // = 0
+
+  /// The cache lifetime ran out, or will at cache_expires_at.
+  case expired // = 1
+
+  /// The requested model differs from the one that produced the last
+  /// reply. A model switch is always a cache bust.
+  case modelChanged // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .expired
+    case 2: self = .modelChanged
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .expired: return 1
+    case .modelChanged: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Psmith_V1_CostColdReason] = [
+    .unspecified,
+    .expired,
+    .modelChanged,
+  ]
+
+}
+
 public nonisolated struct Psmith_V1_CreateConversationRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1262,6 +1357,159 @@ public nonisolated struct Psmith_V1_CountContextTokensResponse: Sendable {
   public init() {}
 }
 
+public nonisolated struct Psmith_V1_GetCostForecastRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var conversationID: String = String()
+
+  /// The model the client is about to send with. Set together or not
+  /// at all. Unset resolves the way SendMessage does without a per-turn
+  /// override: conversation default, then profile default, then the
+  /// model that produced the last reply.
+  public var providerID: String {
+    get {_providerID ?? String()}
+    set {_providerID = newValue}
+  }
+  /// Returns true if `providerID` has been explicitly set.
+  public var hasProviderID: Bool {self._providerID != nil}
+  /// Clears the value of `providerID`. Subsequent reads from it will return its default value.
+  public mutating func clearProviderID() {self._providerID = nil}
+
+  public var modelID: String {
+    get {_modelID ?? String()}
+    set {_modelID = newValue}
+  }
+  /// Returns true if `modelID` has been explicitly set.
+  public var hasModelID: Bool {self._modelID != nil}
+  /// Clears the value of `modelID`. Subsequent reads from it will return its default value.
+  public mutating func clearModelID() {self._modelID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _providerID: String? = nil
+  fileprivate var _modelID: String? = nil
+}
+
+public nonisolated struct Psmith_V1_GetCostForecastResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var forecast: Psmith_V1_CostForecast {
+    get {_forecast ?? Psmith_V1_CostForecast()}
+    set {_forecast = newValue}
+  }
+  /// Returns true if `forecast` has been explicitly set.
+  public var hasForecast: Bool {self._forecast != nil}
+  /// Clears the value of `forecast`. Subsequent reads from it will return its default value.
+  public mutating func clearForecast() {self._forecast = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _forecast: Psmith_V1_CostForecast? = nil
+}
+
+/// CostForecast is a prediction of what the next request's input will
+/// cost. Two figures, because the answer depends on whether the
+/// provider's prompt cache is still alive when the message is sent.
+public nonisolated struct Psmith_V1_CostForecast: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// False when there is nothing to price or no price to apply: an
+  /// empty context, a model with no input price, or no resolvable
+  /// threshold. Every other field is then zero or unset.
+  public var available: Bool = false
+
+  /// The resolved warning threshold and where it came from.
+  public var thresholdUsd: Double = 0
+
+  public var thresholdSource: Psmith_V1_CostThresholdSource = .unspecified
+
+  /// Set when threshold_source is GLOBAL_SHARE: the percent applied.
+  public var sharePercent: Double {
+    get {_sharePercent ?? 0}
+    set {_sharePercent = newValue}
+  }
+  /// Returns true if `sharePercent` has been explicitly set.
+  public var hasSharePercent: Bool {self._sharePercent != nil}
+  /// Clears the value of `sharePercent`. Subsequent reads from it will return its default value.
+  public mutating func clearSharePercent() {self._sharePercent = nil}
+
+  /// Input cost if the provider cache is alive at send time.
+  public var warmCostUsd: Double = 0
+
+  /// Input cost if it is not. Equal to warm_cost_usd when there is no
+  /// cache to lose.
+  public var coldCostUsd: Double = 0
+
+  /// When the cache is predicted to die. Unset when there is no live
+  /// cache: it already expired, the model changed, or nothing caches.
+  /// Before this moment the warm cost applies; from it on, the cold.
+  public var cacheExpiresAt: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_cacheExpiresAt ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_cacheExpiresAt = newValue}
+  }
+  /// Returns true if `cacheExpiresAt` has been explicitly set.
+  public var hasCacheExpiresAt: Bool {self._cacheExpiresAt != nil}
+  /// Clears the value of `cacheExpiresAt`. Subsequent reads from it will return its default value.
+  public mutating func clearCacheExpiresAt() {self._cacheExpiresAt = nil}
+
+  /// Why the cold cost applies, or will.
+  public var coldReason: Psmith_V1_CostColdReason = .unspecified
+
+  /// Tooltip arithmetic.
+  ///   cold = input_tokens x (cache_write rate, else input rate)
+  ///   warm = cached_tokens x (cache_read rate, else input rate)
+  ///        + (input_tokens - cached_tokens) x (cache_write rate, else input rate)
+  /// Rates are USD per million tokens, after pricing-tier selection.
+  public var inputTokens: Int32 = 0
+
+  /// The part of input_tokens the last request already carried, which
+  /// a live cache serves. 0 when there is no cache to read.
+  public var cachedTokens: Int32 = 0
+
+  public var inputPerMillionTokens: Double = 0
+
+  /// Unset when the model has no cache-read price (cached tokens price
+  /// at the input rate).
+  public var cacheReadPerMillionTokens: Double {
+    get {_cacheReadPerMillionTokens ?? 0}
+    set {_cacheReadPerMillionTokens = newValue}
+  }
+  /// Returns true if `cacheReadPerMillionTokens` has been explicitly set.
+  public var hasCacheReadPerMillionTokens: Bool {self._cacheReadPerMillionTokens != nil}
+  /// Clears the value of `cacheReadPerMillionTokens`. Subsequent reads from it will return its default value.
+  public mutating func clearCacheReadPerMillionTokens() {self._cacheReadPerMillionTokens = nil}
+
+  /// Unset when uncached tokens price at the input rate: the provider
+  /// does not charge for writes, or caching is off.
+  public var cacheWritePerMillionTokens: Double {
+    get {_cacheWritePerMillionTokens ?? 0}
+    set {_cacheWritePerMillionTokens = newValue}
+  }
+  /// Returns true if `cacheWritePerMillionTokens` has been explicitly set.
+  public var hasCacheWritePerMillionTokens: Bool {self._cacheWritePerMillionTokens != nil}
+  /// Clears the value of `cacheWritePerMillionTokens`. Subsequent reads from it will return its default value.
+  public mutating func clearCacheWritePerMillionTokens() {self._cacheWritePerMillionTokens = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _sharePercent: Double? = nil
+  fileprivate var _cacheExpiresAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
+  fileprivate var _cacheReadPerMillionTokens: Double? = nil
+  fileprivate var _cacheWritePerMillionTokens: Double? = nil
+}
+
 public nonisolated struct Psmith_V1_GetPluginPanelRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1337,6 +1585,14 @@ nonisolated extension Psmith_V1_ConversationOrder: SwiftProtobuf._ProtoNameProvi
 
 nonisolated extension Psmith_V1_ResolvedPipelineSource: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RESOLVED_PIPELINE_SOURCE_UNSPECIFIED\0\u{1}RESOLVED_PIPELINE_SOURCE_PROFILE\0\u{1}RESOLVED_PIPELINE_SOURCE_CONVERSATION\0")
+}
+
+nonisolated extension Psmith_V1_CostThresholdSource: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0COST_THRESHOLD_SOURCE_UNSPECIFIED\0\u{1}COST_THRESHOLD_SOURCE_MODEL\0\u{1}COST_THRESHOLD_SOURCE_GLOBAL_FIXED\0\u{1}COST_THRESHOLD_SOURCE_GLOBAL_SHARE\0")
+}
+
+nonisolated extension Psmith_V1_CostColdReason: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0COST_COLD_REASON_UNSPECIFIED\0\u{1}COST_COLD_REASON_EXPIRED\0\u{1}COST_COLD_REASON_MODEL_CHANGED\0")
 }
 
 nonisolated extension Psmith_V1_CreateConversationRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -3262,6 +3518,178 @@ nonisolated extension Psmith_V1_CountContextTokensResponse: SwiftProtobuf.Messag
   public static func ==(lhs: Psmith_V1_CountContextTokensResponse, rhs: Psmith_V1_CountContextTokensResponse) -> Bool {
     if lhs.tokenCount != rhs.tokenCount {return false}
     if lhs.contextWindow != rhs.contextWindow {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_GetCostForecastRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetCostForecastRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}provider_id\0\u{3}model_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._providerID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._modelID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.conversationID.isEmpty {
+      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
+    }
+    try { if let v = self._providerID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._modelID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_GetCostForecastRequest, rhs: Psmith_V1_GetCostForecastRequest) -> Bool {
+    if lhs.conversationID != rhs.conversationID {return false}
+    if lhs._providerID != rhs._providerID {return false}
+    if lhs._modelID != rhs._modelID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_GetCostForecastResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetCostForecastResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}forecast\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._forecast) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._forecast {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_GetCostForecastResponse, rhs: Psmith_V1_GetCostForecastResponse) -> Bool {
+    if lhs._forecast != rhs._forecast {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_CostForecast: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CostForecast"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}available\0\u{3}threshold_usd\0\u{3}threshold_source\0\u{3}share_percent\0\u{3}warm_cost_usd\0\u{3}cold_cost_usd\0\u{3}cache_expires_at\0\u{3}cold_reason\0\u{3}input_tokens\0\u{3}cached_tokens\0\u{3}input_per_million_tokens\0\u{3}cache_read_per_million_tokens\0\u{3}cache_write_per_million_tokens\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.available) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.thresholdUsd) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.thresholdSource) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self._sharePercent) }()
+      case 5: try { try decoder.decodeSingularDoubleField(value: &self.warmCostUsd) }()
+      case 6: try { try decoder.decodeSingularDoubleField(value: &self.coldCostUsd) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._cacheExpiresAt) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.coldReason) }()
+      case 9: try { try decoder.decodeSingularInt32Field(value: &self.inputTokens) }()
+      case 10: try { try decoder.decodeSingularInt32Field(value: &self.cachedTokens) }()
+      case 11: try { try decoder.decodeSingularDoubleField(value: &self.inputPerMillionTokens) }()
+      case 12: try { try decoder.decodeSingularDoubleField(value: &self._cacheReadPerMillionTokens) }()
+      case 13: try { try decoder.decodeSingularDoubleField(value: &self._cacheWritePerMillionTokens) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.available != false {
+      try visitor.visitSingularBoolField(value: self.available, fieldNumber: 1)
+    }
+    if self.thresholdUsd.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.thresholdUsd, fieldNumber: 2)
+    }
+    if self.thresholdSource != .unspecified {
+      try visitor.visitSingularEnumField(value: self.thresholdSource, fieldNumber: 3)
+    }
+    try { if let v = self._sharePercent {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 4)
+    } }()
+    if self.warmCostUsd.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.warmCostUsd, fieldNumber: 5)
+    }
+    if self.coldCostUsd.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.coldCostUsd, fieldNumber: 6)
+    }
+    try { if let v = self._cacheExpiresAt {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
+    if self.coldReason != .unspecified {
+      try visitor.visitSingularEnumField(value: self.coldReason, fieldNumber: 8)
+    }
+    if self.inputTokens != 0 {
+      try visitor.visitSingularInt32Field(value: self.inputTokens, fieldNumber: 9)
+    }
+    if self.cachedTokens != 0 {
+      try visitor.visitSingularInt32Field(value: self.cachedTokens, fieldNumber: 10)
+    }
+    if self.inputPerMillionTokens.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.inputPerMillionTokens, fieldNumber: 11)
+    }
+    try { if let v = self._cacheReadPerMillionTokens {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 12)
+    } }()
+    try { if let v = self._cacheWritePerMillionTokens {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 13)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_CostForecast, rhs: Psmith_V1_CostForecast) -> Bool {
+    if lhs.available != rhs.available {return false}
+    if lhs.thresholdUsd != rhs.thresholdUsd {return false}
+    if lhs.thresholdSource != rhs.thresholdSource {return false}
+    if lhs._sharePercent != rhs._sharePercent {return false}
+    if lhs.warmCostUsd != rhs.warmCostUsd {return false}
+    if lhs.coldCostUsd != rhs.coldCostUsd {return false}
+    if lhs._cacheExpiresAt != rhs._cacheExpiresAt {return false}
+    if lhs.coldReason != rhs.coldReason {return false}
+    if lhs.inputTokens != rhs.inputTokens {return false}
+    if lhs.cachedTokens != rhs.cachedTokens {return false}
+    if lhs.inputPerMillionTokens != rhs.inputPerMillionTokens {return false}
+    if lhs._cacheReadPerMillionTokens != rhs._cacheReadPerMillionTokens {return false}
+    if lhs._cacheWritePerMillionTokens != rhs._cacheWritePerMillionTokens {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

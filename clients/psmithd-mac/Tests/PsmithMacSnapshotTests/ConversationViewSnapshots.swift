@@ -611,12 +611,4 @@ struct ConversationViewSnapshots {
         let model = SnapshotStubs.makeConversationViewModel()
         assertViewSnapshots(body(for: model).environment(prefs), sizes: columnSizes)
     }
-
-    /// Near the model's own window the context chip shows in red beside
-    /// the model, whatever the user's threshold.
-    @Test
-    func contextChipNearTheModelsWindow() {
-        let model = SnapshotStubs.makeConversationViewModel(tokenCount: 185_000, contextWindow: 200_000)
-        assertViewSnapshots(body(for: model), sizes: [("default", SnapshotSize.default)])
-    }
 }

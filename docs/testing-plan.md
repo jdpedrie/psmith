@@ -55,6 +55,15 @@ designed to be reusable but no iOS app exists yet.
     LLM calls. Returns canned chunk streams shaped like real provider
     responses. (For tests that legitimately need a live model, gate with
     `@available(skipUnlessLiveProviderEnv: true)`.)
+    `setUsage(promptTokens:cachedTokens:completionTokens:)` sets the
+    usage its replies report. Any cached tokens make the server's cost
+    forecast treat the provider as caching.
+  - Cost forecast fixtures. `Fixtures.priceModel(...)` gives the fake
+    model a rate card (it enables with none, and an unpriced model has
+    no forecast). `Fixtures.ageConversation(server:conversationID:bySeconds:)`
+    moves a conversation's replies into the past so a cache lifetime can
+    run out without waiting. It rides on `TestPsmithdServer.sql(_:)`,
+    which runs SQL against the server's own test database.
 - One `Tests/PsmithKitTests/` test file per ViewModel/Repository, mirroring
   the source layout:
   - `AuthRepositoryTests.swift`
@@ -68,6 +77,7 @@ designed to be reusable but no iOS app exists yet.
   - `ProvidersViewModelTests.swift`
   - `ProviderSignInTests.swift` (sign-in end to end against `cmd/fake-provider-auth`; see `TestPsmithdServer.sharedWithProviderAuth()`)
   - `LoopbackCallbackListenerTests.swift`
+  - `CostForecastTests.swift` (the forecast RPC, the threshold preferences and model override, the `ConversationViewModel` lifecycle, plus pure tests for `CostForecast.warning(at:)`, the wordings and `ContextMeter`)
   - `IntegrationFlowTests.swift` (cross-ViewModel flows)
 
 ### Coverage matrix
@@ -405,7 +415,8 @@ A new conversation is a draft `ConversationViewModel` on the regular conversatio
 | empty (just system) | system row only |
 | user + assistant pair | themed user bubble sized to its text, bare reply, the newest reply's action row |
 | turn details shown | role labels, model label, usage line |
-| context near the model's window | red context chip beside the model |
+| context meter (`CostSnapshots`) | the ring on the header chip: neutral, yellow from 90% of the warning level, red and full from 100%, empty with no level |
+| cost label (`CostSnapshots`) | "Cache expired · about $0.94", "Model changed · about $0.94", "About $0.52 to send" beside Send, and the row without one |
 | with thinking enabled | thinking disclosure visible |
 | with tool-use stub | tool-call message styling |
 | streaming | "•••" indicator + cancel button |
@@ -464,6 +475,10 @@ Event tests in an offscreen titled window (a borderless window drops synthetic s
 `ParityTests` (same target) drive the behaviours on the canvas's "Proposed 25 Nov: parity with iOS" row with real mouse and key events, finding each control through the accessibility tree and clicking it where it is: the Compress card's top edge dragged and double-clicked, its corner button, Compress closing an open page; the column editor taking the keyboard, Return as a new line, ⌘Return saving, Escape returning to the same transcript; the inspector's warning line opening Settings on General; thinking shown while the model thinks and folded by a click; the Current row surviving a filter on the model page; the embedder's delete asking in its row, the what-next choice, the Dimensions range. The header menu's items are read from an `NSHostingMenu` of `ModelMenuItems`, so their marks, check and disabled Current item are tested without opening a menu. SwiftUI drag and tap gestures don't hear synthetic events in the titled rig window, so the drag test hosts the reading pane in a plain borderless one.
 
 `ParitySnapshots` hold the Embedder boards, the model list's pinned Current row, and `MKModelLabel`.
+
+`ParityTests+CostWarning.swift` (an extension of `ParityTests`, so it shares the rig and runs one window at a time) drives the "Proposed 27 Nov" cost boards. The context chip at 40%, just under 90%, 90%, just under 100%, 100% and past it: its tooltip, its spoken value, and the state colour counted in the rendered pixels of its frame. The cost label: beside Send with the arithmetic as its tooltip, the three wordings, absent under the level and while a reply streams, and coming up by itself when a cache expiry three seconds out passes, with the composer, Send and the hint not moving. General's group with real keys: Return saves a share, 0, a negative, 1001 and text are refused in the row, Fixed amount swaps the row to dollars. The model page's group: Custom opens the field on the amount in force, zero is refused, Use global goes back. The inspector's two links, and Settings opening the model's page a link asked for. Views take a forecast and preferences from the environment (`costForecastPreview`, `preferencesPreview`) since a stub view model can't fetch either.
+
+`CostSnapshots` hold the same boards as stills: the meter at 93% in the window, the four ring states, the label's three wordings and the row without one, the inspector's card for each source, General in both modes, and a model's page inheriting and with its own level.
 
 `ComposerTextViewTests` (same target) cover what a static snapshot cannot: the composer starts empty and is typed into, and the pane reaches its real width after the first layout. They host the conversation in an offscreen window, type through the text view's own input entry point, resize the window, and assert on frames: one line tall and full width at rest, a line per line typed up to eight then scrolling, wrapping at the pane's width after the window grows or shrinks, and back to one line when send clears the draft; key focus on opening the conversation and through a send. A snapshot with a preset draft passes with the text container stuck at a stale width; these fail.
 
@@ -561,6 +576,8 @@ make swift-test-l2          # snapshot tests only
 make swift-test-l2-record   # re-baseline on intentional UI changes
 ```
 
+Both targets pass `--no-parallel`. The event tests drive offscreen windows with real events, and suites doing that side by side interfere: the row-rename and compress-drag tests fail in a parallel run and pass alone. The serial run takes about four minutes.
+
 Reference images live in `clients/psmithd-mac/Tests/__Snapshots__/`. PRs that
 change UI must include a re-baseline commit; CI fails if a snapshot drifts
 without one.
@@ -629,6 +646,20 @@ screen over time instead.
   | `ConversationPagesE2ETests` | Info and its tabs, pin and archive and delete from Info, new context, Call settings, the model picker, the full-text reader, rename from the title |
   | `SettingsE2ETests` | Every Settings page: change a value, read it back from the server (or the phone's store for the device-only pages), rebuild the page and see it |
   | `AccountsE2ETests` | Signing in through the login screens, a refused password, a new user's onboarding through to the chats list, switching, signing out of and removing accounts |
+  | `CostWarningE2ETests` | The cost label arriving by itself when an aged cache runs out, the global threshold hiding and showing it (set through Info's link to General, with the conversation under the pushed pages told), a model's own amount set and cleared from its page, the Info button's meter following the synced warning level |
+
+  `CostWarningE2ETests` point psmithd at a `FakeProvider` running in the
+  test process (the harness file is compiled into the iOS test target), so
+  a reply can report cached tokens. They age a conversation through a
+  helper the script starts (`PSMITH_E2E_AGE`): the tests run in the
+  simulator and can't reach Postgres. Without the helper they skip.
+
+  Beside the E2E suites, `CostWarningEventTests` mount the composer, the
+  conversation, General, a model's page and Info in a window and read or
+  press them through the accessibility tree: the meter's three states, the
+  label at expiry and on return to the foreground, the composer keeping
+  its size, validation and saving in both settings. `CostWarningProbeTests`
+  render the nine boards, dark and light.
 
   The fake model answers by keyword. "echo W" replies "Heard W loud and
   clear." and more, word by word, so a test tells its turns apart.
@@ -669,6 +700,9 @@ screen over time instead.
   | `PagesE2ETests` | The inspector and its tabs, switching and deleting contexts, Call settings save and discard, a plugin off for one conversation, the Models page, the Compress card keeping its instructions and model through a page, full text, the image page; most end with a watched send |
   | `SettingsE2ETests` | Every Settings pane against the server: models and providers, profiles, plugins, servers, usage, Langfuse, embedder, speech, device tools, appearance, general |
   | `AccountsE2ETests` | Sign-in, a refused password, the Accounts pane, first-run onboarding for a new user |
+  | `CostWarningE2ETests` | The cost label arriving untouched when the cache lifetime runs out, then following the level as General changes it (fixed amount, a refused 0, back to a share, a refused 1001); the inspector's Model settings link opening that model's page, where its own level is set, refused at 0, and cleared |
+
+  `CostWarningE2ETests` arrange what no RPC can: `MacE2E.sql` runs SQL in the server's database (the script exports its name as `PSMITH_E2E_DB`) to give a reply a 150,000-token prompt with 140,000 cached and to date it 280 seconds back, so the five-minute lifetime ends while the test watches. The demo fake model reports no cached tokens, which is why the usage is written rather than sent.
 
   What the suites can't reach: native menus (`Menu`, `SKPopup`) and the
   menu bar run menu tracking on the real screen, so they're reached

@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -204,6 +205,27 @@ func (q *Queries) GetStreamRunByID(ctx context.Context, id uuid.UUID) (StreamRun
 		&i.CacheTrailingDepth,
 	)
 	return i, err
+}
+
+const getStreamRunStartForMessage = `-- name: GetStreamRunStartForMessage :one
+SELECT started_at FROM stream_runs
+WHERE context_id = $1 AND result_message_id = $2
+ORDER BY started_at DESC
+LIMIT 1
+`
+
+type GetStreamRunStartForMessageParams struct {
+	ContextID       uuid.UUID
+	ResultMessageID *uuid.UUID
+}
+
+// When the run that produced a message started. Scoped by context so
+// the lookup rides stream_runs' context index.
+func (q *Queries) GetStreamRunStartForMessage(ctx context.Context, arg GetStreamRunStartForMessageParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getStreamRunStartForMessage, arg.ContextID, arg.ResultMessageID)
+	var started_at time.Time
+	err := row.Scan(&started_at)
+	return started_at, err
 }
 
 const hasRunningStreamForConversation = `-- name: HasRunningStreamForConversation :one

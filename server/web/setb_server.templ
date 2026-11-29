@@ -54,6 +54,10 @@ templ embedderScreen(n snavVM, vm sbEmbedderVM) {
 						<div class="group sb-g">
 							@sbSwitchRow("emon", "enabled", "Use this embedder", "The memory plugin can only search what has been embedded.", vm.Enabled)
 							<div class="grow">
+								<span class="lbl fill">Stored<span class="sb-sub">Messages the memory plugin can search.</span></span>
+								<span class="sb-count tnum">{ orDefault(vm.Stored, "0") }</span>
+							</div>
+							<div class="grow">
 								<span class="lbl fill">Messages waiting<span class="sb-sub">Embedded in the background, oldest first.</span></span>
 								<span class="sb-count tnum">{ orDefault(vm.Waiting, "0") }</span>
 								if vm.Active {
@@ -65,14 +69,34 @@ templ embedderScreen(n snavVM, vm sbEmbedderVM) {
 						</div>
 					</section>
 					<section aria-labelledby="emremove">
-						<h3 id="emremove" class="sec-title">Remove</h3>
-						@sbConfirm(vm.Remove)
+						<h3 id="emremove" class="sec-title">Danger zone</h3>
+						<div class="sb-stack">
+							if vm.WhatNext != "" {
+								@embedderWhatNext(vm.WhatNext)
+							} else {
+								@sbConfirm(vm.DeleteStored)
+							}
+							@sbConfirm(vm.Remove)
+						</div>
 					</section>
 				</div>
 			</div>
 			@saveBar(vm.Dirty)
 		</form>
 	}
+}
+
+// embedderWhatNext stands where the Delete stored embeddings card was, right
+// after a delete. Re-embed needs no request of its own: the worker embeds
+// again by itself, so it only puts the card back.
+templ embedderWhatNext(detail string) {
+	<div class="group sb-g" id={ embedderStoredID }>
+		<div class="grow sb-confirm">
+			<span role="alert" class="lbl fill sb-ask"><strong>Embeddings deleted. What next?</strong><span class="sb-sub">{ detail }</span></span>
+			<button class="btn h32 sb-n sb-p14" type="submit" formaction={ templ.SafeURL(embedderStoredOff) } formnovalidate>Turn embedding off</button>
+			<a class="btn h32 primary sb-p14" href={ templ.SafeURL(embedderPath) } hx-get={ embedderPath + "?fragment=" + embedderStoredID } hx-target={ "#" + embedderStoredID } hx-swap="outerHTML" hx-replace-url={ embedderPath }>Re-embed</a>
+		</div>
+	</div>
 }
 
 templ changedFrom(id, orig string, show bool) {

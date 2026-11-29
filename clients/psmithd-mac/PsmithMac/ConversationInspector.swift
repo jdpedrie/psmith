@@ -374,7 +374,10 @@ private struct CallSettingsSummary: View {
     var prepares = true
     @Environment(Navigator.self) private var navigator
     @Environment(ConversationsModel.self) private var convos
+    @Environment(AppModel.self) private var app
     @Environment(\.theme) private var theme
+    @Environment(\.preferencesPreview) private var preferencesPreview
+    @Environment(\.costForecastPreview) private var forecastPreview
 
     private struct Line: Identifiable {
         let name: String
@@ -460,10 +463,40 @@ private struct CallSettingsSummary: View {
                 .skButton()
                 .disabled(model.settingsError != nil && model.conversationCallSettingsDraft.isEmpty && model.resolvedCallSettings == nil)
             }
+            costWarning
         }
         .task {
             if prepares { await model.prepareSettingsView() }
         }
+    }
+
+    /// The server's figure when a forecast is in hand; otherwise the same
+    /// resolution from the preferences and the model's row, so the card
+    /// reads the same while a reply streams and no forecast is held.
+    private var costLevel: InspectorCostWarningCard.Level? {
+        if let f = forecastPreview ?? model.costForecast {
+            return .init(usd: f.thresholdUSD, source: f.thresholdSource)
+        }
+        let prefs = preferencesPreview ?? app.preferences.preferences
+        return selectedModel.flatMap { CostThreshold.resolve(preferences: prefs, model: $0) }
+            .map { .init(usd: $0.usd, source: $0.source) }
+    }
+
+    private var selectedModel: PsmithUserModel? {
+        model.availableModels.first { $0.modelID == model.selectedModelID && $0.providerID == model.selectedProviderID }
+    }
+
+    private var costWarning: some View {
+        let prefs = preferencesPreview ?? app.preferences.preferences
+        var open: (() -> Void)?
+        if let pid = model.selectedProviderID, let mid = model.selectedModelID {
+            open = { navigator.openModelSettings(providerID: pid, modelID: mid) }
+        }
+        return InspectorCostWarningCard(
+            level: costLevel,
+            sharePercent: (forecastPreview ?? model.costForecast)?.sharePercent ?? prefs.costWarningSharePercent,
+            showModelSettings: open,
+            showGeneralSettings: { navigator.showSettings(.general) })
     }
 
     private var profileName: String? {

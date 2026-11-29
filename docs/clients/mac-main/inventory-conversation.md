@@ -380,6 +380,7 @@ VStack spacing 6: continue chip, pending attachment strip, then one glass island
 - **Footer row** (HStack spacing 8, padding h 8, bottom 8): paperclip button, hint text, spacer, send/stop button.
   - Paperclip: `paperclip` callout in a 26x26 circle hit area, plain. Secondary when attachable, tertiary and disabled otherwise. Tooltips: "Attach files — or drop them on the composer"; "Attachments not supported by this model"; "<Harness provider> cannot receive attachments".
   - Hint: "Return to send · ⇧Return for a new line" caption tertiary, 1 line.
+  - Cost label (`ComposerCostLabel`, between the hint and send): one 11.5pt line in `SK.orange`, no fill or icon, shown when the next message's input is predicted to cost more than the warning level. "Cache expired · about $0.94", "Model changed · about $0.94", "About $0.52 to send". Tooltip: the arithmetic (`CostForecast.arithmetic(at:)`). Nothing while a reply streams. It appears by itself when the cache lifetime runs out (one scheduled wake-up, and a re-read when the app comes to the front). The composer keeps its height.
   - Send / Stop / Resend button (glass prominent), see 9.3.
 
 Composer enabled unless: sending, a compression awaits review, compacting, or the draft is being created. Additionally disabled for a draft with no profile.
@@ -552,6 +553,7 @@ Scroll, padding 16, spacing 14.
 - Error label orange (callout) when settings failed to load. Spinner while preparing.
 - "Call settings" headline, grid (h 10, v 8), callout: name secondary left; right column value (monospaced) over source caption2. Lines: Temperature, Top P, Max output, Top K, Thinking (effort label or Default), Explicit cache (On/Off), Stop sequences (count, only when any). Source: "this conversation" (tint/accent), "inherited" or "model" (tertiary); value "Default" when unset everywhere.
 - Button "Edit Call Settings…" `slider.horizontal.3`, large, full width. Disabled only when settings failed and nothing is known.
+- Cost warning card (`InspectorCostWarningCard`, under the button): read only. "Cost warning" left; right the level in force (monospaced) over its source ("10% of input price", "fixed amount", "this model"). Footnote "Set for the model, not for a conversation." and two links: "Model settings ›" (Settings, Models, that model's page) and "General settings ›".
 - **Edit Call Settings sheet** (660x680): `ConversationSettingsView` embedded on Call Settings (16.4), footer divider + "Unset fields inherit from the profile, then the model." callout secondary + "Done" (default action), padding 14. Edits auto-save when the view disappears.
 
 ### 16.3 Plugins tab

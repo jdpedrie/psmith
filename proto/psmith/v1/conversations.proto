@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package psmith.v1;
 
+import "google/protobuf/timestamp.proto";
 import "psmith/v1/types.proto";
 
 option go_package = "github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1";
@@ -132,6 +133,12 @@ service ConversationsService {
   // Token count for an active context as it would be sent to a target model.
   // Used by the UI to show context-window pressure and inform compaction decisions.
   rpc CountContextTokens(CountContextTokensRequest) returns (CountContextTokensResponse);
+
+  // Predicted input cost of the NEXT message in a conversation, with
+  // the user's resolved warning threshold. Reads stored usage and
+  // prices only: no provider call, cheap enough to refetch after every
+  // reply and model switch. Output cost is not predicted.
+  rpc GetCostForecast(GetCostForecastRequest) returns (GetCostForecastResponse);
 }
 
 // --- Conversation ---
@@ -507,6 +514,88 @@ message CountContextTokensRequest {
 message CountContextTokensResponse {
   int32 token_count = 1;
   int32 context_window = 2;  // for the target model, for convenience
+}
+
+message GetCostForecastRequest {
+  string conversation_id = 1;
+  // The model the client is about to send with. Set together or not
+  // at all. Unset resolves the way SendMessage does without a per-turn
+  // override: conversation default, then profile default, then the
+  // model that produced the last reply.
+  optional string provider_id = 2;
+  optional string model_id = 3;
+}
+message GetCostForecastResponse {
+  CostForecast forecast = 1;
+}
+
+// CostForecast is a prediction of what the next request's input will
+// cost. Two figures, because the answer depends on whether the
+// provider's prompt cache is still alive when the message is sent.
+message CostForecast {
+  // False when there is nothing to price or no price to apply: an
+  // empty context, a model with no input price, or no resolvable
+  // threshold. Every other field is then zero or unset.
+  bool available = 1;
+
+  // The resolved warning threshold and where it came from.
+  double threshold_usd = 2;
+  CostThresholdSource threshold_source = 3;
+  // Set when threshold_source is GLOBAL_SHARE: the percent applied.
+  optional double share_percent = 4;
+
+  // Input cost if the provider cache is alive at send time.
+  double warm_cost_usd = 5;
+  // Input cost if it is not. Equal to warm_cost_usd when there is no
+  // cache to lose.
+  double cold_cost_usd = 6;
+
+  // When the cache is predicted to die. Unset when there is no live
+  // cache: it already expired, the model changed, or nothing caches.
+  // Before this moment the warm cost applies; from it on, the cold.
+  optional google.protobuf.Timestamp cache_expires_at = 7;
+
+  // Why the cold cost applies, or will.
+  CostColdReason cold_reason = 8;
+
+  // Tooltip arithmetic.
+  //   cold = input_tokens x (cache_write rate, else input rate)
+  //   warm = cached_tokens x (cache_read rate, else input rate)
+  //        + (input_tokens - cached_tokens) x (cache_write rate, else input rate)
+  // Rates are USD per million tokens, after pricing-tier selection.
+  int32 input_tokens = 9;
+  // The part of input_tokens the last request already carried, which
+  // a live cache serves. 0 when there is no cache to read.
+  int32 cached_tokens = 10;
+  double input_per_million_tokens = 11;
+  // Unset when the model has no cache-read price (cached tokens price
+  // at the input rate).
+  optional double cache_read_per_million_tokens = 12;
+  // Unset when uncached tokens price at the input rate: the provider
+  // does not charge for writes, or caching is off.
+  optional double cache_write_per_million_tokens = 13;
+}
+
+enum CostThresholdSource {
+  COST_THRESHOLD_SOURCE_UNSPECIFIED = 0;
+  // UserModel.cost_warning_usd.
+  COST_THRESHOLD_SOURCE_MODEL = 1;
+  // UserPreferences in FIXED mode.
+  COST_THRESHOLD_SOURCE_GLOBAL_FIXED = 2;
+  // UserPreferences in SHARE mode.
+  COST_THRESHOLD_SOURCE_GLOBAL_SHARE = 3;
+}
+
+enum CostColdReason {
+  // No cache to speak of: the provider does not cache, caching is
+  // off, or the history changed since the last reply (edit, delete,
+  // compression).
+  COST_COLD_REASON_UNSPECIFIED = 0;
+  // The cache lifetime ran out, or will at cache_expires_at.
+  COST_COLD_REASON_EXPIRED = 1;
+  // The requested model differs from the one that produced the last
+  // reply. A model switch is always a cache bust.
+  COST_COLD_REASON_MODEL_CHANGED = 2;
 }
 
 // --- Plugin panels ---------------------------------------------------------

@@ -240,35 +240,6 @@ struct StatusBanner: View {
     }
 }
 
-/// The context gauge in the header: a ring and the percent used.
-struct ContextGauge: View {
-    let fraction: Double?
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(IK.ring(0.12), lineWidth: 2.5)
-            if let fraction {
-                Circle().trim(from: 0, to: min(max(fraction, 0), 1))
-                    .stroke(color(fraction), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(Int((fraction * 100).rounded()))")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(IK.strong)
-            }
-        }
-        .frame(width: 22, height: 22)
-        .frame(width: 28, height: 28)
-    }
-
-    private func color(_ f: Double) -> Color {
-        if f >= 0.9 { return IK.red }
-        if f >= 0.75 { return IK.orange }
-        return theme.accent
-    }
-}
-
 /// The cache line at the right of a reply's action row.
 struct CacheGrade {
     let color: Color
@@ -380,8 +351,7 @@ extension View {
     }
 }
 
-/// A notice above the composer: the context warning, a failed
-/// compaction. IKBanner's look, with the boards' 19pt lines.
+/// A notice above the composer: a failed compaction. IKBanner's look, with the boards' 19pt lines.
 struct NoticeBanner: View {
     let systemImage: String
     let text: String

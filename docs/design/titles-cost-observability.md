@@ -38,6 +38,77 @@ On stream finalization, `server/stream/consume.go` writes the usage columns onto
 
 `ListProviderCosts` aggregates the ledger per provider over an optional time window. It left-joins so a provider with no events still shows up at zero, and it puts the time-window predicate in the join condition rather than the where clause, because a where-clause window would silently drop providers that had no events in the window. The handler sums a grand total across providers and returns one row each, sorted by label for stable ordering. This drives the Settings cost screen.
 
+## Cost forecast
+
+Cost tracking says what a turn cost. The forecast says what the next one will, before it is sent. The composer shows a small label when the predicted input cost of the next message is over a threshold: "Cache expired · about $0.94".
+
+It exists because the expensive send is invisible. A long conversation on a cached model costs cents per turn while the provider's prompt cache is warm. Walk away for ten minutes and the same message re-bills the whole history at the write rate. Nothing on screen changed. The forecast puts that number where the send button is.
+
+### What it predicts
+
+Input cost only. Output cost depends on a reply nobody has written yet, so we don't guess it.
+
+`GetCostForecast` returns two figures for one conversation and one model. `warm_cost_usd` is the cost if the provider cache is alive at send time. `cold_cost_usd` is the cost if it is not. `cache_expires_at` is when one turns into the other. The client picks: before the expiry it compares the warm cost with the threshold, from the expiry on it compares the cold cost. That is one fetch per reply and one timer, not a poll.
+
+The token estimate is the last reply's reported usage. The next prompt is the last request's prompt (input + cache read + cache write) plus the reply it produced. Anything newer on the branch, such as the question of a failed turn, is estimated at four characters per token. A context with no reply yet (fresh from compression, say) is estimated from its text the same way. No provider is called. `CountContextTokens` is exact and costs a round trip; the forecast is approximate and free.
+
+Pricing follows the model row:
+
+- Warm: the last prompt prices at the cache-read rate. The rest prices at the uncached rate.
+- Cold: everything prices at the uncached rate.
+- The uncached rate is the cache-write rate where the provider bills writes and caching is on. Otherwise it is the input rate.
+- A model with no cache-read price gets no discount.
+- A `PricingTier` is chosen by the total predicted prompt, and the whole request prices at it, the same rule the per-message cost uses.
+
+Worked example, a model at $5 input, $0.50 cache read, $6.25 cache write per million. The last request carried 150,000 tokens and the reply was 1,000. Warm, the next send costs 150,000 x $0.50 + 1,000 x $6.25 per million: $0.081. Cold, it costs 151,000 x $6.25 per million: $0.94.
+
+`cold_reason` says why the cold figure applies or will:
+
+| Reason | Meaning |
+|---|---|
+| `EXPIRED` | The cache lifetime ran out, or runs out at `cache_expires_at`. |
+| `MODEL_CHANGED` | The model about to be sent to is not the one that produced the last reply. A model switch is always a cache bust. |
+| unspecified | There is no cache to lose: the provider does not cache, caching is off, or the history changed since the last reply. |
+
+"The history changed" means an edit or a delete. Both stamp `contexts.history_edited_at`, and a stamp newer than the last reply means the cached prefix no longer matches what the next request sends. Compression needs no stamp: the new context has no reply in it.
+
+The maths is a pure function, `costforecast.Compute` in `server/costforecast`. `conversations.Service.ForecastCost` gathers its inputs.
+
+### The threshold
+
+One global setting per user, and one optional override per model.
+
+The global setting lives in `user_preferences` beside the context warning level. It has two modes. `share`, the default, takes a percent of the model's flat input price per million tokens and reads it as dollars: 10% on a $5/M model is $0.50, on a $1/M model $0.10. `fixed` takes one dollar amount for every model. The default is a 10% share. The share uses the flat price even when a pricing tier applies, so the threshold holds still as a conversation grows.
+
+The override is `user_models.cost_warning_usd`, a dollar amount on the model row where its prices live. Set, it wins. Clear it and the global setting applies again. A metadata refresh leaves it alone.
+
+Resolution: the model's override, else the fixed amount, else the share. Share mode on a model with no input price has no threshold, so there is no forecast.
+
+There is no profile-level or conversation-level threshold, on purpose. The threshold answers "what is a lot of money to me for one message", and that is a fact about the user and about how a model is priced. It is not a fact about a persona or a chat. Two more layers would mean four places to look when a warning does or does not show, for a number nobody tunes per conversation. Call settings earn their four layers because behaviour differs per conversation. This does not.
+
+A share scales with the model, which is why it is the default. A fixed $0.50 never fires on a cheap model and fires constantly on an expensive one. A share warns when a send costs about what 100,000 uncached tokens would on that model, cheap or dear.
+
+### Cache lifetimes
+
+The expiry is the time of the last request plus a lifetime. Every lifetime we assume is in `server/costforecast/lifetimes.go`.
+
+| Provider | Lifetime | Source |
+|---|---|---|
+| Anthropic | 5 minutes | Documented. Refreshed free on every read, measured from the start of the request. |
+| Anthropic, `cache_ttl` 1h or the explicit-cache toggle | 1 hour | Documented. Writes bill at 2x input instead of the row's 1.25x cache-write price, and the forecast prices them so. |
+| Anthropic, `cache_enabled` false | none | Nothing is written. Uncached tokens price at the input rate. |
+| OpenAI (`api.openai.com`) | 5 minutes | The low end of the documented "5 to 10 minutes of inactivity" for in-memory retention. The driver sends `prompt_cache_key` and no retention setting. Assumed whenever the last prompt was at least 1,024 tokens, because OpenAI reports no write tokens. |
+| Gemini with an explicit cache | the resource's own `expires_at` | From the `explicit_caches` row. Requests do not extend it. |
+| Everything else | 5 minutes if the last reply's usage shows cache reads or writes, else none | An assumption. No lifetime is documented for OpenAI-compatible endpoints or for Gemini's implicit cache. |
+
+These err toward warning. An OpenAI account with extended retention keeps its cache longer than we say, and the label then claims a cache is dead that is not. The other direction, calling a dead cache alive, hides the cost the label exists to show.
+
+For a single-request turn the "last request" is the stream run's start. A turn that called tools made several requests and only the first one's time is stored, so the reply's own timestamp stands in. That reads up to one request late.
+
+### In the clients
+
+`PsmithKit` holds the shared half. `CostForecast.warning(at:)` returns nil or a `CostWarning` with an amount and a reason, and `CostWarning` owns the wordings so iOS, Mac and web agree: "Cache expired · about $0.94", "Model changed · about $0.94", "About $0.52 to send". A reason shows only when the cold cost is the one on screen. `ConversationViewModel` fetches the forecast on load, after every reply, on a model switch, and after edits, deletes and call-settings saves. It hides it while a reply streams.
+
 ## Langfuse tracing
 
 Langfuse is per-user, opt-in, and fully out of the hot path. A user who has not configured it pays nothing: the emit calls look up the user's cached config and return immediately with no allocation and no database hop when it is absent or invalid.

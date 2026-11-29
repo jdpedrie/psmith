@@ -701,9 +701,14 @@ private struct ModelPage: View {
     @State private var caps = PsmithModelCapabilities(streaming: true, thinking: false, toolUse: false, vision: false, promptCaching: false)
     @State private var modalities: Set<String> = ["text"]
     @State private var defaults = PsmithCallSettings()
+    @State private var costCustom = false
+    @State private var costAmount = ""
     @State private var saving = false
     @State private var error: String?
     @State private var refreshNote: String?
+    @Environment(AppModel.self) private var app
+    @Environment(Navigator.self) private var navigator
+    @Environment(\.preferencesPreview) private var preferencesPreview
 
     private var adding: Bool { existing == nil }
     private var key: ModelTestKey { ModelTestKey(providerID: provider.id, modelID: existing?.modelID ?? "") }
@@ -733,6 +738,9 @@ private struct ModelPage: View {
             if let error { SKBanner(.error, adding ? "Couldn't add the model" : "Couldn't save", message: error) }
             identity
             pricing
+            // A model's own level is saved on its row, which a model
+            // being added doesn't have yet.
+            if !adding { costWarning }
             abilities
             if adding {
                 HStack(spacing: 8) {
@@ -755,10 +763,32 @@ private struct ModelPage: View {
             }
         } bottom: {
             if !adding, !changes.isEmpty {
-                SKSaveBar(summary: IntegrationsPane.summary(changes), saving: saving, onDiscard: seed, onSave: { Task { await save() } })
+                SKSaveBar(summary: IntegrationsPane.summary(changes), saving: saving, canSave: !costInvalid,
+                          onDiscard: seed, onSave: { Task { await save() } })
             }
         }
         .onAppear(perform: seed)
+        .task { if !app.preferences.hasLoaded { await app.preferences.load() } }
+    }
+
+    private var costWarning: some View {
+        let prefs = preferencesPreview ?? app.preferences.preferences
+        return ModelCostWarningGroup(
+            custom: $costCustom, amount: $costAmount,
+            global: CostThreshold.resolve(preferences: prefs, modelOverrideUSD: nil, inputPerMillion: Self.parsePrice(input)),
+            sharePercent: prefs.costWarningSharePercent,
+            showGeneral: { navigator.settingsCategory = .general })
+    }
+
+    /// The level the form holds: nil for General's.
+    private var costDraft: Double? { costCustom ? CostWarningText.amount(costAmount) : nil }
+    private var costInvalid: Bool { costCustom && costDraft == nil }
+    private var costChanged: Bool {
+        guard let m = existing else { return false }
+        // Against the saved amount as the field shows it, so a level with
+        // more decimals than the field prints doesn't read as an edit.
+        let shown = m.costWarningUSD.flatMap { CostWarningText.amount(CostForecast.formatDollars($0)) }
+        return costCustom != (m.costWarningUSD != nil) || (costCustom && costDraft != shown)
     }
 
     /// Board SettingsModelDetail, "Added by hand": only a hand-added model can
@@ -939,6 +969,8 @@ private struct ModelPage: View {
         caps = m.capabilities ?? caps
         modalities = Set(m.modalities)
         defaults = m.defaultSettings ?? PsmithCallSettings()
+        costCustom = m.costWarningUSD != nil
+        costAmount = m.costWarningUSD.map(CostForecast.formatDollars) ?? ""
     }
 
     static func price(_ v: Double?) -> String { v.map { String(format: "$%.2f", $0) } ?? "" }
@@ -953,6 +985,17 @@ private struct ModelPage: View {
     }
 
     private var changes: [String] {
+        var out = metadataChanges
+        if costChanged {
+            // After the prices, where the group sits on the page.
+            let at = out.firstIndex(of: "Price").map { $0 + 1 } ?? out.firstIndex { $0 == "Capabilities" || $0 == "Inputs" } ?? out.endIndex
+            out.insert("Cost warning", at: min(at, out.count))
+        }
+        return out
+    }
+
+    /// What `updateModelFull` saves. The cost warning has its own call.
+    private var metadataChanges: [String] {
         guard let m = existing else { return [] }
         var out: [String] = []
         if name != m.displayName { out.append("Name") }
@@ -971,18 +1014,29 @@ private struct ModelPage: View {
         guard let m = existing else { return }
         saving = true
         defer { saving = false }
+        let cost = costChanged ? Optional(costDraft) : nil
         do {
-            _ = try await model.updateModelFull(
-                providerID: provider.id, modelID: m.modelID,
-                displayName: name,
-                contextWindow: Self.parseInt(context), clearContextWindow: context.isEmpty,
-                maxOutputTokens: Self.parseInt(maxOutput), clearMaxOutputTokens: maxOutput.isEmpty,
-                pricing: newPricing,
-                modalities: Array(modalities).sorted(),
-                capabilities: caps,
-                knowledgeCutoff: cutoff.isEmpty ? nil : cutoff, clearKnowledgeCutoff: cutoff.isEmpty,
-                defaultSettings: defaults
-            )
+            // Only what changed is written: a save of the cost warning
+            // alone must not count as an edit of the model's prices.
+            if !metadataChanges.isEmpty {
+                _ = try await model.updateModelFull(
+                    providerID: provider.id, modelID: m.modelID,
+                    displayName: name,
+                    contextWindow: Self.parseInt(context), clearContextWindow: context.isEmpty,
+                    maxOutputTokens: Self.parseInt(maxOutput), clearMaxOutputTokens: maxOutput.isEmpty,
+                    pricing: newPricing,
+                    modalities: Array(modalities).sorted(),
+                    capabilities: caps,
+                    knowledgeCutoff: cutoff.isEmpty ? nil : cutoff, clearKnowledgeCutoff: cutoff.isEmpty,
+                    defaultSettings: defaults
+                )
+            }
+            if let cost {
+                try await model.setModelCostWarning(providerID: provider.id, modelID: m.modelID, usd: cost)
+                costAmount = cost.map(CostForecast.formatDollars) ?? ""
+            }
+            // A price or a level changed: open conversations refetch.
+            NotificationCenter.default.post(name: .costThresholdChanged, object: nil)
             error = nil
         } catch {
             self.error = PsmithError.display(error)

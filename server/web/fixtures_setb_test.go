@@ -170,8 +170,32 @@ func boardEmbedder() sbEmbedderVM {
 	return sbEmbedderVM{
 		TypeOpts: []sbOpt{{Value: "openai", Label: "openai", Selected: true}},
 		BaseURL:  "http://nas.local:11434/v1", Model: "embeddinggemma", ModelOrig: "nomic-embed-text",
-		Enabled: true, Waiting: "1,204", Active: true, Dirty: 1, Remove: embedderRemove(false),
+		Enabled: true, Stored: "46,908", Waiting: "1,204", Active: true, Dirty: 1,
+		DeleteStored: embedderDeleteStored(false, 46908), Remove: embedderRemove(false),
 	}
+}
+
+// The three approved Embedder boards: stored, asking, and what next.
+func boardEmbedderStored() sbEmbedderVM {
+	return sbEmbedderVM{
+		TypeOpts: []sbOpt{{Value: "openai", Label: "openai", Selected: true}},
+		BaseURL:  "http://nas.local:11434/v1", Model: "nomic-embed-text", ModelOrig: "nomic-embed-text", Dims: "768", DimsOrig: "768",
+		Enabled: true, Stored: "48,112", Waiting: "0", Active: true,
+		DeleteStored: embedderDeleteStored(false, 48112), Remove: embedderRemove(false),
+	}
+}
+
+func boardEmbedderStoredConfirm() sbEmbedderVM {
+	vm := boardEmbedderStored()
+	vm.DeleteStored = embedderDeleteStored(true, 48112)
+	return vm
+}
+
+func boardEmbedderStoredNext() sbEmbedderVM {
+	vm := boardEmbedderStored()
+	vm.Stored, vm.Waiting = "0", "48,112"
+	vm.WhatNext = embedderWhatNextDetail(48112, vm.Model)
+	return vm
 }
 
 func boardSpeech() sbSpeechVM {

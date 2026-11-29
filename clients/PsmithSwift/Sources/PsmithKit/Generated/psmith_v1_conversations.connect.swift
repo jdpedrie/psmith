@@ -177,6 +177,13 @@ public protocol Psmith_V1_ConversationsServiceClientInterface: Sendable {
     /// Used by the UI to show context-window pressure and inform compaction decisions.
     @available(iOS 13, *)
     func `countContextTokens`(request: Psmith_V1_CountContextTokensRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_CountContextTokensResponse>
+
+    /// Predicted input cost of the NEXT message in a conversation, with
+    /// the user's resolved warning threshold. Reads stored usage and
+    /// prices only: no provider call, cheap enough to refetch after every
+    /// reply and model switch. Output cost is not predicted.
+    @available(iOS 13, *)
+    func `getCostForecast`(request: Psmith_V1_GetCostForecastRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_GetCostForecastResponse>
 }
 
 /// Concrete implementation of `Psmith_V1_ConversationsServiceClientInterface`.
@@ -332,6 +339,11 @@ public final class Psmith_V1_ConversationsServiceClient: Psmith_V1_Conversations
         return await self.client.unary(path: "/psmith.v1.ConversationsService/CountContextTokens", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `getCostForecast`(request: Psmith_V1_GetCostForecastRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_GetCostForecastResponse> {
+        return await self.client.unary(path: "/psmith.v1.ConversationsService/GetCostForecast", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let createConversation = Connect.MethodSpec(name: "CreateConversation", service: "psmith.v1.ConversationsService", type: .unary)
@@ -363,6 +375,7 @@ public final class Psmith_V1_ConversationsServiceClient: Psmith_V1_Conversations
             public static let sendMessage = Connect.MethodSpec(name: "SendMessage", service: "psmith.v1.ConversationsService", type: .unary)
             public static let compact = Connect.MethodSpec(name: "Compact", service: "psmith.v1.ConversationsService", type: .unary)
             public static let countContextTokens = Connect.MethodSpec(name: "CountContextTokens", service: "psmith.v1.ConversationsService", type: .unary)
+            public static let getCostForecast = Connect.MethodSpec(name: "GetCostForecast", service: "psmith.v1.ConversationsService", type: .unary)
         }
     }
 }

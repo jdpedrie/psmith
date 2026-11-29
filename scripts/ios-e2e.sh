@@ -29,11 +29,13 @@ ADMIN_PASSWORD=admin-password-not-secret
 
 LLM_PORT=${PSMITH_E2E_LLM_PORT:-19099}
 AUTH_PORT=${PSMITH_E2E_AUTH_PORT:-19201}
+AGE_PORT=${PSMITH_E2E_AGE_PORT:-19202}
 
 cleanup() {
 	[ -n "${PID:-}" ] && kill "$PID" 2>/dev/null || true
 	[ -n "${LLM_PID:-}" ] && kill "$LLM_PID" 2>/dev/null || true
 	[ -n "${AUTH_PID:-}" ] && kill "$AUTH_PID" 2>/dev/null || true
+	[ -n "${AGE_PID:-}" ] && kill "$AGE_PID" 2>/dev/null || true
 	docker exec clark-postgres psql -U "$PGUSER" -d "${PGTESTDB_DB:-clark}" -qc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -54,6 +56,43 @@ bin/fake-provider-auth-test -addr "127.0.0.1:$AUTH_PORT" >"${TMPDIR:-/tmp}/psmit
 AUTH_PID=$!
 for _ in $(seq 1 100); do nc -z 127.0.0.1 "$AUTH_PORT" 2>/dev/null && break; sleep 0.1; done
 nc -z 127.0.0.1 "$AUTH_PORT" || { echo "fake-provider-auth did not start"; cat "${TMPDIR:-/tmp}/psmith-ios-e2e-auth.log"; exit 1; }
+# Moves a conversation's replies into the past, so a test can watch a prompt
+# cache's five minutes run out in seconds. The tests run in the simulator and
+# can't reach the database; this does it for them, one fixed statement, with
+# both inputs checked. GET /age?conversation=<uuid>&seconds=<n>.
+python3 - "$AGE_PORT" "$PGUSER" "$DB" >"${TMPDIR:-/tmp}/psmith-ios-e2e-age.log" 2>&1 <<'PY' &
+import re, subprocess, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
+
+port, user, db = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+UUID = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlparse(self.path)
+        q = parse_qs(url.query)
+        conv = q.get("conversation", [""])[0]
+        secs = q.get("seconds", [""])[0]
+        if url.path != "/age" or not UUID.match(conv) or not re.match(r"^[0-9]{1,6}$", secs):
+            self.send_response(400); self.end_headers(); return
+        sql = (
+            f"UPDATE messages SET created_at = created_at - interval '{secs} seconds' "
+            f"WHERE context_id IN (SELECT id FROM contexts WHERE conversation_id = '{conv}'); "
+            f"UPDATE stream_runs SET started_at = started_at - interval '{secs} seconds' "
+            f"WHERE conversation_id = '{conv}';"
+        )
+        r = subprocess.run(["docker", "exec", "clark-postgres", "psql", "-U", user, "-d", db, "-v", "ON_ERROR_STOP=1", "-qc", sql],
+                           capture_output=True, text=True)
+        self.send_response(200 if r.returncode == 0 else 500)
+        self.end_headers()
+        self.wfile.write((r.stdout + r.stderr).encode())
+
+HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+PY
+AGE_PID=$!
+for _ in $(seq 1 100); do nc -z 127.0.0.1 "$AGE_PORT" 2>/dev/null && break; sleep 0.1; done
+nc -z 127.0.0.1 "$AGE_PORT" || { echo "the aging helper did not start"; cat "${TMPDIR:-/tmp}/psmith-ios-e2e-age.log"; exit 1; }
 PSMITH_DSN="$DSN" PSMITH_ADDR="127.0.0.1:$PORT" PSMITH_BOOTSTRAP_ADMIN_USERNAME=admin \
 	PSMITH_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASSWORD" PSMITH_CATALOG_REFRESH_INTERVAL=0 \
 	PSMITH_PROVIDER_AUTH_BASE="http://127.0.0.1:$AUTH_PORT" \
@@ -88,6 +127,7 @@ TEST_RUNNER_PSMITH_E2E_URL="http://127.0.0.1:$PORT" TEST_RUNNER_PSMITH_E2E_USER=
 TEST_RUNNER_PSMITH_E2E_PASSWORD="$ADMIN_PASSWORD" \
 TEST_RUNNER_PSMITH_E2E_LLM="http://127.0.0.1:$LLM_PORT/v1" \
 TEST_RUNNER_PSMITH_E2E_PROVIDER_AUTH="http://127.0.0.1:$AUTH_PORT" \
+TEST_RUNNER_PSMITH_E2E_AGE="http://127.0.0.1:$AGE_PORT" \
 TEST_RUNNER_PSMITH_SNAP_OUT="$OUT" \
 xcodebuild test \
 	-project clients/psmithd-ios/PsmithiOS.xcodeproj -scheme PsmithiOS \

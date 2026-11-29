@@ -120,6 +120,9 @@ const (
 	// ConversationsServiceCountContextTokensProcedure is the fully-qualified name of the
 	// ConversationsService's CountContextTokens RPC.
 	ConversationsServiceCountContextTokensProcedure = "/psmith.v1.ConversationsService/CountContextTokens"
+	// ConversationsServiceGetCostForecastProcedure is the fully-qualified name of the
+	// ConversationsService's GetCostForecast RPC.
+	ConversationsServiceGetCostForecastProcedure = "/psmith.v1.ConversationsService/GetCostForecast"
 )
 
 // ConversationsServiceClient is a client for the psmith.v1.ConversationsService service.
@@ -235,6 +238,11 @@ type ConversationsServiceClient interface {
 	// Token count for an active context as it would be sent to a target model.
 	// Used by the UI to show context-window pressure and inform compaction decisions.
 	CountContextTokens(context.Context, *connect.Request[v1.CountContextTokensRequest]) (*connect.Response[v1.CountContextTokensResponse], error)
+	// Predicted input cost of the NEXT message in a conversation, with
+	// the user's resolved warning threshold. Reads stored usage and
+	// prices only: no provider call, cheap enough to refetch after every
+	// reply and model switch. Output cost is not predicted.
+	GetCostForecast(context.Context, *connect.Request[v1.GetCostForecastRequest]) (*connect.Response[v1.GetCostForecastResponse], error)
 }
 
 // NewConversationsServiceClient constructs a client for the psmith.v1.ConversationsService service.
@@ -422,6 +430,12 @@ func NewConversationsServiceClient(httpClient connect.HTTPClient, baseURL string
 			connect.WithSchema(conversationsServiceMethods.ByName("CountContextTokens")),
 			connect.WithClientOptions(opts...),
 		),
+		getCostForecast: connect.NewClient[v1.GetCostForecastRequest, v1.GetCostForecastResponse](
+			httpClient,
+			baseURL+ConversationsServiceGetCostForecastProcedure,
+			connect.WithSchema(conversationsServiceMethods.ByName("GetCostForecast")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -456,6 +470,7 @@ type conversationsServiceClient struct {
 	sendMessage                   *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
 	compact                       *connect.Client[v1.CompactRequest, v1.CompactResponse]
 	countContextTokens            *connect.Client[v1.CountContextTokensRequest, v1.CountContextTokensResponse]
+	getCostForecast               *connect.Client[v1.GetCostForecastRequest, v1.GetCostForecastResponse]
 }
 
 // CreateConversation calls psmith.v1.ConversationsService.CreateConversation.
@@ -603,6 +618,11 @@ func (c *conversationsServiceClient) CountContextTokens(ctx context.Context, req
 	return c.countContextTokens.CallUnary(ctx, req)
 }
 
+// GetCostForecast calls psmith.v1.ConversationsService.GetCostForecast.
+func (c *conversationsServiceClient) GetCostForecast(ctx context.Context, req *connect.Request[v1.GetCostForecastRequest]) (*connect.Response[v1.GetCostForecastResponse], error) {
+	return c.getCostForecast.CallUnary(ctx, req)
+}
+
 // ConversationsServiceHandler is an implementation of the psmith.v1.ConversationsService service.
 type ConversationsServiceHandler interface {
 	// Conversation CRUD.
@@ -716,6 +736,11 @@ type ConversationsServiceHandler interface {
 	// Token count for an active context as it would be sent to a target model.
 	// Used by the UI to show context-window pressure and inform compaction decisions.
 	CountContextTokens(context.Context, *connect.Request[v1.CountContextTokensRequest]) (*connect.Response[v1.CountContextTokensResponse], error)
+	// Predicted input cost of the NEXT message in a conversation, with
+	// the user's resolved warning threshold. Reads stored usage and
+	// prices only: no provider call, cheap enough to refetch after every
+	// reply and model switch. Output cost is not predicted.
+	GetCostForecast(context.Context, *connect.Request[v1.GetCostForecastRequest]) (*connect.Response[v1.GetCostForecastResponse], error)
 }
 
 // NewConversationsServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -899,6 +924,12 @@ func NewConversationsServiceHandler(svc ConversationsServiceHandler, opts ...con
 		connect.WithSchema(conversationsServiceMethods.ByName("CountContextTokens")),
 		connect.WithHandlerOptions(opts...),
 	)
+	conversationsServiceGetCostForecastHandler := connect.NewUnaryHandler(
+		ConversationsServiceGetCostForecastProcedure,
+		svc.GetCostForecast,
+		connect.WithSchema(conversationsServiceMethods.ByName("GetCostForecast")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psmith.v1.ConversationsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ConversationsServiceCreateConversationProcedure:
@@ -959,6 +990,8 @@ func NewConversationsServiceHandler(svc ConversationsServiceHandler, opts ...con
 			conversationsServiceCompactHandler.ServeHTTP(w, r)
 		case ConversationsServiceCountContextTokensProcedure:
 			conversationsServiceCountContextTokensHandler.ServeHTTP(w, r)
+		case ConversationsServiceGetCostForecastProcedure:
+			conversationsServiceGetCostForecastHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1082,4 +1115,8 @@ func (UnimplementedConversationsServiceHandler) Compact(context.Context, *connec
 
 func (UnimplementedConversationsServiceHandler) CountContextTokens(context.Context, *connect.Request[v1.CountContextTokensRequest]) (*connect.Response[v1.CountContextTokensResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ConversationsService.CountContextTokens is not implemented"))
+}
+
+func (UnimplementedConversationsServiceHandler) GetCostForecast(context.Context, *connect.Request[v1.GetCostForecastRequest]) (*connect.Response[v1.GetCostForecastResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ConversationsService.GetCostForecast is not implemented"))
 }

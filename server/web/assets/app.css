@@ -103,9 +103,14 @@ kbd.wide{padding:3px 6px}
 .conv-head .sub .dot{width:7px;height:7px}
 .head-btn{height:34px;padding:0 10px 0 12px;border:0;border-radius:9px;background:var(--fill);color:var(--t1);font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap}
 .head-btn small{font-size:11.5px;color:var(--t3);font-weight:400}
-.gauge{height:34px;padding:0 11px;border:0;border-radius:9px;background:var(--fill);color:var(--t2);font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;text-decoration:none}
-.gauge.warn{background:var(--orangeFill);color:var(--orange)}
-.gauge.over{background:var(--redFill);color:var(--red)}
+/* The pill stays neutral in every state; the ring and the count take the
+   state's color. */
+.gauge{height:34px;padding:0 11px 0 9px;border:0;border-radius:9px;background:var(--fill);color:var(--t2);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:7px;text-decoration:none}
+.gauge.near{color:var(--orange)}
+.gauge.over{color:var(--red)}
+.gauge .ring{flex:none}
+.gauge .ring-track{stroke:var(--t3);stroke-opacity:.35}
+.gauge .ring-fill{stroke:currentColor}
 .insp-toggle{width:36px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--t2);display:flex;align-items:center;justify-content:center;padding:0}
 .insp-toggle[aria-pressed="true"]{background:var(--hl);color:var(--accentInk)}
 .transcript{flex:1;min-height:0;overflow:auto;padding:0 24px}

@@ -26,6 +26,26 @@ message UserPreferences {
   // context warning. 0 means no warning. A warning near the model's
   // own context window is the clients' business and shows regardless.
   int32 context_warning_tokens = 1;
+
+  // How the cost warning threshold is derived when the model carries
+  // no override of its own. Never UNSPECIFIED on a response.
+  CostWarningMode cost_warning_mode = 2;
+
+  // SHARE mode: the threshold is this percent of the model's flat
+  // (untiered) input price per million tokens, read as dollars. 10 on
+  // a $5/M model is $0.50. In (0, 1000]. Default 10.
+  double cost_warning_share_percent = 3;
+
+  // FIXED mode: the threshold in USD. > 0. Default 0.50.
+  double cost_warning_fixed_usd = 4;
+}
+
+// CostWarningMode selects how the global cost warning threshold is
+// derived. A per-model override (UserModel.cost_warning_usd) beats both.
+enum CostWarningMode {
+  COST_WARNING_MODE_UNSPECIFIED = 0;
+  COST_WARNING_MODE_SHARE = 1;
+  COST_WARNING_MODE_FIXED = 2;
 }
 
 message GetPreferencesRequest {}
@@ -37,6 +57,12 @@ message GetPreferencesResponse {
 message UpdatePreferencesRequest {
   // Unset leaves the stored value unchanged. Must be >= 0.
   optional int32 context_warning_tokens = 1;
+  // Unset leaves the stored value unchanged. UNSPECIFIED is rejected.
+  optional CostWarningMode cost_warning_mode = 2;
+  // Unset leaves the stored value unchanged. Must be in (0, 1000].
+  optional double cost_warning_share_percent = 3;
+  // Unset leaves the stored value unchanged. Must be > 0.
+  optional double cost_warning_fixed_usd = 4;
 }
 
 message UpdatePreferencesResponse {

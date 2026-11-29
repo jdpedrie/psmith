@@ -18,7 +18,7 @@ INSERT INTO contexts (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title
+RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at
 `
 
 type CreateContextParams struct {
@@ -44,6 +44,7 @@ func (q *Queries) CreateContext(ctx context.Context, arg CreateContextParams) (C
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }
@@ -61,7 +62,7 @@ func (q *Queries) DeleteContext(ctx context.Context, id uuid.UUID) error {
 }
 
 const getActiveContextByConversation = `-- name: GetActiveContextByConversation :one
-SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title FROM contexts
+SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at FROM contexts
 WHERE conversation_id = $1
 ORDER BY context_activation_time DESC
 LIMIT 1
@@ -78,12 +79,13 @@ func (q *Queries) GetActiveContextByConversation(ctx context.Context, conversati
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }
 
 const getContextByID = `-- name: GetContextByID :one
-SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title FROM contexts WHERE id = $1
+SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at FROM contexts WHERE id = $1
 `
 
 func (q *Queries) GetContextByID(ctx context.Context, id uuid.UUID) (Context, error) {
@@ -97,12 +99,13 @@ func (q *Queries) GetContextByID(ctx context.Context, id uuid.UUID) (Context, er
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }
 
 const getContextByIDForUpdate = `-- name: GetContextByIDForUpdate :one
-SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title FROM contexts WHERE id = $1 FOR UPDATE
+SELECT id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at FROM contexts WHERE id = $1 FOR UPDATE
 `
 
 // Row-locks the context for the duration of the enclosing transaction.
@@ -124,13 +127,14 @@ func (q *Queries) GetContextByIDForUpdate(ctx context.Context, id uuid.UUID) (Co
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }
 
 const listContextsByConversation = `-- name: ListContextsByConversation :many
 SELECT
-    c.id, c.conversation_id, c.parent_context_id, c.context_activation_time, c.created_at, c.current_leaf_message_id, c.title,
+    c.id, c.conversation_id, c.parent_context_id, c.context_activation_time, c.created_at, c.current_leaf_message_id, c.title, c.history_edited_at,
     agg.message_count,
     COALESCE(last_turn.total_tokens, 0)::BIGINT AS last_message_total_tokens,
     agg.cumulative_cost_usd,
@@ -183,6 +187,7 @@ type ListContextsByConversationRow struct {
 	CreatedAt              time.Time
 	CurrentLeafMessageID   *uuid.UUID
 	Title                  *string
+	HistoryEditedAt        *time.Time
 	MessageCount           int64
 	LastMessageTotalTokens int64
 	CumulativeCostUsd      float64
@@ -227,6 +232,7 @@ func (q *Queries) ListContextsByConversation(ctx context.Context, conversationID
 			&i.CreatedAt,
 			&i.CurrentLeafMessageID,
 			&i.Title,
+			&i.HistoryEditedAt,
 			&i.MessageCount,
 			&i.LastMessageTotalTokens,
 			&i.CumulativeCostUsd,
@@ -259,11 +265,23 @@ func (q *Queries) ReparentChildContexts(ctx context.Context, arg ReparentChildCo
 	return err
 }
 
+const touchContextHistoryEdited = `-- name: TouchContextHistoryEdited :exec
+UPDATE contexts SET history_edited_at = NOW() WHERE id = $1
+`
+
+// Stamps an edit or delete of a message in the context. The cost
+// forecast reads it to tell that the provider's cached prefix no longer
+// matches the history.
+func (q *Queries) TouchContextHistoryEdited(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchContextHistoryEdited, id)
+	return err
+}
+
 const updateContextActivationTime = `-- name: UpdateContextActivationTime :one
 UPDATE contexts
 SET context_activation_time = $2
 WHERE id = $1
-RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title
+RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at
 `
 
 type UpdateContextActivationTimeParams struct {
@@ -282,6 +300,7 @@ func (q *Queries) UpdateContextActivationTime(ctx context.Context, arg UpdateCon
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }
@@ -290,7 +309,7 @@ const updateContextCurrentLeaf = `-- name: UpdateContextCurrentLeaf :one
 UPDATE contexts
 SET current_leaf_message_id = $2
 WHERE id = $1
-RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title
+RETURNING id, conversation_id, parent_context_id, context_activation_time, created_at, current_leaf_message_id, title, history_edited_at
 `
 
 type UpdateContextCurrentLeafParams struct {
@@ -311,6 +330,7 @@ func (q *Queries) UpdateContextCurrentLeaf(ctx context.Context, arg UpdateContex
 		&i.CreatedAt,
 		&i.CurrentLeafMessageID,
 		&i.Title,
+		&i.HistoryEditedAt,
 	)
 	return i, err
 }

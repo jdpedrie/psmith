@@ -20,6 +20,46 @@ fileprivate nonisolated struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobu
   typealias Version = _2
 }
 
+/// CostWarningMode selects how the global cost warning threshold is
+/// derived. A per-model override (UserModel.cost_warning_usd) beats both.
+public nonisolated enum Psmith_V1_CostWarningMode: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case share // = 1
+  case fixed // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .share
+    case 2: self = .fixed
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .share: return 1
+    case .fixed: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Psmith_V1_CostWarningMode] = [
+    .unspecified,
+    .share,
+    .fixed,
+  ]
+
+}
+
 public nonisolated struct Psmith_V1_UserPreferences: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -29,6 +69,18 @@ public nonisolated struct Psmith_V1_UserPreferences: Sendable {
   /// context warning. 0 means no warning. A warning near the model's
   /// own context window is the clients' business and shows regardless.
   public var contextWarningTokens: Int32 = 0
+
+  /// How the cost warning threshold is derived when the model carries
+  /// no override of its own. Never UNSPECIFIED on a response.
+  public var costWarningMode: Psmith_V1_CostWarningMode = .unspecified
+
+  /// SHARE mode: the threshold is this percent of the model's flat
+  /// (untiered) input price per million tokens, read as dollars. 10 on
+  /// a $5/M model is $0.50. In (0, 1000]. Default 10.
+  public var costWarningSharePercent: Double = 0
+
+  /// FIXED mode: the threshold in USD. > 0. Default 0.50.
+  public var costWarningFixedUsd: Double = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -81,11 +133,44 @@ public nonisolated struct Psmith_V1_UpdatePreferencesRequest: Sendable {
   /// Clears the value of `contextWarningTokens`. Subsequent reads from it will return its default value.
   public mutating func clearContextWarningTokens() {self._contextWarningTokens = nil}
 
+  /// Unset leaves the stored value unchanged. UNSPECIFIED is rejected.
+  public var costWarningMode: Psmith_V1_CostWarningMode {
+    get {_costWarningMode ?? .unspecified}
+    set {_costWarningMode = newValue}
+  }
+  /// Returns true if `costWarningMode` has been explicitly set.
+  public var hasCostWarningMode: Bool {self._costWarningMode != nil}
+  /// Clears the value of `costWarningMode`. Subsequent reads from it will return its default value.
+  public mutating func clearCostWarningMode() {self._costWarningMode = nil}
+
+  /// Unset leaves the stored value unchanged. Must be in (0, 1000].
+  public var costWarningSharePercent: Double {
+    get {_costWarningSharePercent ?? 0}
+    set {_costWarningSharePercent = newValue}
+  }
+  /// Returns true if `costWarningSharePercent` has been explicitly set.
+  public var hasCostWarningSharePercent: Bool {self._costWarningSharePercent != nil}
+  /// Clears the value of `costWarningSharePercent`. Subsequent reads from it will return its default value.
+  public mutating func clearCostWarningSharePercent() {self._costWarningSharePercent = nil}
+
+  /// Unset leaves the stored value unchanged. Must be > 0.
+  public var costWarningFixedUsd: Double {
+    get {_costWarningFixedUsd ?? 0}
+    set {_costWarningFixedUsd = newValue}
+  }
+  /// Returns true if `costWarningFixedUsd` has been explicitly set.
+  public var hasCostWarningFixedUsd: Bool {self._costWarningFixedUsd != nil}
+  /// Clears the value of `costWarningFixedUsd`. Subsequent reads from it will return its default value.
+  public mutating func clearCostWarningFixedUsd() {self._costWarningFixedUsd = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _contextWarningTokens: Int32? = nil
+  fileprivate var _costWarningMode: Psmith_V1_CostWarningMode? = nil
+  fileprivate var _costWarningSharePercent: Double? = nil
+  fileprivate var _costWarningFixedUsd: Double? = nil
 }
 
 public nonisolated struct Psmith_V1_UpdatePreferencesResponse: Sendable {
@@ -113,9 +198,13 @@ public nonisolated struct Psmith_V1_UpdatePreferencesResponse: Sendable {
 
 fileprivate nonisolated let _protobuf_package = "psmith.v1"
 
+nonisolated extension Psmith_V1_CostWarningMode: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0COST_WARNING_MODE_UNSPECIFIED\0\u{1}COST_WARNING_MODE_SHARE\0\u{1}COST_WARNING_MODE_FIXED\0")
+}
+
 nonisolated extension Psmith_V1_UserPreferences: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserPreferences"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}context_warning_tokens\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}context_warning_tokens\0\u{3}cost_warning_mode\0\u{3}cost_warning_share_percent\0\u{3}cost_warning_fixed_usd\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -124,6 +213,9 @@ nonisolated extension Psmith_V1_UserPreferences: SwiftProtobuf.Message, SwiftPro
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt32Field(value: &self.contextWarningTokens) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.costWarningMode) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.costWarningSharePercent) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.costWarningFixedUsd) }()
       default: break
       }
     }
@@ -133,11 +225,23 @@ nonisolated extension Psmith_V1_UserPreferences: SwiftProtobuf.Message, SwiftPro
     if self.contextWarningTokens != 0 {
       try visitor.visitSingularInt32Field(value: self.contextWarningTokens, fieldNumber: 1)
     }
+    if self.costWarningMode != .unspecified {
+      try visitor.visitSingularEnumField(value: self.costWarningMode, fieldNumber: 2)
+    }
+    if self.costWarningSharePercent.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.costWarningSharePercent, fieldNumber: 3)
+    }
+    if self.costWarningFixedUsd.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.costWarningFixedUsd, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Psmith_V1_UserPreferences, rhs: Psmith_V1_UserPreferences) -> Bool {
     if lhs.contextWarningTokens != rhs.contextWarningTokens {return false}
+    if lhs.costWarningMode != rhs.costWarningMode {return false}
+    if lhs.costWarningSharePercent != rhs.costWarningSharePercent {return false}
+    if lhs.costWarningFixedUsd != rhs.costWarningFixedUsd {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -198,7 +302,7 @@ nonisolated extension Psmith_V1_GetPreferencesResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Psmith_V1_UpdatePreferencesRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdatePreferencesRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}context_warning_tokens\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}context_warning_tokens\0\u{3}cost_warning_mode\0\u{3}cost_warning_share_percent\0\u{3}cost_warning_fixed_usd\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -207,6 +311,9 @@ nonisolated extension Psmith_V1_UpdatePreferencesRequest: SwiftProtobuf.Message,
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularInt32Field(value: &self._contextWarningTokens) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self._costWarningMode) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self._costWarningSharePercent) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self._costWarningFixedUsd) }()
       default: break
       }
     }
@@ -220,11 +327,23 @@ nonisolated extension Psmith_V1_UpdatePreferencesRequest: SwiftProtobuf.Message,
     try { if let v = self._contextWarningTokens {
       try visitor.visitSingularInt32Field(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._costWarningMode {
+      try visitor.visitSingularEnumField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._costWarningSharePercent {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._costWarningFixedUsd {
+      try visitor.visitSingularDoubleField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Psmith_V1_UpdatePreferencesRequest, rhs: Psmith_V1_UpdatePreferencesRequest) -> Bool {
     if lhs._contextWarningTokens != rhs._contextWarningTokens {return false}
+    if lhs._costWarningMode != rhs._costWarningMode {return false}
+    if lhs._costWarningSharePercent != rhs._costWarningSharePercent {return false}
+    if lhs._costWarningFixedUsd != rhs._costWarningFixedUsd {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

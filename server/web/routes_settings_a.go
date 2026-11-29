@@ -17,6 +17,7 @@ func (h *Handler) mountSettingsAWith(mux *http.ServeMux, u func(http.HandlerFunc
 	mux.HandleFunc("GET /settings", u(h.handleSettings))
 	mux.HandleFunc("GET /settings/general", u(h.handleGeneral))
 	mux.HandleFunc("POST /settings/general/warning", u(h.handleWarningSave))
+	mux.HandleFunc("POST /settings/general/cost-warning", u(h.handleCostWarningSave))
 	mux.HandleFunc("POST /settings/general/password", u(h.handlePasswordChange))
 	mux.HandleFunc("GET /settings/appearance", u(h.handleAppearancePage))
 	mux.HandleFunc("POST /prefs/display", h.handleDisplayPrefs)

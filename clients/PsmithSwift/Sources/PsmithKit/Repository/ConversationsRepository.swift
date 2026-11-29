@@ -408,6 +408,24 @@ public final class ConversationsRepository: Sendable {
         return (msg.tokenCount, msg.contextWindow)
     }
 
+    /// The predicted input cost of the next message, for the model
+    /// about to be sent to. Pass both ids or neither; neither asks for
+    /// the model a plain send would use. Nil when the server has
+    /// nothing to price (no price on the model, an empty context).
+    /// Reads stored usage only, so it is cheap to call after every
+    /// reply and model switch.
+    public func costForecast(conversationID: String, providerID: String? = nil, modelID: String? = nil) async throws -> CostForecast? {
+        var req = Psmith_V1_GetCostForecastRequest()
+        req.conversationID = conversationID
+        if let providerID, let modelID, !providerID.isEmpty, !modelID.isEmpty {
+            req.providerID = providerID
+            req.modelID = modelID
+        }
+        let resp = await client.getCostForecast(request: req, headers: [:])
+        guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("cost forecast") }
+        return CostForecast(from: msg.forecast)
+    }
+
     /// Trigger compression on the active context. The `guide` /
     /// `providerID` / `modelID` arguments, when non-nil, override the
     /// profile's resolved compression settings for this single call —

@@ -1489,8 +1489,13 @@ type UpdateUserModelRequest struct {
 	ClearContextWindow   bool `protobuf:"varint,12,opt,name=clear_context_window,json=clearContextWindow,proto3" json:"clear_context_window,omitempty"`
 	ClearMaxOutputTokens bool `protobuf:"varint,13,opt,name=clear_max_output_tokens,json=clearMaxOutputTokens,proto3" json:"clear_max_output_tokens,omitempty"`
 	ClearKnowledgeCutoff bool `protobuf:"varint,14,opt,name=clear_knowledge_cutoff,json=clearKnowledgeCutoff,proto3" json:"clear_knowledge_cutoff,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Per-model cost warning threshold in USD (> 0). Unset leaves the
+	// column alone; clear_cost_warning_usd reverts it to NULL so the
+	// global threshold applies again.
+	CostWarningUsd      *float64 `protobuf:"fixed64,15,opt,name=cost_warning_usd,json=costWarningUsd,proto3,oneof" json:"cost_warning_usd,omitempty"`
+	ClearCostWarningUsd bool     `protobuf:"varint,16,opt,name=clear_cost_warning_usd,json=clearCostWarningUsd,proto3" json:"clear_cost_warning_usd,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *UpdateUserModelRequest) Reset() {
@@ -1617,6 +1622,20 @@ func (x *UpdateUserModelRequest) GetClearMaxOutputTokens() bool {
 func (x *UpdateUserModelRequest) GetClearKnowledgeCutoff() bool {
 	if x != nil {
 		return x.ClearKnowledgeCutoff
+	}
+	return false
+}
+
+func (x *UpdateUserModelRequest) GetCostWarningUsd() float64 {
+	if x != nil && x.CostWarningUsd != nil {
+		return *x.CostWarningUsd
+	}
+	return 0
+}
+
+func (x *UpdateUserModelRequest) GetClearCostWarningUsd() bool {
+	if x != nil {
+		return x.ClearCostWarningUsd
 	}
 	return false
 }
@@ -3110,7 +3129,7 @@ const file_psmith_v1_model_providers_proto_rawDesc = "" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12\x1a\n" +
 	"\bfavorite\x18\x03 \x01(\bR\bfavorite\"M\n" +
 	"\x1fToggleUserModelFavoriteResponse\x12*\n" +
-	"\x05model\x18\x01 \x01(\v2\x14.psmith.v1.UserModelR\x05model\"\xd2\x06\n" +
+	"\x05model\x18\x01 \x01(\v2\x14.psmith.v1.UserModelR\x05model\"\xcb\a\n" +
 	"\x16UpdateUserModelRequest\x123\n" +
 	"\x16user_model_provider_id\x18\x01 \x01(\tR\x13userModelProviderId\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12G\n" +
@@ -3128,7 +3147,9 @@ const file_psmith_v1_model_providers_proto_rawDesc = "" +
 	"\x10knowledge_cutoff\x18\v \x01(\tH\x06R\x0fknowledgeCutoff\x88\x01\x01\x120\n" +
 	"\x14clear_context_window\x18\f \x01(\bR\x12clearContextWindow\x125\n" +
 	"\x17clear_max_output_tokens\x18\r \x01(\bR\x14clearMaxOutputTokens\x124\n" +
-	"\x16clear_knowledge_cutoff\x18\x0e \x01(\bR\x14clearKnowledgeCutoffB\x13\n" +
+	"\x16clear_knowledge_cutoff\x18\x0e \x01(\bR\x14clearKnowledgeCutoff\x12-\n" +
+	"\x10cost_warning_usd\x18\x0f \x01(\x01H\aR\x0ecostWarningUsd\x88\x01\x01\x123\n" +
+	"\x16clear_cost_warning_usd\x18\x10 \x01(\bR\x13clearCostWarningUsdB\x13\n" +
 	"\x11_default_settingsB\x0f\n" +
 	"\r_display_nameB\x11\n" +
 	"\x0f_context_windowB\x14\n" +
@@ -3136,7 +3157,8 @@ const file_psmith_v1_model_providers_proto_rawDesc = "" +
 	"\n" +
 	"\b_pricingB\x0f\n" +
 	"\r_capabilitiesB\x13\n" +
-	"\x11_knowledge_cutoff\"N\n" +
+	"\x11_knowledge_cutoffB\x13\n" +
+	"\x11_cost_warning_usd\"N\n" +
 	"\x17UpdateUserModelResponse\x123\n" +
 	"\n" +
 	"user_model\x18\x01 \x01(\v2\x14.psmith.v1.UserModelR\tuserModel\"q\n" +

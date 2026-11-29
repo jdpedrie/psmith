@@ -27,9 +27,36 @@ struct SettingsView: View {
         .tint(SK.accent)
         .background(SettingsWindowConfigurator(title: navigator.settingsCategory.label))
         .frame(minWidth: 1052, idealWidth: 1052, minHeight: 600, idealHeight: 672)
-        .onAppear { consumePendingProfileSelection() }
+        .onAppear {
+            consumePendingProfileSelection()
+            consumePendingModelSelection()
+        }
         .onChange(of: navigator.pendingProfileSelection) { _, _ in
             consumePendingProfileSelection()
+        }
+        .onChange(of: navigator.pendingModelSelection) { _, _ in
+            consumePendingModelSelection()
+        }
+    }
+
+    /// The inspector's "Model settings" link asked for one model's page:
+    /// switch to Models, select its provider, and drill into the model.
+    private func consumePendingModelSelection() {
+        guard let route = navigator.pendingModelSelection else { return }
+        navigator.pendingModelSelection = nil
+        navigator.settingsCategory = .models
+        navigator.settingsProviderTab = .models
+        Task {
+            if !providersModel.hasLoadedOnce { await providersModel.load() }
+            // Selecting fetches the provider's models and resets the
+            // detail to the list, so the page opens after it.
+            if providersModel.selectedID != route.providerID || !providersModel.enabledModels.contains(where: { $0.modelID == route.modelID }) {
+                await providersModel.selectProvider(route.providerID)
+            }
+            if providersModel.selectedID == route.providerID,
+               providersModel.enabledModels.contains(where: { $0.modelID == route.modelID }) {
+                providersModel.detailMode = .editingModel(route.modelID)
+            }
         }
     }
 

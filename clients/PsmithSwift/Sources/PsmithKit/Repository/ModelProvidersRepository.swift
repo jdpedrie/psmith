@@ -237,6 +237,23 @@ public final class ModelProvidersRepository: Sendable {
         return PsmithUserModel(from: msg.userModel)
     }
 
+    /// Sets this model's own cost warning threshold, in USD. Nil clears
+    /// it, so the user's global threshold applies again. The server
+    /// refuses amounts <= 0.
+    public func setModelCostWarning(providerID: String, modelID: String, usd: Double?) async throws -> PsmithUserModel {
+        var req = Psmith_V1_UpdateUserModelRequest()
+        req.userModelProviderID = providerID
+        req.modelID = modelID
+        if let usd {
+            req.costWarningUsd = usd
+        } else {
+            req.clearCostWarningUsd_p = true
+        }
+        let resp = await client.updateUserModel(request: req, headers: [:])
+        guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("set model cost warning") }
+        return PsmithUserModel(from: msg.userModel)
+    }
+
     /// Re-snapshot a model's metadata from the current catalog,
     /// discarding hand edits to the snapshotted columns. Per-model
     /// default settings, favorite, and enablement survive. `refreshed`

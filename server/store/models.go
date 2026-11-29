@@ -20,6 +20,7 @@ type Context struct {
 	CreatedAt             time.Time
 	CurrentLeafMessageID  *uuid.UUID
 	Title                 *string
+	HistoryEditedAt       *time.Time
 }
 
 type Conversation struct {
@@ -315,6 +316,7 @@ type UserModel struct {
 	Favorite              bool
 	PricingTiers          []byte
 	Enabled               bool
+	CostWarningUsd        *float64
 }
 
 type UserModelProvider struct {
@@ -344,10 +346,13 @@ type UserPluginSetting struct {
 }
 
 type UserPreference struct {
-	UserID               uuid.UUID
-	ContextWarningTokens int32
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
+	UserID                  uuid.UUID
+	ContextWarningTokens    int32
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	CostWarningMode         string
+	CostWarningSharePercent float64
+	CostWarningFixedUsd     float64
 }
 
 type UserTtsConfig struct {

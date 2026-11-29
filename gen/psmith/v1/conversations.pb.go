@@ -9,6 +9,7 @@ package psmithv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -126,6 +127,116 @@ func (x ResolvedPipelineSource) Number() protoreflect.EnumNumber {
 // Deprecated: Use ResolvedPipelineSource.Descriptor instead.
 func (ResolvedPipelineSource) EnumDescriptor() ([]byte, []int) {
 	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{1}
+}
+
+type CostThresholdSource int32
+
+const (
+	CostThresholdSource_COST_THRESHOLD_SOURCE_UNSPECIFIED CostThresholdSource = 0
+	// UserModel.cost_warning_usd.
+	CostThresholdSource_COST_THRESHOLD_SOURCE_MODEL CostThresholdSource = 1
+	// UserPreferences in FIXED mode.
+	CostThresholdSource_COST_THRESHOLD_SOURCE_GLOBAL_FIXED CostThresholdSource = 2
+	// UserPreferences in SHARE mode.
+	CostThresholdSource_COST_THRESHOLD_SOURCE_GLOBAL_SHARE CostThresholdSource = 3
+)
+
+// Enum value maps for CostThresholdSource.
+var (
+	CostThresholdSource_name = map[int32]string{
+		0: "COST_THRESHOLD_SOURCE_UNSPECIFIED",
+		1: "COST_THRESHOLD_SOURCE_MODEL",
+		2: "COST_THRESHOLD_SOURCE_GLOBAL_FIXED",
+		3: "COST_THRESHOLD_SOURCE_GLOBAL_SHARE",
+	}
+	CostThresholdSource_value = map[string]int32{
+		"COST_THRESHOLD_SOURCE_UNSPECIFIED":  0,
+		"COST_THRESHOLD_SOURCE_MODEL":        1,
+		"COST_THRESHOLD_SOURCE_GLOBAL_FIXED": 2,
+		"COST_THRESHOLD_SOURCE_GLOBAL_SHARE": 3,
+	}
+)
+
+func (x CostThresholdSource) Enum() *CostThresholdSource {
+	p := new(CostThresholdSource)
+	*p = x
+	return p
+}
+
+func (x CostThresholdSource) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CostThresholdSource) Descriptor() protoreflect.EnumDescriptor {
+	return file_psmith_v1_conversations_proto_enumTypes[2].Descriptor()
+}
+
+func (CostThresholdSource) Type() protoreflect.EnumType {
+	return &file_psmith_v1_conversations_proto_enumTypes[2]
+}
+
+func (x CostThresholdSource) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CostThresholdSource.Descriptor instead.
+func (CostThresholdSource) EnumDescriptor() ([]byte, []int) {
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{2}
+}
+
+type CostColdReason int32
+
+const (
+	// No cache to speak of: the provider does not cache, caching is
+	// off, or the history changed since the last reply (edit, delete,
+	// compression).
+	CostColdReason_COST_COLD_REASON_UNSPECIFIED CostColdReason = 0
+	// The cache lifetime ran out, or will at cache_expires_at.
+	CostColdReason_COST_COLD_REASON_EXPIRED CostColdReason = 1
+	// The requested model differs from the one that produced the last
+	// reply. A model switch is always a cache bust.
+	CostColdReason_COST_COLD_REASON_MODEL_CHANGED CostColdReason = 2
+)
+
+// Enum value maps for CostColdReason.
+var (
+	CostColdReason_name = map[int32]string{
+		0: "COST_COLD_REASON_UNSPECIFIED",
+		1: "COST_COLD_REASON_EXPIRED",
+		2: "COST_COLD_REASON_MODEL_CHANGED",
+	}
+	CostColdReason_value = map[string]int32{
+		"COST_COLD_REASON_UNSPECIFIED":   0,
+		"COST_COLD_REASON_EXPIRED":       1,
+		"COST_COLD_REASON_MODEL_CHANGED": 2,
+	}
+)
+
+func (x CostColdReason) Enum() *CostColdReason {
+	p := new(CostColdReason)
+	*p = x
+	return p
+}
+
+func (x CostColdReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CostColdReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_psmith_v1_conversations_proto_enumTypes[3].Descriptor()
+}
+
+func (CostColdReason) Type() protoreflect.EnumType {
+	return &file_psmith_v1_conversations_proto_enumTypes[3]
+}
+
+func (x CostColdReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CostColdReason.Descriptor instead.
+func (CostColdReason) EnumDescriptor() ([]byte, []int) {
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{3}
 }
 
 type CreateConversationRequest struct {
@@ -3038,6 +3149,282 @@ func (x *CountContextTokensResponse) GetContextWindow() int32 {
 	return 0
 }
 
+type GetCostForecastRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	// The model the client is about to send with. Set together or not
+	// at all. Unset resolves the way SendMessage does without a per-turn
+	// override: conversation default, then profile default, then the
+	// model that produced the last reply.
+	ProviderId    *string `protobuf:"bytes,2,opt,name=provider_id,json=providerId,proto3,oneof" json:"provider_id,omitempty"`
+	ModelId       *string `protobuf:"bytes,3,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCostForecastRequest) Reset() {
+	*x = GetCostForecastRequest{}
+	mi := &file_psmith_v1_conversations_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCostForecastRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCostForecastRequest) ProtoMessage() {}
+
+func (x *GetCostForecastRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_conversations_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCostForecastRequest.ProtoReflect.Descriptor instead.
+func (*GetCostForecastRequest) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *GetCostForecastRequest) GetConversationId() string {
+	if x != nil {
+		return x.ConversationId
+	}
+	return ""
+}
+
+func (x *GetCostForecastRequest) GetProviderId() string {
+	if x != nil && x.ProviderId != nil {
+		return *x.ProviderId
+	}
+	return ""
+}
+
+func (x *GetCostForecastRequest) GetModelId() string {
+	if x != nil && x.ModelId != nil {
+		return *x.ModelId
+	}
+	return ""
+}
+
+type GetCostForecastResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Forecast      *CostForecast          `protobuf:"bytes,1,opt,name=forecast,proto3" json:"forecast,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCostForecastResponse) Reset() {
+	*x = GetCostForecastResponse{}
+	mi := &file_psmith_v1_conversations_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCostForecastResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCostForecastResponse) ProtoMessage() {}
+
+func (x *GetCostForecastResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_conversations_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCostForecastResponse.ProtoReflect.Descriptor instead.
+func (*GetCostForecastResponse) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *GetCostForecastResponse) GetForecast() *CostForecast {
+	if x != nil {
+		return x.Forecast
+	}
+	return nil
+}
+
+// CostForecast is a prediction of what the next request's input will
+// cost. Two figures, because the answer depends on whether the
+// provider's prompt cache is still alive when the message is sent.
+type CostForecast struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// False when there is nothing to price or no price to apply: an
+	// empty context, a model with no input price, or no resolvable
+	// threshold. Every other field is then zero or unset.
+	Available bool `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	// The resolved warning threshold and where it came from.
+	ThresholdUsd    float64             `protobuf:"fixed64,2,opt,name=threshold_usd,json=thresholdUsd,proto3" json:"threshold_usd,omitempty"`
+	ThresholdSource CostThresholdSource `protobuf:"varint,3,opt,name=threshold_source,json=thresholdSource,proto3,enum=psmith.v1.CostThresholdSource" json:"threshold_source,omitempty"`
+	// Set when threshold_source is GLOBAL_SHARE: the percent applied.
+	SharePercent *float64 `protobuf:"fixed64,4,opt,name=share_percent,json=sharePercent,proto3,oneof" json:"share_percent,omitempty"`
+	// Input cost if the provider cache is alive at send time.
+	WarmCostUsd float64 `protobuf:"fixed64,5,opt,name=warm_cost_usd,json=warmCostUsd,proto3" json:"warm_cost_usd,omitempty"`
+	// Input cost if it is not. Equal to warm_cost_usd when there is no
+	// cache to lose.
+	ColdCostUsd float64 `protobuf:"fixed64,6,opt,name=cold_cost_usd,json=coldCostUsd,proto3" json:"cold_cost_usd,omitempty"`
+	// When the cache is predicted to die. Unset when there is no live
+	// cache: it already expired, the model changed, or nothing caches.
+	// Before this moment the warm cost applies; from it on, the cold.
+	CacheExpiresAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=cache_expires_at,json=cacheExpiresAt,proto3,oneof" json:"cache_expires_at,omitempty"`
+	// Why the cold cost applies, or will.
+	ColdReason CostColdReason `protobuf:"varint,8,opt,name=cold_reason,json=coldReason,proto3,enum=psmith.v1.CostColdReason" json:"cold_reason,omitempty"`
+	// Tooltip arithmetic.
+	//
+	//	cold = input_tokens x (cache_write rate, else input rate)
+	//	warm = cached_tokens x (cache_read rate, else input rate)
+	//	     + (input_tokens - cached_tokens) x (cache_write rate, else input rate)
+	//
+	// Rates are USD per million tokens, after pricing-tier selection.
+	InputTokens int32 `protobuf:"varint,9,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	// The part of input_tokens the last request already carried, which
+	// a live cache serves. 0 when there is no cache to read.
+	CachedTokens          int32   `protobuf:"varint,10,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
+	InputPerMillionTokens float64 `protobuf:"fixed64,11,opt,name=input_per_million_tokens,json=inputPerMillionTokens,proto3" json:"input_per_million_tokens,omitempty"`
+	// Unset when the model has no cache-read price (cached tokens price
+	// at the input rate).
+	CacheReadPerMillionTokens *float64 `protobuf:"fixed64,12,opt,name=cache_read_per_million_tokens,json=cacheReadPerMillionTokens,proto3,oneof" json:"cache_read_per_million_tokens,omitempty"`
+	// Unset when uncached tokens price at the input rate: the provider
+	// does not charge for writes, or caching is off.
+	CacheWritePerMillionTokens *float64 `protobuf:"fixed64,13,opt,name=cache_write_per_million_tokens,json=cacheWritePerMillionTokens,proto3,oneof" json:"cache_write_per_million_tokens,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
+}
+
+func (x *CostForecast) Reset() {
+	*x = CostForecast{}
+	mi := &file_psmith_v1_conversations_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CostForecast) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CostForecast) ProtoMessage() {}
+
+func (x *CostForecast) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_conversations_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CostForecast.ProtoReflect.Descriptor instead.
+func (*CostForecast) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *CostForecast) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *CostForecast) GetThresholdUsd() float64 {
+	if x != nil {
+		return x.ThresholdUsd
+	}
+	return 0
+}
+
+func (x *CostForecast) GetThresholdSource() CostThresholdSource {
+	if x != nil {
+		return x.ThresholdSource
+	}
+	return CostThresholdSource_COST_THRESHOLD_SOURCE_UNSPECIFIED
+}
+
+func (x *CostForecast) GetSharePercent() float64 {
+	if x != nil && x.SharePercent != nil {
+		return *x.SharePercent
+	}
+	return 0
+}
+
+func (x *CostForecast) GetWarmCostUsd() float64 {
+	if x != nil {
+		return x.WarmCostUsd
+	}
+	return 0
+}
+
+func (x *CostForecast) GetColdCostUsd() float64 {
+	if x != nil {
+		return x.ColdCostUsd
+	}
+	return 0
+}
+
+func (x *CostForecast) GetCacheExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CacheExpiresAt
+	}
+	return nil
+}
+
+func (x *CostForecast) GetColdReason() CostColdReason {
+	if x != nil {
+		return x.ColdReason
+	}
+	return CostColdReason_COST_COLD_REASON_UNSPECIFIED
+}
+
+func (x *CostForecast) GetInputTokens() int32 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *CostForecast) GetCachedTokens() int32 {
+	if x != nil {
+		return x.CachedTokens
+	}
+	return 0
+}
+
+func (x *CostForecast) GetInputPerMillionTokens() float64 {
+	if x != nil {
+		return x.InputPerMillionTokens
+	}
+	return 0
+}
+
+func (x *CostForecast) GetCacheReadPerMillionTokens() float64 {
+	if x != nil && x.CacheReadPerMillionTokens != nil {
+		return *x.CacheReadPerMillionTokens
+	}
+	return 0
+}
+
+func (x *CostForecast) GetCacheWritePerMillionTokens() float64 {
+	if x != nil && x.CacheWritePerMillionTokens != nil {
+		return *x.CacheWritePerMillionTokens
+	}
+	return 0
+}
+
 type GetPluginPanelRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
@@ -3051,7 +3438,7 @@ type GetPluginPanelRequest struct {
 
 func (x *GetPluginPanelRequest) Reset() {
 	*x = GetPluginPanelRequest{}
-	mi := &file_psmith_v1_conversations_proto_msgTypes[56]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3063,7 +3450,7 @@ func (x *GetPluginPanelRequest) String() string {
 func (*GetPluginPanelRequest) ProtoMessage() {}
 
 func (x *GetPluginPanelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_conversations_proto_msgTypes[56]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3076,7 +3463,7 @@ func (x *GetPluginPanelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPluginPanelRequest.ProtoReflect.Descriptor instead.
 func (*GetPluginPanelRequest) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{56}
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetPluginPanelRequest) GetConversationId() string {
@@ -3104,7 +3491,7 @@ type GetPluginPanelResponse struct {
 
 func (x *GetPluginPanelResponse) Reset() {
 	*x = GetPluginPanelResponse{}
-	mi := &file_psmith_v1_conversations_proto_msgTypes[57]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3116,7 +3503,7 @@ func (x *GetPluginPanelResponse) String() string {
 func (*GetPluginPanelResponse) ProtoMessage() {}
 
 func (x *GetPluginPanelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_conversations_proto_msgTypes[57]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3129,7 +3516,7 @@ func (x *GetPluginPanelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPluginPanelResponse.ProtoReflect.Descriptor instead.
 func (*GetPluginPanelResponse) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{57}
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *GetPluginPanelResponse) GetFragments() []*UIFragment {
@@ -3154,7 +3541,7 @@ type InvokePluginActionRequest struct {
 
 func (x *InvokePluginActionRequest) Reset() {
 	*x = InvokePluginActionRequest{}
-	mi := &file_psmith_v1_conversations_proto_msgTypes[58]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3166,7 +3553,7 @@ func (x *InvokePluginActionRequest) String() string {
 func (*InvokePluginActionRequest) ProtoMessage() {}
 
 func (x *InvokePluginActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_conversations_proto_msgTypes[58]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3179,7 +3566,7 @@ func (x *InvokePluginActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokePluginActionRequest.ProtoReflect.Descriptor instead.
 func (*InvokePluginActionRequest) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{58}
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *InvokePluginActionRequest) GetConversationId() string {
@@ -3220,7 +3607,7 @@ type InvokePluginActionResponse struct {
 
 func (x *InvokePluginActionResponse) Reset() {
 	*x = InvokePluginActionResponse{}
-	mi := &file_psmith_v1_conversations_proto_msgTypes[59]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3232,7 +3619,7 @@ func (x *InvokePluginActionResponse) String() string {
 func (*InvokePluginActionResponse) ProtoMessage() {}
 
 func (x *InvokePluginActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_conversations_proto_msgTypes[59]
+	mi := &file_psmith_v1_conversations_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3245,7 +3632,7 @@ func (x *InvokePluginActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokePluginActionResponse.ProtoReflect.Descriptor instead.
 func (*InvokePluginActionResponse) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{59}
+	return file_psmith_v1_conversations_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *InvokePluginActionResponse) GetFragments() []*UIFragment {
@@ -3259,7 +3646,7 @@ var File_psmith_v1_conversations_proto protoreflect.FileDescriptor
 
 const file_psmith_v1_conversations_proto_rawDesc = "" +
 	"\n" +
-	"\x1dpsmith/v1/conversations.proto\x12\tpsmith.v1\x1a\x15psmith/v1/types.proto\"\xae\x01\n" +
+	"\x1dpsmith/v1/conversations.proto\x12\tpsmith.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15psmith/v1/types.proto\"\xae\x01\n" +
 	"\x19CreateConversationRequest\x12\x1d\n" +
 	"\n" +
 	"profile_id\x18\x01 \x01(\tR\tprofileId\x12\x19\n" +
@@ -3454,7 +3841,36 @@ const file_psmith_v1_conversations_proto_rawDesc = "" +
 	"\x1aCountContextTokensResponse\x12\x1f\n" +
 	"\vtoken_count\x18\x01 \x01(\x05R\n" +
 	"tokenCount\x12%\n" +
-	"\x0econtext_window\x18\x02 \x01(\x05R\rcontextWindow\"a\n" +
+	"\x0econtext_window\x18\x02 \x01(\x05R\rcontextWindow\"\xa4\x01\n" +
+	"\x16GetCostForecastRequest\x12'\n" +
+	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12$\n" +
+	"\vprovider_id\x18\x02 \x01(\tH\x00R\n" +
+	"providerId\x88\x01\x01\x12\x1e\n" +
+	"\bmodel_id\x18\x03 \x01(\tH\x01R\amodelId\x88\x01\x01B\x0e\n" +
+	"\f_provider_idB\v\n" +
+	"\t_model_id\"N\n" +
+	"\x17GetCostForecastResponse\x123\n" +
+	"\bforecast\x18\x01 \x01(\v2\x17.psmith.v1.CostForecastR\bforecast\"\x92\x06\n" +
+	"\fCostForecast\x12\x1c\n" +
+	"\tavailable\x18\x01 \x01(\bR\tavailable\x12#\n" +
+	"\rthreshold_usd\x18\x02 \x01(\x01R\fthresholdUsd\x12I\n" +
+	"\x10threshold_source\x18\x03 \x01(\x0e2\x1e.psmith.v1.CostThresholdSourceR\x0fthresholdSource\x12(\n" +
+	"\rshare_percent\x18\x04 \x01(\x01H\x00R\fsharePercent\x88\x01\x01\x12\"\n" +
+	"\rwarm_cost_usd\x18\x05 \x01(\x01R\vwarmCostUsd\x12\"\n" +
+	"\rcold_cost_usd\x18\x06 \x01(\x01R\vcoldCostUsd\x12I\n" +
+	"\x10cache_expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x01R\x0ecacheExpiresAt\x88\x01\x01\x12:\n" +
+	"\vcold_reason\x18\b \x01(\x0e2\x19.psmith.v1.CostColdReasonR\n" +
+	"coldReason\x12!\n" +
+	"\finput_tokens\x18\t \x01(\x05R\vinputTokens\x12#\n" +
+	"\rcached_tokens\x18\n" +
+	" \x01(\x05R\fcachedTokens\x127\n" +
+	"\x18input_per_million_tokens\x18\v \x01(\x01R\x15inputPerMillionTokens\x12E\n" +
+	"\x1dcache_read_per_million_tokens\x18\f \x01(\x01H\x02R\x19cacheReadPerMillionTokens\x88\x01\x01\x12G\n" +
+	"\x1ecache_write_per_million_tokens\x18\r \x01(\x01H\x03R\x1acacheWritePerMillionTokens\x88\x01\x01B\x10\n" +
+	"\x0e_share_percentB\x13\n" +
+	"\x11_cache_expires_atB \n" +
+	"\x1e_cache_read_per_million_tokensB!\n" +
+	"\x1f_cache_write_per_million_tokens\"a\n" +
 	"\x15GetPluginPanelRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1f\n" +
 	"\vplugin_name\x18\x02 \x01(\tR\n" +
@@ -3479,7 +3895,16 @@ const file_psmith_v1_conversations_proto_rawDesc = "" +
 	"\x16ResolvedPipelineSource\x12(\n" +
 	"$RESOLVED_PIPELINE_SOURCE_UNSPECIFIED\x10\x00\x12$\n" +
 	" RESOLVED_PIPELINE_SOURCE_PROFILE\x10\x01\x12)\n" +
-	"%RESOLVED_PIPELINE_SOURCE_CONVERSATION\x10\x022\xd9\x15\n" +
+	"%RESOLVED_PIPELINE_SOURCE_CONVERSATION\x10\x02*\xad\x01\n" +
+	"\x13CostThresholdSource\x12%\n" +
+	"!COST_THRESHOLD_SOURCE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bCOST_THRESHOLD_SOURCE_MODEL\x10\x01\x12&\n" +
+	"\"COST_THRESHOLD_SOURCE_GLOBAL_FIXED\x10\x02\x12&\n" +
+	"\"COST_THRESHOLD_SOURCE_GLOBAL_SHARE\x10\x03*t\n" +
+	"\x0eCostColdReason\x12 \n" +
+	"\x1cCOST_COLD_REASON_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18COST_COLD_REASON_EXPIRED\x10\x01\x12\"\n" +
+	"\x1eCOST_COLD_REASON_MODEL_CHANGED\x10\x022\xb3\x16\n" +
 	"\x14ConversationsService\x12a\n" +
 	"\x12CreateConversation\x12$.psmith.v1.CreateConversationRequest\x1a%.psmith.v1.CreateConversationResponse\x12^\n" +
 	"\x11ListConversations\x12#.psmith.v1.ListConversationsRequest\x1a$.psmith.v1.ListConversationsResponse\x12X\n" +
@@ -3510,7 +3935,8 @@ const file_psmith_v1_conversations_proto_rawDesc = "" +
 	"\x13CreateContextManual\x12%.psmith.v1.CreateContextManualRequest\x1a&.psmith.v1.CreateContextManualResponse\x12L\n" +
 	"\vSendMessage\x12\x1d.psmith.v1.SendMessageRequest\x1a\x1e.psmith.v1.SendMessageResponse\x12@\n" +
 	"\aCompact\x12\x19.psmith.v1.CompactRequest\x1a\x1a.psmith.v1.CompactResponse\x12a\n" +
-	"\x12CountContextTokens\x12$.psmith.v1.CountContextTokensRequest\x1a%.psmith.v1.CountContextTokensResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
+	"\x12CountContextTokens\x12$.psmith.v1.CountContextTokensRequest\x1a%.psmith.v1.CountContextTokensResponse\x12X\n" +
+	"\x0fGetCostForecast\x12!.psmith.v1.GetCostForecastRequest\x1a\".psmith.v1.GetCostForecastResponseB3Z1github.com/jdpedrie/psmith/gen/psmith/v1;psmithv1b\x06proto3"
 
 var (
 	file_psmith_v1_conversations_proto_rawDescOnce sync.Once
@@ -3524,182 +3950,194 @@ func file_psmith_v1_conversations_proto_rawDescGZIP() []byte {
 	return file_psmith_v1_conversations_proto_rawDescData
 }
 
-var file_psmith_v1_conversations_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_psmith_v1_conversations_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
+var file_psmith_v1_conversations_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_psmith_v1_conversations_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_psmith_v1_conversations_proto_goTypes = []any{
 	(ConversationOrder)(0),                        // 0: psmith.v1.ConversationOrder
 	(ResolvedPipelineSource)(0),                   // 1: psmith.v1.ResolvedPipelineSource
-	(*CreateConversationRequest)(nil),             // 2: psmith.v1.CreateConversationRequest
-	(*CreateConversationResponse)(nil),            // 3: psmith.v1.CreateConversationResponse
-	(*ListConversationsRequest)(nil),              // 4: psmith.v1.ListConversationsRequest
-	(*ListConversationsResponse)(nil),             // 5: psmith.v1.ListConversationsResponse
-	(*GetConversationRequest)(nil),                // 6: psmith.v1.GetConversationRequest
-	(*GetConversationResponse)(nil),               // 7: psmith.v1.GetConversationResponse
-	(*UpdateConversationRequest)(nil),             // 8: psmith.v1.UpdateConversationRequest
-	(*UpdateConversationResponse)(nil),            // 9: psmith.v1.UpdateConversationResponse
-	(*DeleteConversationRequest)(nil),             // 10: psmith.v1.DeleteConversationRequest
-	(*DeleteConversationResponse)(nil),            // 11: psmith.v1.DeleteConversationResponse
-	(*ArchiveConversationRequest)(nil),            // 12: psmith.v1.ArchiveConversationRequest
-	(*ArchiveConversationResponse)(nil),           // 13: psmith.v1.ArchiveConversationResponse
-	(*UnarchiveConversationRequest)(nil),          // 14: psmith.v1.UnarchiveConversationRequest
-	(*UnarchiveConversationResponse)(nil),         // 15: psmith.v1.UnarchiveConversationResponse
-	(*GenerateConversationTitleRequest)(nil),      // 16: psmith.v1.GenerateConversationTitleRequest
-	(*GenerateConversationTitleResponse)(nil),     // 17: psmith.v1.GenerateConversationTitleResponse
-	(*PinConversationRequest)(nil),                // 18: psmith.v1.PinConversationRequest
-	(*PinConversationResponse)(nil),               // 19: psmith.v1.PinConversationResponse
-	(*UnpinConversationRequest)(nil),              // 20: psmith.v1.UnpinConversationRequest
-	(*UnpinConversationResponse)(nil),             // 21: psmith.v1.UnpinConversationResponse
-	(*ListContextsRequest)(nil),                   // 22: psmith.v1.ListContextsRequest
-	(*ListContextsResponse)(nil),                  // 23: psmith.v1.ListContextsResponse
-	(*ActivateContextRequest)(nil),                // 24: psmith.v1.ActivateContextRequest
-	(*ActivateContextResponse)(nil),               // 25: psmith.v1.ActivateContextResponse
-	(*SetCurrentLeafRequest)(nil),                 // 26: psmith.v1.SetCurrentLeafRequest
-	(*SetCurrentLeafResponse)(nil),                // 27: psmith.v1.SetCurrentLeafResponse
-	(*UpdateContextRequest)(nil),                  // 28: psmith.v1.UpdateContextRequest
-	(*UpdateContextResponse)(nil),                 // 29: psmith.v1.UpdateContextResponse
-	(*DeleteContextRequest)(nil),                  // 30: psmith.v1.DeleteContextRequest
-	(*DeleteContextResponse)(nil),                 // 31: psmith.v1.DeleteContextResponse
-	(*ListMessagesRequest)(nil),                   // 32: psmith.v1.ListMessagesRequest
-	(*ListMessagesResponse)(nil),                  // 33: psmith.v1.ListMessagesResponse
-	(*GetMessageRequest)(nil),                     // 34: psmith.v1.GetMessageRequest
-	(*GetMessageResponse)(nil),                    // 35: psmith.v1.GetMessageResponse
-	(*EditMessageRequest)(nil),                    // 36: psmith.v1.EditMessageRequest
-	(*EditMessageResponse)(nil),                   // 37: psmith.v1.EditMessageResponse
-	(*DeleteMessageRequest)(nil),                  // 38: psmith.v1.DeleteMessageRequest
-	(*DeleteMessageResponse)(nil),                 // 39: psmith.v1.DeleteMessageResponse
-	(*ConversationPlugin)(nil),                    // 40: psmith.v1.ConversationPlugin
-	(*GetConversationPluginsRequest)(nil),         // 41: psmith.v1.GetConversationPluginsRequest
-	(*GetConversationPluginsResponse)(nil),        // 42: psmith.v1.GetConversationPluginsResponse
-	(*SetConversationPluginsRequest)(nil),         // 43: psmith.v1.SetConversationPluginsRequest
-	(*SetConversationPluginsResponse)(nil),        // 44: psmith.v1.SetConversationPluginsResponse
-	(*ResolveConversationPipelineRequest)(nil),    // 45: psmith.v1.ResolveConversationPipelineRequest
-	(*ResolveConversationPipelineResponse)(nil),   // 46: psmith.v1.ResolveConversationPipelineResponse
-	(*ResolvedPipelineEntry)(nil),                 // 47: psmith.v1.ResolvedPipelineEntry
-	(*PromoteCompactionToNewContextRequest)(nil),  // 48: psmith.v1.PromoteCompactionToNewContextRequest
-	(*PromoteCompactionToNewContextResponse)(nil), // 49: psmith.v1.PromoteCompactionToNewContextResponse
-	(*CreateContextManualRequest)(nil),            // 50: psmith.v1.CreateContextManualRequest
-	(*CreateContextManualResponse)(nil),           // 51: psmith.v1.CreateContextManualResponse
-	(*SendMessageRequest)(nil),                    // 52: psmith.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),                   // 53: psmith.v1.SendMessageResponse
-	(*CompactRequest)(nil),                        // 54: psmith.v1.CompactRequest
-	(*CompactResponse)(nil),                       // 55: psmith.v1.CompactResponse
-	(*CountContextTokensRequest)(nil),             // 56: psmith.v1.CountContextTokensRequest
-	(*CountContextTokensResponse)(nil),            // 57: psmith.v1.CountContextTokensResponse
-	(*GetPluginPanelRequest)(nil),                 // 58: psmith.v1.GetPluginPanelRequest
-	(*GetPluginPanelResponse)(nil),                // 59: psmith.v1.GetPluginPanelResponse
-	(*InvokePluginActionRequest)(nil),             // 60: psmith.v1.InvokePluginActionRequest
-	(*InvokePluginActionResponse)(nil),            // 61: psmith.v1.InvokePluginActionResponse
-	nil,                                           // 62: psmith.v1.InvokePluginActionRequest.ParamsEntry
-	(*ConversationSettings)(nil),                  // 63: psmith.v1.ConversationSettings
-	(*Conversation)(nil),                          // 64: psmith.v1.Conversation
-	(*Context)(nil),                               // 65: psmith.v1.Context
-	(*Message)(nil),                               // 66: psmith.v1.Message
-	(MessageRole)(0),                              // 67: psmith.v1.MessageRole
-	(CompressionMode)(0),                          // 68: psmith.v1.CompressionMode
-	(*CallSettings)(nil),                          // 69: psmith.v1.CallSettings
-	(*DeviceFact)(nil),                            // 70: psmith.v1.DeviceFact
-	(*StreamRun)(nil),                             // 71: psmith.v1.StreamRun
-	(*UIFragment)(nil),                            // 72: psmith.v1.UIFragment
+	(CostThresholdSource)(0),                      // 2: psmith.v1.CostThresholdSource
+	(CostColdReason)(0),                           // 3: psmith.v1.CostColdReason
+	(*CreateConversationRequest)(nil),             // 4: psmith.v1.CreateConversationRequest
+	(*CreateConversationResponse)(nil),            // 5: psmith.v1.CreateConversationResponse
+	(*ListConversationsRequest)(nil),              // 6: psmith.v1.ListConversationsRequest
+	(*ListConversationsResponse)(nil),             // 7: psmith.v1.ListConversationsResponse
+	(*GetConversationRequest)(nil),                // 8: psmith.v1.GetConversationRequest
+	(*GetConversationResponse)(nil),               // 9: psmith.v1.GetConversationResponse
+	(*UpdateConversationRequest)(nil),             // 10: psmith.v1.UpdateConversationRequest
+	(*UpdateConversationResponse)(nil),            // 11: psmith.v1.UpdateConversationResponse
+	(*DeleteConversationRequest)(nil),             // 12: psmith.v1.DeleteConversationRequest
+	(*DeleteConversationResponse)(nil),            // 13: psmith.v1.DeleteConversationResponse
+	(*ArchiveConversationRequest)(nil),            // 14: psmith.v1.ArchiveConversationRequest
+	(*ArchiveConversationResponse)(nil),           // 15: psmith.v1.ArchiveConversationResponse
+	(*UnarchiveConversationRequest)(nil),          // 16: psmith.v1.UnarchiveConversationRequest
+	(*UnarchiveConversationResponse)(nil),         // 17: psmith.v1.UnarchiveConversationResponse
+	(*GenerateConversationTitleRequest)(nil),      // 18: psmith.v1.GenerateConversationTitleRequest
+	(*GenerateConversationTitleResponse)(nil),     // 19: psmith.v1.GenerateConversationTitleResponse
+	(*PinConversationRequest)(nil),                // 20: psmith.v1.PinConversationRequest
+	(*PinConversationResponse)(nil),               // 21: psmith.v1.PinConversationResponse
+	(*UnpinConversationRequest)(nil),              // 22: psmith.v1.UnpinConversationRequest
+	(*UnpinConversationResponse)(nil),             // 23: psmith.v1.UnpinConversationResponse
+	(*ListContextsRequest)(nil),                   // 24: psmith.v1.ListContextsRequest
+	(*ListContextsResponse)(nil),                  // 25: psmith.v1.ListContextsResponse
+	(*ActivateContextRequest)(nil),                // 26: psmith.v1.ActivateContextRequest
+	(*ActivateContextResponse)(nil),               // 27: psmith.v1.ActivateContextResponse
+	(*SetCurrentLeafRequest)(nil),                 // 28: psmith.v1.SetCurrentLeafRequest
+	(*SetCurrentLeafResponse)(nil),                // 29: psmith.v1.SetCurrentLeafResponse
+	(*UpdateContextRequest)(nil),                  // 30: psmith.v1.UpdateContextRequest
+	(*UpdateContextResponse)(nil),                 // 31: psmith.v1.UpdateContextResponse
+	(*DeleteContextRequest)(nil),                  // 32: psmith.v1.DeleteContextRequest
+	(*DeleteContextResponse)(nil),                 // 33: psmith.v1.DeleteContextResponse
+	(*ListMessagesRequest)(nil),                   // 34: psmith.v1.ListMessagesRequest
+	(*ListMessagesResponse)(nil),                  // 35: psmith.v1.ListMessagesResponse
+	(*GetMessageRequest)(nil),                     // 36: psmith.v1.GetMessageRequest
+	(*GetMessageResponse)(nil),                    // 37: psmith.v1.GetMessageResponse
+	(*EditMessageRequest)(nil),                    // 38: psmith.v1.EditMessageRequest
+	(*EditMessageResponse)(nil),                   // 39: psmith.v1.EditMessageResponse
+	(*DeleteMessageRequest)(nil),                  // 40: psmith.v1.DeleteMessageRequest
+	(*DeleteMessageResponse)(nil),                 // 41: psmith.v1.DeleteMessageResponse
+	(*ConversationPlugin)(nil),                    // 42: psmith.v1.ConversationPlugin
+	(*GetConversationPluginsRequest)(nil),         // 43: psmith.v1.GetConversationPluginsRequest
+	(*GetConversationPluginsResponse)(nil),        // 44: psmith.v1.GetConversationPluginsResponse
+	(*SetConversationPluginsRequest)(nil),         // 45: psmith.v1.SetConversationPluginsRequest
+	(*SetConversationPluginsResponse)(nil),        // 46: psmith.v1.SetConversationPluginsResponse
+	(*ResolveConversationPipelineRequest)(nil),    // 47: psmith.v1.ResolveConversationPipelineRequest
+	(*ResolveConversationPipelineResponse)(nil),   // 48: psmith.v1.ResolveConversationPipelineResponse
+	(*ResolvedPipelineEntry)(nil),                 // 49: psmith.v1.ResolvedPipelineEntry
+	(*PromoteCompactionToNewContextRequest)(nil),  // 50: psmith.v1.PromoteCompactionToNewContextRequest
+	(*PromoteCompactionToNewContextResponse)(nil), // 51: psmith.v1.PromoteCompactionToNewContextResponse
+	(*CreateContextManualRequest)(nil),            // 52: psmith.v1.CreateContextManualRequest
+	(*CreateContextManualResponse)(nil),           // 53: psmith.v1.CreateContextManualResponse
+	(*SendMessageRequest)(nil),                    // 54: psmith.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),                   // 55: psmith.v1.SendMessageResponse
+	(*CompactRequest)(nil),                        // 56: psmith.v1.CompactRequest
+	(*CompactResponse)(nil),                       // 57: psmith.v1.CompactResponse
+	(*CountContextTokensRequest)(nil),             // 58: psmith.v1.CountContextTokensRequest
+	(*CountContextTokensResponse)(nil),            // 59: psmith.v1.CountContextTokensResponse
+	(*GetCostForecastRequest)(nil),                // 60: psmith.v1.GetCostForecastRequest
+	(*GetCostForecastResponse)(nil),               // 61: psmith.v1.GetCostForecastResponse
+	(*CostForecast)(nil),                          // 62: psmith.v1.CostForecast
+	(*GetPluginPanelRequest)(nil),                 // 63: psmith.v1.GetPluginPanelRequest
+	(*GetPluginPanelResponse)(nil),                // 64: psmith.v1.GetPluginPanelResponse
+	(*InvokePluginActionRequest)(nil),             // 65: psmith.v1.InvokePluginActionRequest
+	(*InvokePluginActionResponse)(nil),            // 66: psmith.v1.InvokePluginActionResponse
+	nil,                                           // 67: psmith.v1.InvokePluginActionRequest.ParamsEntry
+	(*ConversationSettings)(nil),                  // 68: psmith.v1.ConversationSettings
+	(*Conversation)(nil),                          // 69: psmith.v1.Conversation
+	(*Context)(nil),                               // 70: psmith.v1.Context
+	(*Message)(nil),                               // 71: psmith.v1.Message
+	(MessageRole)(0),                              // 72: psmith.v1.MessageRole
+	(CompressionMode)(0),                          // 73: psmith.v1.CompressionMode
+	(*CallSettings)(nil),                          // 74: psmith.v1.CallSettings
+	(*DeviceFact)(nil),                            // 75: psmith.v1.DeviceFact
+	(*StreamRun)(nil),                             // 76: psmith.v1.StreamRun
+	(*timestamppb.Timestamp)(nil),                 // 77: google.protobuf.Timestamp
+	(*UIFragment)(nil),                            // 78: psmith.v1.UIFragment
 }
 var file_psmith_v1_conversations_proto_depIdxs = []int32{
-	63, // 0: psmith.v1.CreateConversationRequest.settings:type_name -> psmith.v1.ConversationSettings
-	64, // 1: psmith.v1.CreateConversationResponse.conversation:type_name -> psmith.v1.Conversation
-	65, // 2: psmith.v1.CreateConversationResponse.initial_context:type_name -> psmith.v1.Context
-	66, // 3: psmith.v1.CreateConversationResponse.seed_messages:type_name -> psmith.v1.Message
+	68, // 0: psmith.v1.CreateConversationRequest.settings:type_name -> psmith.v1.ConversationSettings
+	69, // 1: psmith.v1.CreateConversationResponse.conversation:type_name -> psmith.v1.Conversation
+	70, // 2: psmith.v1.CreateConversationResponse.initial_context:type_name -> psmith.v1.Context
+	71, // 3: psmith.v1.CreateConversationResponse.seed_messages:type_name -> psmith.v1.Message
 	0,  // 4: psmith.v1.ListConversationsRequest.order:type_name -> psmith.v1.ConversationOrder
-	64, // 5: psmith.v1.ListConversationsResponse.conversations:type_name -> psmith.v1.Conversation
-	64, // 6: psmith.v1.GetConversationResponse.conversation:type_name -> psmith.v1.Conversation
-	65, // 7: psmith.v1.GetConversationResponse.active_context:type_name -> psmith.v1.Context
-	63, // 8: psmith.v1.UpdateConversationRequest.settings:type_name -> psmith.v1.ConversationSettings
-	64, // 9: psmith.v1.UpdateConversationResponse.conversation:type_name -> psmith.v1.Conversation
-	65, // 10: psmith.v1.ListContextsResponse.contexts:type_name -> psmith.v1.Context
-	65, // 11: psmith.v1.ActivateContextResponse.context:type_name -> psmith.v1.Context
-	65, // 12: psmith.v1.SetCurrentLeafResponse.context:type_name -> psmith.v1.Context
-	65, // 13: psmith.v1.UpdateContextResponse.context:type_name -> psmith.v1.Context
-	66, // 14: psmith.v1.ListMessagesResponse.messages:type_name -> psmith.v1.Message
-	66, // 15: psmith.v1.GetMessageResponse.message:type_name -> psmith.v1.Message
-	67, // 16: psmith.v1.EditMessageRequest.role:type_name -> psmith.v1.MessageRole
-	66, // 17: psmith.v1.EditMessageResponse.message:type_name -> psmith.v1.Message
-	40, // 18: psmith.v1.GetConversationPluginsResponse.plugins:type_name -> psmith.v1.ConversationPlugin
-	40, // 19: psmith.v1.SetConversationPluginsRequest.plugins:type_name -> psmith.v1.ConversationPlugin
-	40, // 20: psmith.v1.SetConversationPluginsResponse.plugins:type_name -> psmith.v1.ConversationPlugin
-	47, // 21: psmith.v1.ResolveConversationPipelineResponse.entries:type_name -> psmith.v1.ResolvedPipelineEntry
+	69, // 5: psmith.v1.ListConversationsResponse.conversations:type_name -> psmith.v1.Conversation
+	69, // 6: psmith.v1.GetConversationResponse.conversation:type_name -> psmith.v1.Conversation
+	70, // 7: psmith.v1.GetConversationResponse.active_context:type_name -> psmith.v1.Context
+	68, // 8: psmith.v1.UpdateConversationRequest.settings:type_name -> psmith.v1.ConversationSettings
+	69, // 9: psmith.v1.UpdateConversationResponse.conversation:type_name -> psmith.v1.Conversation
+	70, // 10: psmith.v1.ListContextsResponse.contexts:type_name -> psmith.v1.Context
+	70, // 11: psmith.v1.ActivateContextResponse.context:type_name -> psmith.v1.Context
+	70, // 12: psmith.v1.SetCurrentLeafResponse.context:type_name -> psmith.v1.Context
+	70, // 13: psmith.v1.UpdateContextResponse.context:type_name -> psmith.v1.Context
+	71, // 14: psmith.v1.ListMessagesResponse.messages:type_name -> psmith.v1.Message
+	71, // 15: psmith.v1.GetMessageResponse.message:type_name -> psmith.v1.Message
+	72, // 16: psmith.v1.EditMessageRequest.role:type_name -> psmith.v1.MessageRole
+	71, // 17: psmith.v1.EditMessageResponse.message:type_name -> psmith.v1.Message
+	42, // 18: psmith.v1.GetConversationPluginsResponse.plugins:type_name -> psmith.v1.ConversationPlugin
+	42, // 19: psmith.v1.SetConversationPluginsRequest.plugins:type_name -> psmith.v1.ConversationPlugin
+	42, // 20: psmith.v1.SetConversationPluginsResponse.plugins:type_name -> psmith.v1.ConversationPlugin
+	49, // 21: psmith.v1.ResolveConversationPipelineResponse.entries:type_name -> psmith.v1.ResolvedPipelineEntry
 	1,  // 22: psmith.v1.ResolvedPipelineEntry.source:type_name -> psmith.v1.ResolvedPipelineSource
-	65, // 23: psmith.v1.PromoteCompactionToNewContextResponse.context:type_name -> psmith.v1.Context
-	68, // 24: psmith.v1.CreateContextManualRequest.mode:type_name -> psmith.v1.CompressionMode
-	65, // 25: psmith.v1.CreateContextManualResponse.context:type_name -> psmith.v1.Context
-	66, // 26: psmith.v1.CreateContextManualResponse.user_message:type_name -> psmith.v1.Message
-	69, // 27: psmith.v1.SendMessageRequest.call_settings:type_name -> psmith.v1.CallSettings
-	70, // 28: psmith.v1.SendMessageRequest.device_facts:type_name -> psmith.v1.DeviceFact
-	66, // 29: psmith.v1.SendMessageResponse.user_message:type_name -> psmith.v1.Message
-	71, // 30: psmith.v1.SendMessageResponse.stream_run:type_name -> psmith.v1.StreamRun
-	71, // 31: psmith.v1.CompactResponse.stream_run:type_name -> psmith.v1.StreamRun
-	72, // 32: psmith.v1.GetPluginPanelResponse.fragments:type_name -> psmith.v1.UIFragment
-	62, // 33: psmith.v1.InvokePluginActionRequest.params:type_name -> psmith.v1.InvokePluginActionRequest.ParamsEntry
-	72, // 34: psmith.v1.InvokePluginActionResponse.fragments:type_name -> psmith.v1.UIFragment
-	2,  // 35: psmith.v1.ConversationsService.CreateConversation:input_type -> psmith.v1.CreateConversationRequest
-	4,  // 36: psmith.v1.ConversationsService.ListConversations:input_type -> psmith.v1.ListConversationsRequest
-	6,  // 37: psmith.v1.ConversationsService.GetConversation:input_type -> psmith.v1.GetConversationRequest
-	8,  // 38: psmith.v1.ConversationsService.UpdateConversation:input_type -> psmith.v1.UpdateConversationRequest
-	10, // 39: psmith.v1.ConversationsService.DeleteConversation:input_type -> psmith.v1.DeleteConversationRequest
-	12, // 40: psmith.v1.ConversationsService.ArchiveConversation:input_type -> psmith.v1.ArchiveConversationRequest
-	14, // 41: psmith.v1.ConversationsService.UnarchiveConversation:input_type -> psmith.v1.UnarchiveConversationRequest
-	18, // 42: psmith.v1.ConversationsService.PinConversation:input_type -> psmith.v1.PinConversationRequest
-	16, // 43: psmith.v1.ConversationsService.GenerateConversationTitle:input_type -> psmith.v1.GenerateConversationTitleRequest
-	20, // 44: psmith.v1.ConversationsService.UnpinConversation:input_type -> psmith.v1.UnpinConversationRequest
-	22, // 45: psmith.v1.ConversationsService.ListContexts:input_type -> psmith.v1.ListContextsRequest
-	24, // 46: psmith.v1.ConversationsService.ActivateContext:input_type -> psmith.v1.ActivateContextRequest
-	26, // 47: psmith.v1.ConversationsService.SetCurrentLeaf:input_type -> psmith.v1.SetCurrentLeafRequest
-	28, // 48: psmith.v1.ConversationsService.UpdateContext:input_type -> psmith.v1.UpdateContextRequest
-	30, // 49: psmith.v1.ConversationsService.DeleteContext:input_type -> psmith.v1.DeleteContextRequest
-	41, // 50: psmith.v1.ConversationsService.GetConversationPlugins:input_type -> psmith.v1.GetConversationPluginsRequest
-	43, // 51: psmith.v1.ConversationsService.SetConversationPlugins:input_type -> psmith.v1.SetConversationPluginsRequest
-	58, // 52: psmith.v1.ConversationsService.GetPluginPanel:input_type -> psmith.v1.GetPluginPanelRequest
-	60, // 53: psmith.v1.ConversationsService.InvokePluginAction:input_type -> psmith.v1.InvokePluginActionRequest
-	45, // 54: psmith.v1.ConversationsService.ResolveConversationPipeline:input_type -> psmith.v1.ResolveConversationPipelineRequest
-	32, // 55: psmith.v1.ConversationsService.ListMessages:input_type -> psmith.v1.ListMessagesRequest
-	34, // 56: psmith.v1.ConversationsService.GetMessage:input_type -> psmith.v1.GetMessageRequest
-	36, // 57: psmith.v1.ConversationsService.EditMessage:input_type -> psmith.v1.EditMessageRequest
-	38, // 58: psmith.v1.ConversationsService.DeleteMessage:input_type -> psmith.v1.DeleteMessageRequest
-	48, // 59: psmith.v1.ConversationsService.PromoteCompactionToNewContext:input_type -> psmith.v1.PromoteCompactionToNewContextRequest
-	50, // 60: psmith.v1.ConversationsService.CreateContextManual:input_type -> psmith.v1.CreateContextManualRequest
-	52, // 61: psmith.v1.ConversationsService.SendMessage:input_type -> psmith.v1.SendMessageRequest
-	54, // 62: psmith.v1.ConversationsService.Compact:input_type -> psmith.v1.CompactRequest
-	56, // 63: psmith.v1.ConversationsService.CountContextTokens:input_type -> psmith.v1.CountContextTokensRequest
-	3,  // 64: psmith.v1.ConversationsService.CreateConversation:output_type -> psmith.v1.CreateConversationResponse
-	5,  // 65: psmith.v1.ConversationsService.ListConversations:output_type -> psmith.v1.ListConversationsResponse
-	7,  // 66: psmith.v1.ConversationsService.GetConversation:output_type -> psmith.v1.GetConversationResponse
-	9,  // 67: psmith.v1.ConversationsService.UpdateConversation:output_type -> psmith.v1.UpdateConversationResponse
-	11, // 68: psmith.v1.ConversationsService.DeleteConversation:output_type -> psmith.v1.DeleteConversationResponse
-	13, // 69: psmith.v1.ConversationsService.ArchiveConversation:output_type -> psmith.v1.ArchiveConversationResponse
-	15, // 70: psmith.v1.ConversationsService.UnarchiveConversation:output_type -> psmith.v1.UnarchiveConversationResponse
-	19, // 71: psmith.v1.ConversationsService.PinConversation:output_type -> psmith.v1.PinConversationResponse
-	17, // 72: psmith.v1.ConversationsService.GenerateConversationTitle:output_type -> psmith.v1.GenerateConversationTitleResponse
-	21, // 73: psmith.v1.ConversationsService.UnpinConversation:output_type -> psmith.v1.UnpinConversationResponse
-	23, // 74: psmith.v1.ConversationsService.ListContexts:output_type -> psmith.v1.ListContextsResponse
-	25, // 75: psmith.v1.ConversationsService.ActivateContext:output_type -> psmith.v1.ActivateContextResponse
-	27, // 76: psmith.v1.ConversationsService.SetCurrentLeaf:output_type -> psmith.v1.SetCurrentLeafResponse
-	29, // 77: psmith.v1.ConversationsService.UpdateContext:output_type -> psmith.v1.UpdateContextResponse
-	31, // 78: psmith.v1.ConversationsService.DeleteContext:output_type -> psmith.v1.DeleteContextResponse
-	42, // 79: psmith.v1.ConversationsService.GetConversationPlugins:output_type -> psmith.v1.GetConversationPluginsResponse
-	44, // 80: psmith.v1.ConversationsService.SetConversationPlugins:output_type -> psmith.v1.SetConversationPluginsResponse
-	59, // 81: psmith.v1.ConversationsService.GetPluginPanel:output_type -> psmith.v1.GetPluginPanelResponse
-	61, // 82: psmith.v1.ConversationsService.InvokePluginAction:output_type -> psmith.v1.InvokePluginActionResponse
-	46, // 83: psmith.v1.ConversationsService.ResolveConversationPipeline:output_type -> psmith.v1.ResolveConversationPipelineResponse
-	33, // 84: psmith.v1.ConversationsService.ListMessages:output_type -> psmith.v1.ListMessagesResponse
-	35, // 85: psmith.v1.ConversationsService.GetMessage:output_type -> psmith.v1.GetMessageResponse
-	37, // 86: psmith.v1.ConversationsService.EditMessage:output_type -> psmith.v1.EditMessageResponse
-	39, // 87: psmith.v1.ConversationsService.DeleteMessage:output_type -> psmith.v1.DeleteMessageResponse
-	49, // 88: psmith.v1.ConversationsService.PromoteCompactionToNewContext:output_type -> psmith.v1.PromoteCompactionToNewContextResponse
-	51, // 89: psmith.v1.ConversationsService.CreateContextManual:output_type -> psmith.v1.CreateContextManualResponse
-	53, // 90: psmith.v1.ConversationsService.SendMessage:output_type -> psmith.v1.SendMessageResponse
-	55, // 91: psmith.v1.ConversationsService.Compact:output_type -> psmith.v1.CompactResponse
-	57, // 92: psmith.v1.ConversationsService.CountContextTokens:output_type -> psmith.v1.CountContextTokensResponse
-	64, // [64:93] is the sub-list for method output_type
-	35, // [35:64] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	70, // 23: psmith.v1.PromoteCompactionToNewContextResponse.context:type_name -> psmith.v1.Context
+	73, // 24: psmith.v1.CreateContextManualRequest.mode:type_name -> psmith.v1.CompressionMode
+	70, // 25: psmith.v1.CreateContextManualResponse.context:type_name -> psmith.v1.Context
+	71, // 26: psmith.v1.CreateContextManualResponse.user_message:type_name -> psmith.v1.Message
+	74, // 27: psmith.v1.SendMessageRequest.call_settings:type_name -> psmith.v1.CallSettings
+	75, // 28: psmith.v1.SendMessageRequest.device_facts:type_name -> psmith.v1.DeviceFact
+	71, // 29: psmith.v1.SendMessageResponse.user_message:type_name -> psmith.v1.Message
+	76, // 30: psmith.v1.SendMessageResponse.stream_run:type_name -> psmith.v1.StreamRun
+	76, // 31: psmith.v1.CompactResponse.stream_run:type_name -> psmith.v1.StreamRun
+	62, // 32: psmith.v1.GetCostForecastResponse.forecast:type_name -> psmith.v1.CostForecast
+	2,  // 33: psmith.v1.CostForecast.threshold_source:type_name -> psmith.v1.CostThresholdSource
+	77, // 34: psmith.v1.CostForecast.cache_expires_at:type_name -> google.protobuf.Timestamp
+	3,  // 35: psmith.v1.CostForecast.cold_reason:type_name -> psmith.v1.CostColdReason
+	78, // 36: psmith.v1.GetPluginPanelResponse.fragments:type_name -> psmith.v1.UIFragment
+	67, // 37: psmith.v1.InvokePluginActionRequest.params:type_name -> psmith.v1.InvokePluginActionRequest.ParamsEntry
+	78, // 38: psmith.v1.InvokePluginActionResponse.fragments:type_name -> psmith.v1.UIFragment
+	4,  // 39: psmith.v1.ConversationsService.CreateConversation:input_type -> psmith.v1.CreateConversationRequest
+	6,  // 40: psmith.v1.ConversationsService.ListConversations:input_type -> psmith.v1.ListConversationsRequest
+	8,  // 41: psmith.v1.ConversationsService.GetConversation:input_type -> psmith.v1.GetConversationRequest
+	10, // 42: psmith.v1.ConversationsService.UpdateConversation:input_type -> psmith.v1.UpdateConversationRequest
+	12, // 43: psmith.v1.ConversationsService.DeleteConversation:input_type -> psmith.v1.DeleteConversationRequest
+	14, // 44: psmith.v1.ConversationsService.ArchiveConversation:input_type -> psmith.v1.ArchiveConversationRequest
+	16, // 45: psmith.v1.ConversationsService.UnarchiveConversation:input_type -> psmith.v1.UnarchiveConversationRequest
+	20, // 46: psmith.v1.ConversationsService.PinConversation:input_type -> psmith.v1.PinConversationRequest
+	18, // 47: psmith.v1.ConversationsService.GenerateConversationTitle:input_type -> psmith.v1.GenerateConversationTitleRequest
+	22, // 48: psmith.v1.ConversationsService.UnpinConversation:input_type -> psmith.v1.UnpinConversationRequest
+	24, // 49: psmith.v1.ConversationsService.ListContexts:input_type -> psmith.v1.ListContextsRequest
+	26, // 50: psmith.v1.ConversationsService.ActivateContext:input_type -> psmith.v1.ActivateContextRequest
+	28, // 51: psmith.v1.ConversationsService.SetCurrentLeaf:input_type -> psmith.v1.SetCurrentLeafRequest
+	30, // 52: psmith.v1.ConversationsService.UpdateContext:input_type -> psmith.v1.UpdateContextRequest
+	32, // 53: psmith.v1.ConversationsService.DeleteContext:input_type -> psmith.v1.DeleteContextRequest
+	43, // 54: psmith.v1.ConversationsService.GetConversationPlugins:input_type -> psmith.v1.GetConversationPluginsRequest
+	45, // 55: psmith.v1.ConversationsService.SetConversationPlugins:input_type -> psmith.v1.SetConversationPluginsRequest
+	63, // 56: psmith.v1.ConversationsService.GetPluginPanel:input_type -> psmith.v1.GetPluginPanelRequest
+	65, // 57: psmith.v1.ConversationsService.InvokePluginAction:input_type -> psmith.v1.InvokePluginActionRequest
+	47, // 58: psmith.v1.ConversationsService.ResolveConversationPipeline:input_type -> psmith.v1.ResolveConversationPipelineRequest
+	34, // 59: psmith.v1.ConversationsService.ListMessages:input_type -> psmith.v1.ListMessagesRequest
+	36, // 60: psmith.v1.ConversationsService.GetMessage:input_type -> psmith.v1.GetMessageRequest
+	38, // 61: psmith.v1.ConversationsService.EditMessage:input_type -> psmith.v1.EditMessageRequest
+	40, // 62: psmith.v1.ConversationsService.DeleteMessage:input_type -> psmith.v1.DeleteMessageRequest
+	50, // 63: psmith.v1.ConversationsService.PromoteCompactionToNewContext:input_type -> psmith.v1.PromoteCompactionToNewContextRequest
+	52, // 64: psmith.v1.ConversationsService.CreateContextManual:input_type -> psmith.v1.CreateContextManualRequest
+	54, // 65: psmith.v1.ConversationsService.SendMessage:input_type -> psmith.v1.SendMessageRequest
+	56, // 66: psmith.v1.ConversationsService.Compact:input_type -> psmith.v1.CompactRequest
+	58, // 67: psmith.v1.ConversationsService.CountContextTokens:input_type -> psmith.v1.CountContextTokensRequest
+	60, // 68: psmith.v1.ConversationsService.GetCostForecast:input_type -> psmith.v1.GetCostForecastRequest
+	5,  // 69: psmith.v1.ConversationsService.CreateConversation:output_type -> psmith.v1.CreateConversationResponse
+	7,  // 70: psmith.v1.ConversationsService.ListConversations:output_type -> psmith.v1.ListConversationsResponse
+	9,  // 71: psmith.v1.ConversationsService.GetConversation:output_type -> psmith.v1.GetConversationResponse
+	11, // 72: psmith.v1.ConversationsService.UpdateConversation:output_type -> psmith.v1.UpdateConversationResponse
+	13, // 73: psmith.v1.ConversationsService.DeleteConversation:output_type -> psmith.v1.DeleteConversationResponse
+	15, // 74: psmith.v1.ConversationsService.ArchiveConversation:output_type -> psmith.v1.ArchiveConversationResponse
+	17, // 75: psmith.v1.ConversationsService.UnarchiveConversation:output_type -> psmith.v1.UnarchiveConversationResponse
+	21, // 76: psmith.v1.ConversationsService.PinConversation:output_type -> psmith.v1.PinConversationResponse
+	19, // 77: psmith.v1.ConversationsService.GenerateConversationTitle:output_type -> psmith.v1.GenerateConversationTitleResponse
+	23, // 78: psmith.v1.ConversationsService.UnpinConversation:output_type -> psmith.v1.UnpinConversationResponse
+	25, // 79: psmith.v1.ConversationsService.ListContexts:output_type -> psmith.v1.ListContextsResponse
+	27, // 80: psmith.v1.ConversationsService.ActivateContext:output_type -> psmith.v1.ActivateContextResponse
+	29, // 81: psmith.v1.ConversationsService.SetCurrentLeaf:output_type -> psmith.v1.SetCurrentLeafResponse
+	31, // 82: psmith.v1.ConversationsService.UpdateContext:output_type -> psmith.v1.UpdateContextResponse
+	33, // 83: psmith.v1.ConversationsService.DeleteContext:output_type -> psmith.v1.DeleteContextResponse
+	44, // 84: psmith.v1.ConversationsService.GetConversationPlugins:output_type -> psmith.v1.GetConversationPluginsResponse
+	46, // 85: psmith.v1.ConversationsService.SetConversationPlugins:output_type -> psmith.v1.SetConversationPluginsResponse
+	64, // 86: psmith.v1.ConversationsService.GetPluginPanel:output_type -> psmith.v1.GetPluginPanelResponse
+	66, // 87: psmith.v1.ConversationsService.InvokePluginAction:output_type -> psmith.v1.InvokePluginActionResponse
+	48, // 88: psmith.v1.ConversationsService.ResolveConversationPipeline:output_type -> psmith.v1.ResolveConversationPipelineResponse
+	35, // 89: psmith.v1.ConversationsService.ListMessages:output_type -> psmith.v1.ListMessagesResponse
+	37, // 90: psmith.v1.ConversationsService.GetMessage:output_type -> psmith.v1.GetMessageResponse
+	39, // 91: psmith.v1.ConversationsService.EditMessage:output_type -> psmith.v1.EditMessageResponse
+	41, // 92: psmith.v1.ConversationsService.DeleteMessage:output_type -> psmith.v1.DeleteMessageResponse
+	51, // 93: psmith.v1.ConversationsService.PromoteCompactionToNewContext:output_type -> psmith.v1.PromoteCompactionToNewContextResponse
+	53, // 94: psmith.v1.ConversationsService.CreateContextManual:output_type -> psmith.v1.CreateContextManualResponse
+	55, // 95: psmith.v1.ConversationsService.SendMessage:output_type -> psmith.v1.SendMessageResponse
+	57, // 96: psmith.v1.ConversationsService.Compact:output_type -> psmith.v1.CompactResponse
+	59, // 97: psmith.v1.ConversationsService.CountContextTokens:output_type -> psmith.v1.CountContextTokensResponse
+	61, // 98: psmith.v1.ConversationsService.GetCostForecast:output_type -> psmith.v1.GetCostForecastResponse
+	69, // [69:99] is the sub-list for method output_type
+	39, // [39:69] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_psmith_v1_conversations_proto_init() }
@@ -3717,13 +4155,15 @@ func file_psmith_v1_conversations_proto_init() {
 	file_psmith_v1_conversations_proto_msgTypes[49].OneofWrappers = []any{}
 	file_psmith_v1_conversations_proto_msgTypes[50].OneofWrappers = []any{}
 	file_psmith_v1_conversations_proto_msgTypes[52].OneofWrappers = []any{}
+	file_psmith_v1_conversations_proto_msgTypes[56].OneofWrappers = []any{}
+	file_psmith_v1_conversations_proto_msgTypes[58].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psmith_v1_conversations_proto_rawDesc), len(file_psmith_v1_conversations_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   61,
+			NumEnums:      4,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

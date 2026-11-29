@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/auth"
+	"github.com/jdpedrie/psmith/server/costforecast"
 )
 
 // --- General ---
@@ -38,6 +40,11 @@ type generalState struct {
 	WarnCustom string
 	WarnError  string
 	Pw         *testVM
+	// A refused cost warning: the mode it was posted for, what was typed
+	// and why it was refused.
+	CostMode  string
+	CostValue string
+	CostError string
 }
 
 func (h *Handler) renderGeneral(w http.ResponseWriter, r *http.Request, status int, st generalState) {
@@ -56,6 +63,10 @@ func (h *Handler) renderGeneral(w http.ResponseWriter, r *http.Request, status i
 		if resp, err := h.prefs.GetPreferences(ctx, connect.NewRequest(&psmithv1.GetPreferencesRequest{})); err == nil {
 			g.WarnSel, g.WarnCustom = saWarnChoice(resp.Msg.GetPreferences().GetContextWarningTokens())
 		}
+	}
+	g.Cost = costGroupOf(h.costSettings(ctx))
+	if st.CostError != "" {
+		g.Cost.Mode, g.Cost.Value, g.Cost.Error = st.CostMode, st.CostValue, st.CostError
 	}
 	if st.Warn == "custom" {
 		g.WarnSel = "custom"
@@ -105,6 +116,107 @@ func (h *Handler) handleWarningSave(w http.ResponseWriter, r *http.Request) {
 		tokens = int32(n)
 	}
 	if _, err := h.prefs.UpdatePreferences(r.Context(), connect.NewRequest(&psmithv1.UpdatePreferencesRequest{ContextWarningTokens: &tokens})); err != nil {
+		http.Error(w, saErrMsg(err), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/settings/general", http.StatusSeeOther)
+}
+
+// costGroupVM is General's Cost warning group: how the threshold is derived
+// and the one value that mode uses.
+type costGroupVM struct {
+	Mode  string // "share" or "fixed"
+	Value string // "10%" or "$0.50", as the field shows it
+	Error string
+	// Example is what the share comes to on a $5 model ("$0.50"), for the
+	// helper text. Empty in fixed mode or while the field holds an error.
+	Example string
+	Share   string // the share in the helper text: "10%"
+}
+
+// costExamplePrice is the input price per million the helper text works its
+// example on.
+const costExamplePrice = 5.0
+
+func costGroupOf(s costforecast.ThresholdSettings) costGroupVM {
+	if s.Mode == costforecast.ModeFixed {
+		return costGroupVM{Mode: "fixed", Value: usdAmount(s.FixedUSD)}
+	}
+	share := saFloat(s.SharePercent) + "%"
+	return costGroupVM{Mode: "share", Value: share, Share: share, Example: usdAmount(s.SharePercent / 100 * costExamplePrice)}
+}
+
+// parseCostShare reads a share of the input price: "10", "10%", "2.5 %".
+// The bounds are the preferences service's: more than 0, at most 1,000.
+func parseCostShare(raw string) (float64, error) {
+	v := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(raw), "%"))
+	n, err := saParseFloat("The share", v)
+	if err != nil {
+		return 0, err
+	}
+	if n == nil {
+		return 0, errors.New("Enter a share, like 10%")
+	}
+	if math.IsNaN(*n) || *n <= 0 || *n > costforecast.MaxSharePercent {
+		return 0, errors.New("The share must be more than 0% and at most 1,000%")
+	}
+	return *n, nil
+}
+
+// parseCostAmount reads a dollar amount: "0.50", "$0.50", "$ 1,250". It must
+// be more than zero, as the preferences and models services require.
+func parseCostAmount(raw string) (float64, error) {
+	v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "$"))
+	n, err := saParseFloat("The amount", v)
+	if err != nil {
+		return 0, err
+	}
+	if n == nil {
+		return 0, errors.New("Enter an amount, like $0.50")
+	}
+	if math.IsNaN(*n) || math.IsInf(*n, 0) || *n <= 0 {
+		return 0, errors.New("The amount must be more than $0")
+	}
+	return *n, nil
+}
+
+// handleCostWarningSave stores the cost warning. The mode buttons post the
+// mode alone, which switches to that mode's stored value; the value field
+// posts its mode with it.
+func (h *Handler) handleCostWarningSave(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	req := &psmithv1.UpdatePreferencesRequest{}
+	mode := r.PostFormValue("mode")
+	switch mode {
+	case "share":
+		req.CostWarningMode = psmithv1.CostWarningMode_COST_WARNING_MODE_SHARE.Enum()
+	case "fixed":
+		req.CostWarningMode = psmithv1.CostWarningMode_COST_WARNING_MODE_FIXED.Enum()
+	default:
+		http.Error(w, "bad cost warning mode", http.StatusBadRequest)
+		return
+	}
+	if _, typed := r.PostForm["value"]; typed {
+		raw := r.PostFormValue("value")
+		var err error
+		var v float64
+		if mode == "share" {
+			if v, err = parseCostShare(raw); err == nil {
+				req.CostWarningSharePercent = &v
+			}
+		} else if v, err = parseCostAmount(raw); err == nil {
+			req.CostWarningFixedUsd = &v
+		}
+		if err != nil {
+			h.renderGeneral(w, r, http.StatusUnprocessableEntity, generalState{CostMode: mode, CostValue: raw, CostError: err.Error()})
+			return
+		}
+	}
+	if _, err := h.prefs.UpdatePreferences(r.Context(), connect.NewRequest(req)); err != nil {
+		if connect.CodeOf(err) == connect.CodeInvalidArgument {
+			h.renderGeneral(w, r, http.StatusUnprocessableEntity, generalState{CostMode: mode, CostValue: r.PostFormValue("value"), CostError: saErrMsg(err)})
+			return
+		}
 		http.Error(w, saErrMsg(err), http.StatusInternalServerError)
 		return
 	}

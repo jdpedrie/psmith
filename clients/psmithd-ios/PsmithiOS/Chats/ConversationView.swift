@@ -199,7 +199,7 @@ struct ConversationView: View {
 // MARK: - Screen
 
 /// The conversation screen: the system navigation bar with the title
-/// and the context gauge, the inverted transcript, and the composer's
+/// and the context meter, the inverted transcript, and the composer's
 /// slot, which a card takes over when something else needs an answer
 /// first.
 struct ConversationScreen: View {
@@ -212,6 +212,9 @@ struct ConversationScreen: View {
     var onStop: (() -> Void)?
     /// Tests show the follow pill without scrolling.
     var forceFollowPill = false
+    /// Tests stand in for the synced warning level, which only a server
+    /// can set on the preferences.
+    var warningLevelOverride: Int32?
     @Environment(AppModel.self) private var app
     @Environment(ConversationsModel.self) private var convos
     @Environment(\.theme) private var theme
@@ -357,6 +360,9 @@ struct ConversationScreen: View {
             destination(page)
         }
         .navigationDestination(isPresented: $showingSettings) { SettingsRoot() }
+        .onReceive(NotificationCenter.default.publisher(for: .psmithCostThresholdChanged)) { _ in
+            Task { await model.refreshCostForecast() }
+        }
         .toast(
             message: Binding(
                 get: { model.lastPromotedContextID == nil ? nil : "Switched to the new context" },
@@ -400,8 +406,8 @@ struct ConversationScreen: View {
                 .sharedBackgroundVisibility(.hidden)
             if !model.isDraft {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { ui.page = .info } label: { ContextGauge(fraction: contextFraction) }
-                        .accessibilityLabel(gaugeLabel)
+                    Button { ui.page = .info } label: { ContextMeterRing(meter: contextMeter) }
+                        .accessibilityLabel(ContextMeterRing.accessibilityLabel(contextMeter, warningLevel: warningLevel))
                 }
             }
         }
@@ -510,22 +516,12 @@ struct ConversationScreen: View {
         Task { await convos.rename(id: model.conversation.id, title: title) }
     }
 
-    private var contextFraction: Double? {
-        guard let t = model.contextTokens, let w = model.contextWindow, w > 0 else { return nil }
-        return Double(t) / Double(w)
-    }
+    /// The user's context warning level; 0 when none is set.
+    private var warningLevel: Int32 { warningLevelOverride ?? app.preferences.preferences.contextWarningTokens }
 
-    private var gaugeLabel: String {
-        if let f = contextFraction { return "Context \(Int((f * 100).rounded()))% full, conversation info" }
-        return "Conversation info"
-    }
+    private var contextMeter: ContextMeter { model.contextMeter(warningLevel: warningLevel) }
 
     // MARK: Composer slot
-
-    private var contextWarning: ContextWarning? {
-        guard !model.isDraft else { return nil }
-        return model.contextWarning(threshold: app.preferences.preferences.contextWarningTokens)
-    }
 
     @ViewBuilder
     private var bottomSlot: some View {
@@ -566,26 +562,6 @@ struct ConversationScreen: View {
             NoticeBanner(systemImage: "exclamationmark.triangle", text: "Compression failed: \(err)") { model.compactError = nil }
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if let warning = contextWarning, liveConversation.archivedAt == nil, model.pendingCompressionSummary == nil,
-           !model.isCompacting {
-            Button {
-                if !model.showingCompactView { ui.openCompress(model: model) }
-            } label: {
-                NoticeBanner(systemImage: "exclamationmark.triangle", text: warningText(warning))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isStreaming)
-            .accessibilityHint(model.showingCompactView ? "" : "Opens Compress")
-        }
-    }
-
-    private func warningText(_ w: ContextWarning) -> String {
-        if let window = model.contextWindow, window > 0 {
-            let pct = Int((Double(w.tokens) / Double(window) * 100).rounded())
-            return "This context is \(pct)% full. Replies get slower and dearer from here."
-        }
-        return "This context is \(ContextWarning.compact(w.tokens)) tokens. Replies get slower and dearer from here."
     }
 
     // MARK: Draft
