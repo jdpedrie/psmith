@@ -289,12 +289,17 @@ private struct ProfileEditor: View {
                 Text(parent == nil ? "Sent at the top of every request." : "Sent at the top of every request. Blank inherits \(inheritsName)'s.")
             }
             SKGroup("New conversations start with") {
-                SKRow("Prefilled message", detail: "Put in the composer, not sent until you send it.") {
-                    SKTextField(label: "Prefilled message", text: $prefill, placeholder: parent.map { "Inherits \($0.name)'s" } ?? "None", width: nil)
-                }
-                SKRow("Greeting", detail: "Shown as the assistant's first message. Not sent to the model.") {
-                    SKTextField(label: "Greeting", text: $greeting, placeholder: parent.map { "Inherits \($0.name)'s" } ?? "None", width: nil)
-                }
+                startField("Prefilled message", detail: "Put in the composer, not sent until you send it.", text: $prefill, lines: 5)
+                startField("Greeting", detail: "Shown as the assistant's first message. Not sent to the model.", text: $greeting, lines: 4)
+            }
+        }
+    }
+
+    private func startField(_ title: String, detail: String, text: Binding<String>, lines: Int) -> some View {
+        SKRawRow(vertical: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                SKLabel(title: title, detail: parent == nil ? detail : "\(detail) Blank inherits \(inheritsName)'s.")
+                SKTextArea(text: text, lines: lines, label: title, placeholder: parent.map { "Inherits \($0.name)'s" } ?? "None")
             }
         }
     }

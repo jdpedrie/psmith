@@ -76,21 +76,28 @@ func discoverPlanModels(ctx context.Context, d *Driver) ([]providers.Model, erro
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("chatgpt: list models: HTTP %d", resp.StatusCode)
 	}
+	// Not the /v1/models shape a key gets: plan listings are a `models`
+	// array keyed by slug, and the slug is what a send passes as the model.
 	var parsed struct {
-		Data []struct {
-			ID         string `json:"id"`
-			Visibility string `json:"visibility"`
-		} `json:"data"`
+		Models []struct {
+			Slug        string `json:"slug"`
+			DisplayName string `json:"display_name"`
+			Visibility  string `json:"visibility"`
+		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		return nil, fmt.Errorf("chatgpt: decode models: %w", err)
 	}
-	out := make([]providers.Model, 0, len(parsed.Data))
-	for _, m := range parsed.Data {
-		if m.Visibility != "" && m.Visibility != "list" {
+	out := make([]providers.Model, 0, len(parsed.Models))
+	for _, m := range parsed.Models {
+		if m.Slug == "" || (m.Visibility != "" && m.Visibility != "list") {
 			continue
 		}
-		out = append(out, providers.Model{ID: m.ID, DisplayName: m.ID})
+		name := m.DisplayName
+		if name == "" {
+			name = m.Slug
+		}
+		out = append(out, providers.Model{ID: m.Slug, DisplayName: name})
 	}
 	return out, nil
 }

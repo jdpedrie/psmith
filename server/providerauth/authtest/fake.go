@@ -136,10 +136,10 @@ func (f *Fake) models(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": []map[string]string{
-		{"id": "stand-in-large", "object": "model", "visibility": "list"},
-		{"id": "stand-in-small", "object": "model", "visibility": "list"},
-		{"id": "stand-in-hidden", "object": "model", "visibility": "hide"},
+	json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{
+		{"slug": "stand-in-large", "display_name": "Stand-in Large", "visibility": "list"},
+		{"slug": "stand-in-small", "display_name": "Stand-in Small", "visibility": "list"},
+		{"slug": "stand-in-hidden", "display_name": "Stand-in Hidden", "visibility": "hide"},
 	}})
 }
 

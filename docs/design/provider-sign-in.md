@@ -58,7 +58,7 @@ ChatGPT plan requests go to `POST /v1/responses` on the public API with a restri
 - No `temperature`, `top_p`, `max_output_tokens`, `truncation`, `metadata` or `user`.
 - No hosted tools. Function tools (Psmith's plugins) still work.
 - No Files API, so attachments go inline.
-- Model discovery asks the provider and keeps only models whose `visibility` is `list`. Every other catalog-backed provider lists from the models.dev catalog first; a plan can't, because the catalog offers every OpenAI model and the plan accepts a subset. The catalog still fills in metadata for the models the plan lists.
+- Model discovery asks the provider (`GET /v1/models` with the plan token) and keeps only models whose `visibility` is `list`. The answer is not the shape a key gets: it is a `models` array, each entry a `slug` (what a send passes as the model) and a `display_name`. Every other catalog-backed provider lists from the models.dev catalog first; a plan can't, because the catalog offers every OpenAI model and the plan accepts a subset. The catalog still fills in metadata for the models the plan lists.
 
 Plan requests ask for a reasoning summary like any other Responses request (`reasoning.summary: "auto"`). We have not confirmed that plan usage allows it. If it refuses, the driver retries once without the summary, as it does for an unverified organization; see [providers.md](providers.md).
 

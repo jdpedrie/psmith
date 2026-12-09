@@ -503,6 +503,8 @@ struct SettingsE2ETests {
         try await MacE2E.run { e in
             let beta = e.seed.beta
             let renamed = "Beta edited \(e.seed.tag)"
+            let prefill = "Set the scene in the server room.\n\nThen ask what I do."
+            let greeting = "Hello from the test.\nSecond line."
             await e.mountSettings(.profiles)
             await e.pressFirst(beta.name)
             await e.waitFor("Beta isn't open") { e.labeledField("Name")?.stringValue == beta.name }
@@ -517,7 +519,15 @@ struct SettingsE2ETests {
             await e.press("Prompt")
             await e.waitFor("no system message editor") { !e.textViews().isEmpty }
             if let editor = e.textViews().first { await e.typeInto(editor, "Answer in one line.") }
-            await e.fill("Greeting", "Hello from the test")
+            // Prefilled message and Greeting are text areas under the system
+            // message: they take as many lines as the user types.
+            await e.waitFor("the prompt tab should have three text areas") { e.textViews().count == 3 }
+            #expect(e.labeledField("Greeting") == nil && e.labeledField("Prefilled message") == nil, "neither is a one-line field")
+            let areas = e.textViews()
+            if areas.count == 3 {
+                await e.typeInto(areas[1], prefill)
+                await e.typeInto(areas[2], greeting)
+            }
             await e.press("Model")
             await e.press("Model: Model One")
             await e.press(containing: "Model Two")
@@ -526,7 +536,7 @@ struct SettingsE2ETests {
             await e.press("Save")
             await e.eventually("the edits never reached the server") {
                 let (p, _) = try await e.app.client.profiles.get(id: beta.id)
-                return p.name == renamed && p.systemMessage == "Answer in one line." && p.welcomeMessage == "Hello from the test"
+                return p.name == renamed && p.systemMessage == "Answer in one line." && p.welcomeMessage == greeting && p.defaultUserMessage == prefill
                     && p.defaultSettings?.defaultModelID == "model-two"
             }
             await e.waitForNoLabel("Discard")

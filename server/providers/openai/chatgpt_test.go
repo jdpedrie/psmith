@@ -125,10 +125,10 @@ func TestPlanUsage_DiscoveryKeepsOnlyListedModels(t *testing.T) {
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth = r.Header.Get("Authorization")
-		w.Write([]byte(`{"data":[
-			{"id":"gpt-plan","visibility":"list"},
-			{"id":"gpt-hidden","visibility":"hide"},
-			{"id":"gpt-unmarked"}
+		w.Write([]byte(`{"models":[
+			{"slug":"gpt-plan","display_name":"GPT Plan","visibility":"list"},
+			{"slug":"gpt-hidden","display_name":"Hidden","visibility":"hide"},
+			{"slug":"gpt-unmarked"}
 		]}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -136,12 +136,12 @@ func TestPlanUsage_DiscoveryKeepsOnlyListedModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverModels: %v", err)
 	}
-	var ids []string
+	var got []string
 	for _, m := range models {
-		ids = append(ids, m.ID)
+		got = append(got, m.ID+"="+m.DisplayName)
 	}
-	if strings.Join(ids, ",") != "gpt-plan,gpt-unmarked" {
-		t.Errorf("models = %v, want the listed and the unmarked", ids)
+	if strings.Join(got, ",") != "gpt-plan=GPT Plan,gpt-unmarked=gpt-unmarked" {
+		t.Errorf("models = %v, want the listed and the unmarked, named by display_name or else slug", got)
 	}
 	if auth != "Bearer access-token" {
 		t.Errorf("Authorization = %q", auth)

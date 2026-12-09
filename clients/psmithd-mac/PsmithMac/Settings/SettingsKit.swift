@@ -458,6 +458,9 @@ struct SKTextArea: View {
     @Binding var text: String
     var lines: Int = 4
     var mono = false
+    var label: String?
+    /// Shown while the text is empty.
+    var placeholder: String?
 
     var body: some View {
         TextEditor(text: $text)
@@ -467,8 +470,27 @@ struct SKTextArea: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
             .frame(height: CGFloat(lines) * 19 + 14)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty, let placeholder {
+                    // 9 = the 4 above plus the text view's own 5 of line padding.
+                    Text(placeholder)
+                        .sk(mono ? 12 : 13, SK.tertiary, mono: mono)
+                        .padding(.leading, 9)
+                        .padding(.top, 4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .background(RoundedRectangle(cornerRadius: 6).fill(SK.fieldFill))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(SK.fieldRing, lineWidth: 0.5))
+            .skAccessibilityLabel(label)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func skAccessibilityLabel(_ label: String?) -> some View {
+        if let label { accessibilityLabel(label) } else { self }
     }
 }
 
