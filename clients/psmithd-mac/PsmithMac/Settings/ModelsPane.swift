@@ -83,7 +83,7 @@ struct ModelsPane: View {
     }
 
     static func logoSlug(_ p: PsmithUserModelProvider) -> String? {
-        ProviderLogo.slug(type: p.type, presetID: p.presetID)
+        ProviderLogo.slug(for: p)
     }
 
     static func driverLabel(_ type: String) -> String {
@@ -534,7 +534,7 @@ private struct ModelsTab: View {
                 }
             }, {
                 VStack(alignment: .leading, spacing: 0) {
-                    MKModelLabel(name: r.name, slug: ProviderLogo.slug(type: provider.type, presetID: provider.presetID),
+                    MKModelLabel(name: r.name, slug: ProviderLogo.slug(for: provider),
                                  color: on ? SK.text : SK.secondary, weight: .semibold)
                         .frame(height: 13 * 1.19)
                     Text(subtitle(r)).sk(11.5, SK.tertiary).skOneLine(11.5)
@@ -957,6 +957,10 @@ private struct ModelPage: View {
 
     private func seed() {
         guard let m = existing else { return }
+        seed(from: m)
+    }
+
+    private func seed(from m: PsmithUserModel) {
         name = m.displayName
         modelID = m.modelID
         context = m.contextWindow.map { $0.formatted() } ?? ""
@@ -1066,7 +1070,9 @@ private struct ModelPage: View {
         do {
             let result = try await model.refreshModelMetadata(providerID: provider.id, modelID: m.modelID)
             refreshNote = result.refreshed ? "Updated." : "Already current."
-            if result.refreshed { seed() }
+            // From the answer: `existing` is still the row this view was
+            // built with, the one the refresh just replaced.
+            if result.refreshed { seed(from: result.model) }
         } catch {
             refreshNote = PsmithError.display(error)
         }

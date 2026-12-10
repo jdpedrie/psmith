@@ -17,7 +17,7 @@ struct SettingsUsage: View {
     @State private var customUntil: Date = Date()
 
     var body: some View {
-        SettingsUsageScreen(rows: rows, grandTotal: grandTotal, loading: loading, errorText: errorText,
+        SettingsUsageScreen(rows: rows, providers: app.providers.providers, grandTotal: grandTotal, loading: loading, errorText: errorText,
                             range: $range, customSince: $customSince, customUntil: $customUntil)
             .refreshable { await reload() }
             // Keyed on the window: a change cancels the in-flight fetch, so
@@ -76,6 +76,8 @@ enum CostRangeOption: String, CaseIterable, Identifiable, Hashable {
 
 struct SettingsUsageScreen: View {
     let rows: [PsmithProviderCost]
+    /// The configured providers, for each row's mark.
+    var providers: [PsmithUserModelProvider] = []
     let grandTotal: Double
     let loading: Bool
     let errorText: String?
@@ -131,13 +133,18 @@ struct SettingsUsageScreen: View {
         }
     }
 
+    /// A cost row carries the driver type but no config, so the preset
+    /// comes from the provider when it is still configured. A deleted
+    /// provider keeps its native driver's mark and otherwise its letter.
+    static func logoSlug(_ row: PsmithProviderCost, providers: [PsmithUserModelProvider]) -> String? {
+        if let provider = providers.first(where: { $0.id == row.providerID }) { return ProviderLogo.slug(for: provider) }
+        return ProviderLogo.slug(type: row.providerType, presetID: nil)
+    }
+
     private func providerRow(_ row: PsmithProviderCost) -> some View {
         IKSRow(vertical: 7.25) {
-            Text(String(row.providerLabel.prefix(1)).uppercased())
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(IK.strong)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 9).fill(IK.wash(0.08)))
+            IKProviderTile(slug: Self.logoSlug(row, providers: providers),
+                           letter: String(row.providerLabel.prefix(1)).uppercased())
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.providerLabel)
                 Text(subtitle(row)).font(.system(size: 12.5)).foregroundStyle(IK.secondary).monospacedDigit()

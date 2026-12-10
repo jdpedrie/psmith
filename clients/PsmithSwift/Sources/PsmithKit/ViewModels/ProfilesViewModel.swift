@@ -55,10 +55,10 @@ public final class ProfilesViewModel {
     /// to pick the right CallSettings extension block (anthropic / openai /
     /// google) based on the profile's default model.
     public var providerTypes: [String: String] = [:]
-    /// openai-compatible preset id keyed by provider ID — used by the
-    /// profile form's model picker to render the right provider logo on
-    /// each section header. Empty for native drivers and pre-preset
-    /// custom configs.
+    /// The preset each openai-compatible provider is drawn as
+    /// (`PsmithUserModelProvider.markPresetID`), keyed by provider ID.
+    /// Feeds `ProviderLogo.slug(type:presetID:)`. No entry for native
+    /// drivers and custom endpoints nobody recognises.
     public var providerPresetIDs: [String: String] = [:]
     /// Provider-level default CallSettings keyed by provider ID —
     /// bottom layer of the resolution chain. Feeds the profile
@@ -186,7 +186,7 @@ public final class ProfilesViewModel {
             providerLabels = labels
             providerTypes = types
             providerPresetIDs = Dictionary(uniqueKeysWithValues:
-                providers.compactMap { p in p.presetID.map { (p.id, $0) } }
+                providers.compactMap { p in p.markPresetID.map { (p.id, $0) } }
             )
             providerDefaultSettings = Dictionary(uniqueKeysWithValues:
                 providers.compactMap { p in p.defaultSettings.map { (p.id, $0) } }

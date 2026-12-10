@@ -55,9 +55,22 @@ final class SettingsProbeTests: XCTestCase {
 
     func testUsage() {
         shoot("SettingsUsage") {
-            SettingsUsageScreen(rows: SettingsBoard.costs, grandTotal: 41.20, loading: false, errorText: nil,
+            SettingsUsageScreen(rows: SettingsBoard.costs, providers: SettingsBoard.costProviders, grandTotal: 41.20,
+                                loading: false, errorText: nil,
                                 range: .constant(.month), customSince: .constant(.now), customUntil: .constant(.now))
         }
+    }
+
+    /// A cost row has no config of its own: the mark comes from the
+    /// configured provider, here an OpenAI saved without a preset id, and
+    /// an endpoint nobody recognises keeps its letter.
+    func testUsageRowsWearTheirProvidersMark() {
+        let slugs = SettingsBoard.costs.map { SettingsUsageScreen.logoSlug($0, providers: SettingsBoard.costProviders) }
+        XCTAssertEqual(slugs, ["anthropic", "openai", "google", nil])
+        XCTAssertTrue(slugs.compactMap { $0 }.allSatisfy { ProviderLogo.hasMark($0) })
+        // A provider deleted since: a native driver still has its mark.
+        XCTAssertEqual(SettingsBoard.costs.map { SettingsUsageScreen.logoSlug($0, providers: []) },
+                       ["anthropic", nil, "google", nil])
     }
 
     func testProfilesList() {

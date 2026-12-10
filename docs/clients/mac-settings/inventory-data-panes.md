@@ -39,7 +39,9 @@ Cross-pane deep link: a `ProfileCard`'s gear button (in the profile parent picke
 | `id` | uuid |
 | `type` | driver: `anthropic`, `google`, `openai-compatible` (server also has `claudecode`, `codex` drivers; the Mac Add form can't create them) |
 | `label` | display name |
-| `presetID` | for openai-compatible presets (e.g. `groq`, `openrouter`); doubles as logo slug |
+| `presetID` | for openai-compatible presets (e.g. `groq`, `openrouter`) |
+| `catalogProviderID` | `catalog_provider_id` from the config: the models.dev provider that describes its models |
+| `markPresetID` | the preset it is drawn as: `presetID`, or for a provider saved without one, the preset its `baseURL` host or its catalog id belongs to. `ProviderLogo.slug(for:)` turns it into the logo slug |
 | `baseURL` | only for openai-compatible; read back for the edit form |
 | `defaultSettings` | `PsmithCallSettings?`, bottom layer of the call-settings chain |
 | `createdAt`, `updatedAt` | not displayed |
@@ -71,7 +73,7 @@ Load: on first `load()` providers are fetched (cache fallback on failure, error 
 ### 1.3 List column
 
 Section header "Providers".
-- One row per provider: provider logo 16pt (slug: `anthropic`/`google` by type, `presetID` for openai-compatible, generic globe for custom), label (1 line), right-aligned 7pt status dot: green "Configured", orange "The last test failed" (when the last in-memory test result failed). Status is per-session memory only.
+- One row per provider: provider logo 16pt (`ProviderLogo.slug(for:)`: `anthropic`/`google` by type, the harness drivers wear their vendor's mark, `markPresetID` for openai-compatible, generic globe for an endpoint nobody recognises), label (1 line), right-aligned 7pt status dot: green "Configured", orange "The last test failed" (when the last in-memory test result failed). Status is per-session memory only.
 - Spinner row while loading with no providers.
 - **"Add provider…" row is a Menu** (dashed-square label): items = each *unconfigured* template by name, divider, "Custom OpenAI-compatible…". Disabled while `detailMode == .adding`.
   - Unconfigured rule: openai-compatible templates hidden once a provider with that `presetID` exists; native templates (anthropic, google) hidden once a provider of that driver type with no presetID exists.

@@ -351,7 +351,7 @@ private struct ServerPage: View {
                         SKRawRow(vertical: 8, horizontal: 8) {
                             SKConfirmStrip(question: "Delete \(server.name)?", detail: "Profiles keep the attachment, and it stops doing anything.",
                                            confirmLabel: "Delete Server", onCancel: { confirmingDelete = false },
-                                           onConfirm: { confirmingDelete = false; Task { _ = await model.delete(id: server.id) } })
+                                           onConfirm: { confirmingDelete = false; Task { if await model.delete(id: server.id) { model.selectedID = model.servers.first?.id } } })
                         }
                     } else {
                         SKRow("Delete server", detail: "Profiles keep the attachment, and it stops doing anything.") {

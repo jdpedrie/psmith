@@ -73,6 +73,58 @@ func PresetByID(id PresetID) Preset {
 	return Preset{ID: PresetCustom}
 }
 
+// InferPreset names the preset a config without a usable preset_id plainly
+// belongs to, from its endpoint and then its catalog id, or PresetCustom
+// when neither says. It decides only what a client draws (the provider's
+// mark); the driver never loads quirks from a guess.
+//
+// The endpoint outranks the catalog id: a proxy may borrow another
+// provider's catalog for model metadata. ChatGPT is never inferred, because
+// it shares OpenAI's endpoint and only a sign-in creates one.
+func InferPreset(catalogProviderID, baseURL string) PresetID {
+	if u, err := url.Parse(strings.TrimSpace(baseURL)); err == nil && u.Hostname() != "" {
+		host := strings.ToLower(u.Hostname())
+		for suffix, id := range presetHosts {
+			if host == suffix || strings.HasSuffix(host, "."+suffix) {
+				return id
+			}
+		}
+		if u.Port() == "11434" {
+			return PresetOllama
+		}
+	}
+	id := PresetID(strings.ToLower(strings.TrimSpace(catalogProviderID)))
+	if alias, ok := catalogAliases[id]; ok {
+		return alias
+	}
+	if _, ok := presets[id]; ok && id != PresetChatGPT {
+		return id
+	}
+	return PresetCustom
+}
+
+// presetHosts maps a registrable host to its preset. A subdomain matches
+// too (dashscope-intl.aliyuncs.com, api.groq.com).
+var presetHosts = map[string]PresetID{
+	"openai.com":    PresetOpenAI,
+	"x.ai":          PresetXAI,
+	"deepseek.com":  PresetDeepSeek,
+	"groq.com":      PresetGroq,
+	"openrouter.ai": PresetOpenRouter,
+	"mistral.ai":    PresetMistral,
+	"together.ai":   PresetTogether,
+	"together.xyz":  PresetTogether,
+	"cerebras.ai":   PresetCerebras,
+	"aliyuncs.com":  PresetQwen,
+	"perplexity.ai": PresetPerplexity,
+}
+
+// catalogAliases are models.dev provider ids that differ from our preset id.
+var catalogAliases = map[PresetID]PresetID{
+	"togetherai": PresetTogether,
+	"alibaba":    PresetQwen,
+}
+
 // AllPresets returns every registered preset, in stable order, for the UI
 // "Add provider" picker. The Custom preset is intentionally omitted — the
 // UI surfaces it as a separate "Custom (OpenAI-compatible)" option.

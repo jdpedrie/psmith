@@ -225,10 +225,17 @@ public struct OnboardingView: View {
     }
 
     private var credentialsValid: Bool {
+        Self.credentialsValid(
+            label: label, apiKey: apiKey, baseURL: baseURL, driverType: selectedTemplate?.driverType)
+    }
+
+    /// A label and a key always; a base URL too for an
+    /// openai-compatible provider, which has no default host.
+    static func credentialsValid(label: String, apiKey: String, baseURL: String, driverType: String?) -> Bool {
         let trimmedLabel = label.trimmingCharacters(in: .whitespaces)
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespaces)
         if trimmedLabel.isEmpty || trimmedKey.isEmpty { return false }
-        if let tmpl = selectedTemplate, tmpl.driverType == "openai-compatible" {
+        if driverType == "openai-compatible" {
             if baseURL.trimmingCharacters(in: .whitespaces).isEmpty { return false }
         }
         return true

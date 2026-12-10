@@ -79,7 +79,7 @@ struct ModelsSettingsScreen: View {
     private func providerRow(_ p: PsmithUserModelProvider) -> some View {
         let status = ModelsProviderStatus(p, app.providers.providerTestStatus[p.id])
         return HStack(spacing: 12) {
-            IKProviderTile(slug: ProviderLogo.slug(type: p.type, presetID: p.presetID), letter: String(p.label.prefix(1)).uppercased())
+            IKProviderTile(slug: ProviderLogo.slug(for: p), letter: String(p.label.prefix(1)).uppercased())
             VStack(alignment: .leading, spacing: 0) {
                 Text(p.label).font(.system(size: 16, weight: .semibold)).foregroundStyle(IK.text)
                 HStack(spacing: 6) {
@@ -335,7 +335,7 @@ struct ModelsProviderKeyScreen: View {
                     ProviderKeySignIn(name: name, kind: signInKind, preview: signInPreview, onSignedIn: onSignedIn)
                 } else {
                     HStack(spacing: 12) {
-                        IKProviderTile(slug: template?.logoSlug ?? editing.flatMap { ProviderLogo.slug(type: $0.type, presetID: $0.presetID) },
+                        IKProviderTile(slug: template?.logoSlug ?? editing.flatMap { ProviderLogo.slug(for: $0) },
                                        letter: template == nil && editing == nil ? "+" : String(name.prefix(1)).uppercased(), size: 44)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).font(.system(size: 17, weight: .semibold)).foregroundStyle(IK.text)

@@ -899,7 +899,7 @@ struct HeaderMessageStrip: View {
     /// opens with a heading reads like a sentence.
     private var previewLine: String {
         let raw = message.displayContent ?? message.content
-        guard let first = raw.split(whereSeparator: \.isNewline).first else { return raw }
+        guard let first = raw.split(whereSeparator: \.isNewline).first else { return "(empty)" }
         var s = String(first).trimmingCharacters(in: .whitespaces)
         for leader in ["# ", "## ", "### ", "- ", "* ", "> "] where s.hasPrefix(leader) {
             s = String(s.dropFirst(leader.count))

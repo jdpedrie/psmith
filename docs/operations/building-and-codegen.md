@@ -102,4 +102,6 @@ make ios-app-run      # xcodegen, build, install, launch on the simulator
 
 The iOS Xcode project is generated; `clients/psmithd-ios/project.yml` is the source of truth, not the `.xcodeproj`. The provider-logo SVGs are converted to PNGs during the iOS build because iOS cannot decode raw SVG bytes from arbitrary file URLs.
 
+A provider logo lives in three places. The SVG in `clients/PsmithSwift/Sources/PsmithUI/Resources/Logos/` is the source and what the Mac app draws. `make logos-png` writes the PNG beside it for iOS. `make logos-web` copies the SVG into `server/web/assets/logos/`, because the server binary embeds only files under its own package. Adding a provider preset means adding its SVG and running both targets. `TestEveryKnownProviderHasAMarkOnEveryClient` in `server/web` fails when a slug the server hands out is missing any of the three, or when the web copy differs from the source.
+
 For the iOS app specifically (prerequisites, the simulator loop, running on a physical device, signing, and troubleshooting) see [../clients/building-ios.md](../clients/building-ios.md).

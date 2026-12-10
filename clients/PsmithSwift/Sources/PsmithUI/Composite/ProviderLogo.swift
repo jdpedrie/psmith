@@ -1,4 +1,5 @@
 import SwiftUI
+import PsmithKit
 
 #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 import AppKit
@@ -56,17 +57,31 @@ public struct ProviderLogo: View {
         }
     }
 
-    /// The logo slug for a configured provider. Only templates carry a
-    /// slug on the wire; a configured provider has its driver type and,
-    /// for openai-compatible ones, the preset it was made from. Preset ids
-    /// double as slugs except ChatGPT, which wears OpenAI's mark.
+    /// The logo slug for a configured provider: the one lookup every
+    /// surface on both apps goes through. Only templates carry a slug on
+    /// the wire; a configured provider has its driver type and, for
+    /// openai-compatible ones, a preset. The harness drivers wear their
+    /// vendor's mark. Preset ids double as slugs except ChatGPT, which
+    /// wears OpenAI's, and Qwen, whose only mark is the color one.
     public static func slug(type: String?, presetID: String?) -> String? {
         switch type {
-        case "anthropic": return "anthropic"
+        case "anthropic", "claude-code-subprocess": return "anthropic"
         case "google": return "google"
-        case "openai-compatible": return presetID == "chatgpt" ? "openai" : presetID
+        case "codex-app-server": return "openai"
+        case "openai-compatible":
+            switch presetID {
+            case "chatgpt": return "openai"
+            case "qwen": return "qwen-color"
+            default: return presetID
+            }
         default: return nil
         }
+    }
+
+    /// The logo slug for a configured provider, including one saved
+    /// without a preset id whose endpoint or catalog id says whose it is.
+    public static func slug(for provider: PsmithUserModelProvider) -> String? {
+        slug(type: provider.type, presetID: provider.markPresetID)
     }
 
     /// True when a bundled mark exists for the slug.

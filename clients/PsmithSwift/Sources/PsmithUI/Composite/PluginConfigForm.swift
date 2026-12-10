@@ -88,7 +88,7 @@ public struct PluginConfigForm: View {
     /// Stable grouping: empty-category fields first (rendered ungrouped),
     /// then each named category in the order it first appears so a
     /// plugin's catalog ordering carries through to the rendered form.
-    private func groupedFields() -> [(String, [PsmithConfigField])] {
+    func groupedFields() -> [(String, [PsmithConfigField])] {
         var order: [String] = []
         var seen = Set<String>()
         var buckets: [String: [PsmithConfigField]] = [:]
@@ -217,7 +217,7 @@ public struct PluginConfigForm: View {
         )
     }
 
-    private func pickerSelection(for field: PsmithConfigField) -> (providerID: String, modelID: String)? {
+    func pickerSelection(for field: PsmithConfigField) -> (providerID: String, modelID: String)? {
         if let dict = config[field.name] as? [String: Any],
            let pid = dict["provider_id"] as? String,
            let mid = dict["model_id"] as? String,
@@ -230,7 +230,13 @@ public struct PluginConfigForm: View {
     // MARK: number
 
     private func numberField(_ field: PsmithConfigField) -> some View {
-        let binding = Binding<String>(
+        TextField("", text: numberBinding(field))
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: 200)
+    }
+
+    func numberBinding(_ field: PsmithConfigField) -> Binding<String> {
+        Binding<String>(
             get: {
                 if let v = config[field.name] {
                     if let d = v as? Double { return formatNumber(d) }
@@ -255,12 +261,9 @@ public struct PluginConfigForm: View {
                 }
             }
         )
-        return TextField("", text: binding)
-            .textFieldStyle(.roundedBorder)
-            .frame(maxWidth: 200)
     }
 
-    private func formatNumber(_ d: Double) -> String {
+    func formatNumber(_ d: Double) -> String {
         if d.rounded() == d, abs(d) < Double(Int.max) { return String(Int(d)) }
         return String(d)
     }
@@ -268,7 +271,13 @@ public struct PluginConfigForm: View {
     // MARK: text
 
     private func textField(_ field: PsmithConfigField) -> some View {
-        let binding = Binding<String>(
+        TextField("", text: textBinding(field))
+            .textFieldStyle(.roundedBorder)
+    }
+
+    /// Shared by the text and textarea controls.
+    func textBinding(_ field: PsmithConfigField) -> Binding<String> {
+        Binding<String>(
             get: {
                 if let s = config[field.name] as? String { return s }
                 return decodeDefaultString(field) ?? ""
@@ -277,23 +286,12 @@ public struct PluginConfigForm: View {
                 config[field.name] = newValue
             }
         )
-        return TextField("", text: binding)
-            .textFieldStyle(.roundedBorder)
     }
 
     // MARK: textarea
 
     private func textareaField(_ field: PsmithConfigField) -> some View {
-        let binding = Binding<String>(
-            get: {
-                if let s = config[field.name] as? String { return s }
-                return decodeDefaultString(field) ?? ""
-            },
-            set: { newValue in
-                config[field.name] = newValue
-            }
-        )
-        return TextEditor(text: binding)
+        TextEditor(text: textBinding(field))
             .scaledFont(.callout)
             .scrollContentBackground(.hidden)
             .padding(8)
@@ -306,29 +304,26 @@ public struct PluginConfigForm: View {
     // MARK: boolean
 
     private func booleanField(_ field: PsmithConfigField) -> some View {
-        let binding = Binding<Bool>(
+        Toggle("", isOn: booleanBinding(field))
+            .labelsHidden()
+            .toggleStyle(.switch)
+    }
+
+    func booleanBinding(_ field: PsmithConfigField) -> Binding<Bool> {
+        Binding<Bool>(
             get: {
                 if let b = config[field.name] as? Bool { return b }
                 return decodeDefaultBool(field) ?? false
             },
             set: { config[field.name] = $0 }
         )
-        return Toggle("", isOn: binding)
-            .labelsHidden()
-            .toggleStyle(.switch)
     }
 
     // MARK: select
 
     @ViewBuilder
     private func selectField(_ field: PsmithConfigField) -> some View {
-        let binding = Binding<String>(
-            get: {
-                if let s = config[field.name] as? String { return s }
-                return decodeDefaultString(field) ?? (field.options.first?.value ?? "")
-            },
-            set: { config[field.name] = $0 }
-        )
+        let binding = selectBinding(field)
         // Always use the popover-button style so SELECT and
         // MODEL_PICKER triggers look the same. (Earlier the form
         // forked into a native Picker(.menu) for >4 options to
@@ -338,9 +333,19 @@ public struct PluginConfigForm: View {
         SelectFieldPopover(field: field, selection: binding)
     }
 
+    func selectBinding(_ field: PsmithConfigField) -> Binding<String> {
+        Binding<String>(
+            get: {
+                if let s = config[field.name] as? String { return s }
+                return decodeDefaultString(field) ?? (field.options.first?.value ?? "")
+            },
+            set: { config[field.name] = $0 }
+        )
+    }
+
     // MARK: defaults decoding
 
-    private func decodeDefaultString(_ field: PsmithConfigField) -> String? {
+    func decodeDefaultString(_ field: PsmithConfigField) -> String? {
         guard !field.defaultJSON.isEmpty,
               let data = field.defaultJSON.data(using: .utf8) else { return nil }
         if let s = try? JSONDecoder().decode(String.self, from: data) { return s }
@@ -353,7 +358,7 @@ public struct PluginConfigForm: View {
         return nil
     }
 
-    private func decodeDefaultBool(_ field: PsmithConfigField) -> Bool? {
+    func decodeDefaultBool(_ field: PsmithConfigField) -> Bool? {
         guard !field.defaultJSON.isEmpty,
               let data = field.defaultJSON.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(Bool.self, from: data)
@@ -378,30 +383,15 @@ private struct ModelPickerFieldControl: View {
     @State private var shown = false
 
     private var matchingModels: [PsmithUserModel] {
-        guard let f = field.modelPickerFilter else { return allModels }
-        return allModels.filter { m in
-            // Each filter flag is "must be true on the model";
-            // unset flag = no constraint. Models without
-            // capability metadata fall through (treated as "we
-            // don't know" → not surfaced when a constraint is on).
-            let caps = m.capabilities
-            if f.requiresStreaming       && !(caps?.streaming       ?? false) { return false }
-            if f.requiresThinking        && !(caps?.thinking        ?? false) { return false }
-            if f.requiresToolUse         && !(caps?.toolUse         ?? false) { return false }
-            if f.requiresVision          && !(caps?.vision          ?? false) { return false }
-            if f.requiresPromptCaching   && !(caps?.promptCaching   ?? false) { return false }
-            if f.requiresGeneratesImages && !(caps?.generatesImages ?? false) { return false }
-            return true
-        }
+        modelPickerMatches(allModels, filter: field.modelPickerFilter)
     }
 
     private var currentLabel: String {
-        if let cur = current,
-           let m = allModels.first(where: { $0.providerID == cur.providerID && $0.modelID == cur.modelID }) {
-            return m.displayName
-        }
-        if let cur = current { return cur.modelID }
-        return "(choose model)"
+        modelPickerCurrentLabel(current, in: allModels)
+    }
+
+    private var emptyHint: String {
+        modelPickerEmptyHint(filter: field.modelPickerFilter)
     }
 
     var body: some View {
@@ -442,13 +432,47 @@ private struct ModelPickerFieldControl: View {
             }
         }
     }
+}
 
-    private var emptyHint: String {
-        if let f = field.modelPickerFilter, f.requiresGeneratesImages {
-            return "No image-generating models configured. Add one under Providers (e.g. OpenAI gpt-image-1, Google gemini-2.5-flash-image-preview)."
-        }
-        return "No models configured. Add one under Providers."
+/// The models a `.modelPicker` field offers. Each filter flag is "must
+/// be true on the model"; an unset flag is no constraint. A model with
+/// no capability metadata is unknown, so it isn't offered once any
+/// constraint is on.
+func modelPickerMatches(_ allModels: [PsmithUserModel], filter: PsmithModelPickerFilter?) -> [PsmithUserModel] {
+    guard let f = filter else { return allModels }
+    return allModels.filter { m in
+        let caps = m.capabilities
+        if f.requiresStreaming       && !(caps?.streaming       ?? false) { return false }
+        if f.requiresThinking        && !(caps?.thinking        ?? false) { return false }
+        if f.requiresToolUse         && !(caps?.toolUse         ?? false) { return false }
+        if f.requiresVision          && !(caps?.vision          ?? false) { return false }
+        if f.requiresPromptCaching   && !(caps?.promptCaching   ?? false) { return false }
+        if f.requiresGeneratesImages && !(caps?.generatesImages ?? false) { return false }
+        return true
     }
+}
+
+func modelPickerCurrentLabel(_ current: (providerID: String, modelID: String)?, in allModels: [PsmithUserModel]) -> String {
+    if let cur = current,
+       let m = allModels.first(where: { $0.providerID == cur.providerID && $0.modelID == cur.modelID }) {
+        return m.displayName
+    }
+    if let cur = current { return cur.modelID }
+    return "(choose model)"
+}
+
+func modelPickerEmptyHint(filter: PsmithModelPickerFilter?) -> String {
+    if let f = filter, f.requiresGeneratesImages {
+        return "No image-generating models configured. Add one under Providers (e.g. OpenAI gpt-image-1, Google gemini-2.5-flash-image-preview)."
+    }
+    return "No models configured. Add one under Providers."
+}
+
+func selectFieldLabel(_ field: PsmithConfigField, selection: String) -> String {
+    if let opt = field.options.first(where: { $0.value == selection }) {
+        return opt.label.isEmpty ? opt.value : opt.label
+    }
+    return selection.isEmpty ? "(choose)" : selection
 }
 
 /// Sheet content wrapping the shared `ModelPickerList` — same
@@ -526,10 +550,7 @@ private struct SelectFieldPopover: View {
     @State private var shown = false
 
     private var currentLabel: String {
-        if let opt = field.options.first(where: { $0.value == selection }) {
-            return opt.label.isEmpty ? opt.value : opt.label
-        }
-        return selection.isEmpty ? "(choose)" : selection
+        selectFieldLabel(field, selection: selection)
     }
 
     var body: some View {

@@ -145,6 +145,10 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
     /// "custom" configs without a preset id. Used by the UI to render
     /// the right provider logo and a friendly display name.
     public let presetID: String?
+    /// `catalog_provider_id` from the driver config blob: the models.dev
+    /// provider whose metadata describes this provider's models. Nil when
+    /// the config names none.
+    public let catalogProviderID: String?
     /// Set when the provider was connected by signing in. Its tokens
     /// stay on the server; this is only what Settings shows.
     public let signIn: PsmithProviderSignIn?
@@ -158,6 +162,7 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
         defaultSettings: PsmithCallSettings? = nil,
         baseURL: String? = nil,
         presetID: String? = nil,
+        catalogProviderID: String? = nil,
         signIn: PsmithProviderSignIn? = nil
     ) {
         self.id = id
@@ -168,7 +173,55 @@ public struct PsmithUserModelProvider: Sendable, Identifiable, Hashable, Codable
         self.defaultSettings = defaultSettings
         self.baseURL = baseURL
         self.presetID = presetID
+        self.catalogProviderID = catalogProviderID
         self.signIn = signIn
+    }
+
+    /// The preset this provider is drawn as: its own, or for an
+    /// openai-compatible provider saved without one (made as Custom, or
+    /// before presets existed) the one its endpoint or catalog id plainly
+    /// belongs to. Display only: the server never loads a preset's quirks
+    /// from a guess.
+    public var markPresetID: String? {
+        guard type == "openai-compatible" else { return presetID }
+        return presetID ?? PsmithProviderMark.inferredPresetID(catalogProviderID: catalogProviderID, baseURL: baseURL)
+    }
+}
+
+/// Recognises whose service an openai-compatible provider talks to when
+/// its config carries no preset id. The server holds the same rules in
+/// `openai.InferPreset`.
+public enum PsmithProviderMark {
+    /// Registrable hosts and the preset each belongs to. A subdomain
+    /// matches too (`dashscope-intl.aliyuncs.com`, `api.groq.com`).
+    static let presetHosts: [String: String] = [
+        "openai.com": "openai", "x.ai": "xai", "deepseek.com": "deepseek", "groq.com": "groq",
+        "openrouter.ai": "openrouter", "mistral.ai": "mistral", "together.ai": "together",
+        "together.xyz": "together", "cerebras.ai": "cerebras", "aliyuncs.com": "qwen",
+        "perplexity.ai": "perplexity",
+    ]
+
+    /// models.dev provider ids that are, or differ from, a preset id.
+    /// ChatGPT is absent: it shares OpenAI's endpoint and only a sign-in
+    /// creates one, so it is never a guess.
+    static let catalogPresets: [String: String] = [
+        "openai": "openai", "xai": "xai", "deepseek": "deepseek", "groq": "groq", "openrouter": "openrouter",
+        "mistral": "mistral", "together": "together", "togetherai": "together", "cerebras": "cerebras",
+        "qwen": "qwen", "alibaba": "qwen", "ollama": "ollama", "perplexity": "perplexity",
+    ]
+
+    /// The endpoint outranks the catalog id: a proxy may borrow another
+    /// provider's catalog for model metadata.
+    public static func inferredPresetID(catalogProviderID: String?, baseURL: String?) -> String? {
+        if let baseURL, let url = URLComponents(string: baseURL.trimmingCharacters(in: .whitespaces)),
+           let host = url.host?.lowercased(), !host.isEmpty {
+            for (suffix, preset) in presetHosts where host == suffix || host.hasSuffix("." + suffix) {
+                return preset
+            }
+            if url.port == 11434 { return "ollama" }
+        }
+        guard let catalog = catalogProviderID?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
+        return catalogPresets[catalog]
     }
 }
 
@@ -183,6 +236,7 @@ extension PsmithUserModelProvider {
         let dict = Self.parseConfig(p.config)
         baseURL = (dict["base_url"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         presetID = (dict["preset_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        catalogProviderID = (dict["catalog_provider_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         signIn = p.hasSignIn ? PsmithProviderSignIn(from: p.signIn) : nil
     }
 

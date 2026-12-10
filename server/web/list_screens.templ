@@ -525,7 +525,7 @@ templ setupProviderScreen(s setupVM) {
 					for _, t := range s.Templates {
 						<label class="tpl">
 							<input type="radio" name="t" value={ t.ID } checked?={ t.ID == s.Template.ID }/>
-							<span class="tpl-mono" aria-hidden="true">{ t.Mono }</span>
+							@provMark("tpl-mono", t.Logo, t.Mono)
 							<span class="tpl-text"><b>{ t.Name }</b><span>{ t.Kind }</span></span>
 						</label>
 					}
@@ -558,7 +558,7 @@ templ setupKeyScreen(s setupVM) {
 			}
 			<div class="setup-card">
 				<div class="sc-top">
-					<span class="tpl-mono" aria-hidden="true">{ s.Template.Mono }</span>
+					@provMark("tpl-mono", s.Template.Logo, s.Template.Mono)
 					<span class="tpl-text"><b>{ s.Template.Name }</b><span>{ s.Template.Kind + hostSuffix(s.Template.Base) }</span></span>
 					<a class="btn h32" href={ templ.SafeURL(setupBackHref(s)) }>Change</a>
 				</div>

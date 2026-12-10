@@ -105,6 +105,9 @@ func previewImport(_ url: URL, into model: ProfilesViewModel) {
 /// The file the import page is showing, for its drop zone's title.
 @MainActor var importedFileName = ""
 
+/// The folder an export is written to.
+@MainActor var profileExportDirectory: () -> URL = { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+
 // MARK: - Editor
 
 private struct PluginDraft: Identifiable {
@@ -775,7 +778,7 @@ private struct ProfileEditor: View {
         guard let id = profile?.id else { return }
         await model.exportProfile(id: id)
         guard let e = model.pendingExport else { return }
-        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let downloads = profileExportDirectory()
         let base = (e.suggestedFilename as NSString).deletingPathExtension
         let ext = (e.suggestedFilename as NSString).pathExtension
         var url = downloads.appendingPathComponent(e.suggestedFilename)

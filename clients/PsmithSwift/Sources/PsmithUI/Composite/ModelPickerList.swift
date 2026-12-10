@@ -143,13 +143,13 @@ public struct ModelPickerList: View {
     /// Returns the names of the required capabilities the model lacks. Empty
     /// when no requirements are set, when the requirements are all empty, or
     /// when the model satisfies every requirement.
-    private func missingCapabilities(for model: PsmithUserModel) -> [String] {
+    func missingCapabilities(for model: PsmithUserModel) -> [String] {
         guard let req = requiredCapabilities, !req.isEmpty else { return [] }
         let actual = model.capabilities ?? .empty
         return req.shortfall(against: actual)
     }
 
-    private var grouped: [GroupedProvider] {
+    var grouped: [GroupedProvider] {
         let byProvider = Dictionary(grouping: models, by: \.providerID)
         return byProvider.keys.sorted { lhs, rhs in
             (providerLabels[lhs] ?? lhs) < (providerLabels[rhs] ?? rhs)
@@ -164,11 +164,11 @@ public struct ModelPickerList: View {
         }
     }
 
-    private func logoSlug(for providerID: String) -> String? {
+    func logoSlug(for providerID: String) -> String? {
         ProviderLogo.slug(type: providerTypes[providerID], presetID: providerPresetIDs[providerID])
     }
 
-    private struct GroupedProvider {
+    struct GroupedProvider {
         let providerID: String
         let label: String
         let logoSlug: String?

@@ -62,7 +62,7 @@ func (h *Handler) renderProviders(w http.ResponseWriter, r *http.Request, catalo
 		if ids := p.GetLastDiscoveredModelIds(); len(ids) > on {
 			models = strconv.Itoa(on) + " of " + strconv.Itoa(len(ids)) + " models on"
 		}
-		row := provRowVM{ID: p.GetId(), Name: p.GetLabel(), Initial: saInitial(p.GetLabel()), Sub: strings.Join(append(parts, models), " · "), StatusText: "Not tested"}
+		row := provRowVM{ID: p.GetId(), Name: p.GetLabel(), Initial: saInitial(p.GetLabel()), Logo: providerLogoSlug(p.GetType(), cfg), Sub: strings.Join(append(parts, models), " · "), StatusText: "Not tested"}
 		if st, ok := lastTest(p); ok {
 			if st.OK {
 				row.Status, row.StatusText = "ok", "Connected"
@@ -176,7 +176,7 @@ func (h *Handler) renderAddProviderWith(w http.ResponseWriter, r *http.Request, 
 		if sel == "" {
 			sel = k
 		}
-		tile := provTileVM{Key: k, Name: t.GetName(), Initial: saInitial(t.GetName()), Sub: saHost(t.GetApiBase()), On: k == sel, SignIn: t.GetSignIn() != ""}
+		tile := provTileVM{Key: k, Name: t.GetName(), Initial: saInitial(t.GetName()), Logo: t.GetLogoSlug(), Sub: saHost(t.GetApiBase()), On: k == sel, SignIn: t.GetSignIn() != ""}
 		if tile.On {
 			chosen = t
 		}

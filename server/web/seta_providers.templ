@@ -4,6 +4,7 @@ import "strconv"
 
 type provRowVM struct {
 	ID, Name, Initial, Sub string
+	Logo                   string // mark slug, "" for none
 	Status                 string // "ok", "bad" or "" for not tested
 	StatusText             string
 }
@@ -35,7 +36,7 @@ templ providersScreen(n snavVM, p providersPageVM) {
 					<div class="group">
 						for _, r := range p.Rows {
 							<a class="prow" href={ templ.SafeURL("/settings/providers/" + r.ID) }>
-								<span class="mono-av" aria-hidden="true">{ r.Initial }</span>
+								@provMark("mono-av", r.Logo, r.Initial)
 								<span class="pbody"><b>{ r.Name }</b><span>{ r.Sub }</span></span>
 								<span class={ "pstat", r.Status }><span class="dot"></span>{ r.StatusText }</span>
 								<span class="chev">
@@ -69,6 +70,7 @@ templ providersScreen(n snavVM, p providersPageVM) {
 
 type provTileVM struct {
 	Key, Name, Initial, Sub string
+	Logo                    string // mark slug, "" for none
 	On                      bool
 	SignIn                  bool // the template offers sign-in
 }
@@ -117,7 +119,7 @@ templ addProviderScreen(n snavVM, a addProviderVM) {
 					<div class="tiles" role="radiogroup" aria-labelledby="kind">
 						for _, t := range a.Tiles {
 							<a class="tile" role="radio" aria-checked={ strconv.FormatBool(t.On) } href={ templ.SafeURL("/settings/providers/new?t=" + t.Key) }>
-								<span class="mono-av" aria-hidden="true">{ t.Initial }</span>
+								@provMark("mono-av", t.Logo, t.Initial)
 								if t.SignIn {
 									<span class="tbody"><b class="tsign"><span>{ t.Name }</span><span class="ttag">Sign in</span></b><span>{ t.Sub }</span></span>
 								} else {

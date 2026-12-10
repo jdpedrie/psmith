@@ -193,7 +193,7 @@ struct ModelsProviderScreen: View {
         let total = discovered.isEmpty && keptOff.isEmpty ? nil
             : Set(discovered.map(\.modelID)).union(enabled.map(\.modelID)).union(keptOff.map(\.modelID)).count
         return HStack(spacing: 12) {
-            IKProviderTile(slug: ProviderLogo.slug(type: provider.type, presetID: provider.presetID), letter: String(provider.label.prefix(1)).uppercased(), size: 44)
+            IKProviderTile(slug: ProviderLogo.slug(for: provider), letter: String(provider.label.prefix(1)).uppercased(), size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.label).font(.system(size: 17, weight: .semibold)).foregroundStyle(IK.text)
                 HStack(spacing: 6) {

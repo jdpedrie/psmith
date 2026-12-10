@@ -48,7 +48,7 @@ public struct CompressionSummaryCard: View {
     /// LazyVStack's content estimate flap at tick rate).
     static let summaryPreviewLimit = 1_500
 
-    private var isErrored: Bool {
+    var isErrored: Bool {
         message.errorText != nil
     }
 
@@ -327,7 +327,7 @@ public struct CompressionSummaryCard: View {
     /// reads the same way as a regular assistant turn (in/out/cache,
     /// trailing $cost). Returns nil when the row has no usage payload
     /// — local-FoundationModels compactions and very old DB rows.
-    private var usageSummaryLine: String? {
+    var usageSummaryLine: String? {
         guard let u = message.usage else { return nil }
         var parts: [String] = []
         if let n = u.inputTokens {
@@ -354,12 +354,12 @@ public struct CompressionSummaryCard: View {
     /// summary header reads consistently with assistant message rows.
     /// Stable cache key for the summary's parsed MarkdownContent.
     /// Includes edited_at so post-edit content is re-parsed.
-    private var markdownCacheKey: String {
+    var markdownCacheKey: String {
         let stamp = message.editedAt?.timeIntervalSince1970 ?? 0
         return "\(message.id):\(stamp)"
     }
 
-    private var compressionModelLabel: String? {
+    var compressionModelLabel: String? {
         guard let mid = message.modelID, !mid.isEmpty else { return nil }
         let pid = message.providerID
         let providerLabel = pid.flatMap { model.providerLabels[$0] }

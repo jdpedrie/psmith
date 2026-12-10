@@ -34,6 +34,7 @@ On first launch the app asks for the `psmithd` URL, probes it, then asks for cre
 |---|---|
 | `make ios-project` | Runs `xcodegen generate` to write `PsmithiOS.xcodeproj` from `project.yml`. |
 | `make logos-png` | Converts the provider-logo SVGs to PNGs. Idempotent; `ios-build` runs it for you. |
+| `make logos-web` | Copies the provider-logo SVGs into the web client's embedded assets. Run it after adding or changing an SVG. |
 | `make ios-build` | `ios-project` + `logos-png`, then `xcodebuild` for the simulator. |
 | `make ios-app-run` | `ios-build`, then boot the simulator, install, and launch. |
 
