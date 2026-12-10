@@ -227,7 +227,7 @@ struct ConversationScreen: View {
 
     private var elicit: ElicitRequest? {
         if let elicitOverride { return elicitOverride }
-        guard let p = app.streamHub.activeStream(conversationID: model.conversation.id)?.pendingElicitations.first else { return nil }
+        guard let p = app.streamHub.pendingElicitations(conversationID: model.conversation.id).first else { return nil }
         return ElicitRequest(id: p.id, message: p.message, schemaJSON: p.schemaJSON, title: p.title)
     }
 
@@ -243,7 +243,7 @@ struct ConversationScreen: View {
     /// the old 100%-CPU storms).
     private final class ScrollMetricsBox {
         var latest = ScrollMetrics(contentHeight: 0, offset: 0, viewportHeight: 0,
-                                   contentWidth: 0, viewportWidth: 0, offsetX: 0)
+                                   contentWidth: 0, viewportWidth: 0, offsetX: 0, away: false)
     }
     @State private var metricsBox = ScrollMetricsBox()
     @State private var viewportHeight: CGFloat = 0
@@ -257,11 +257,34 @@ struct ConversationScreen: View {
     @State private var paneWidth: CGFloat = 0
     @State private var isFarFromBottom = false
     private let scrollToBottomThreshold: CGFloat = 200
+    /// How far off the newest edge counts as away from it.
+    private static let awayBand: CGFloat = 20
     @State private var contentUnitMinX: CGFloat = 0
     /// The streaming row's rendered-height cap, set when a stream begins
-    /// (about one viewport). Nonzero means the park is live; zeroed at
-    /// the terminal, by the pill, and on send failure.
+    /// (about one viewport). It stops the follow exactly when the reply's
+    /// first line reaches the top; the moment the reply outgrows it the
+    /// park takes over and the cap goes. Also zeroed at the terminal and
+    /// on send failure.
     @State private var streamClipBudget: CGFloat = 0
+    /// This stream's reply has outgrown the screen: its top holds and the
+    /// rest arrives below the fold. Cleared by the next stream and by the
+    /// pill.
+    @State private var streamParked = false
+    /// The viewport is off the newest edge, by the user's hand or a park.
+    @State private var awayFromRest = false
+    /// A reply is arriving, or ended a moment ago and its settled row is
+    /// still swapping in.
+    @State private var streamLive = false
+    @State private var streamLiveRelease: Task<Void, Never>?
+    /// While true, content that changes size keeps what's on screen where
+    /// it is (TranscriptSizeAnchor moves the offset with the change).
+    /// While false the offset stays put, which on the newest edge is the
+    /// follow: new content pushes the transcript up.
+    ///
+    /// Only around a stream, where every size change is the reply growing
+    /// at the newest end. The correction assumes that end: applied to a
+    /// row changing height above the viewport it would move the screen.
+    private var holdsContent: Bool { streamLive && (streamParked || awayFromRest) }
     /// True while the scroll position holds a one-shot programmatic
     /// position. A held position is sticky and re-applies against a
     /// user's drag, so each one releases on grab or after its settle.
@@ -325,7 +348,7 @@ struct ConversationScreen: View {
             queueTick &+= 1
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { rootHeight = $0 }
-        .environment(\.openConversationPage) { page in ui.page = page }
+        .environment(\.openConversationPage, OpenConversationPage(for: ui) { [ui] page in ui.page = page })
         .environment(\.chatPaneWidth, paneWidth)
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -352,7 +375,7 @@ struct ConversationScreen: View {
         .overlay {
             if let msg = model.actionMenuMessage {
                 MessageActionMenu(message: msg, model: model, ui: ui)
-                    .environment(\.openConversationPage) { page in ui.page = page }
+                    .environment(\.openConversationPage, OpenConversationPage(for: ui) { [ui] page in ui.page = page })
                     .transition(.opacity)
             }
         }
@@ -681,7 +704,21 @@ struct ConversationScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     // The park: the streaming row's rendered height caps at
                     // about one viewport (see StreamingArea).
-                    StreamingArea(model: model, waitingOnInput: elicit != nil, clipBudget: streamClipBudget)
+                    StreamingArea(model: model, waitingOnInput: elicit != nil, clipBudget: streamClipBudget,
+                                  onOutgrewClip: {
+                                      // Next turn of the run loop, not now:
+                                      // the capped layout has to reach the
+                                      // scroll view while it still follows,
+                                      // which is what puts the reply's first
+                                      // line exactly at the top. Parking in
+                                      // this pass would hold the frame from
+                                      // before this chunk, and a reply that
+                                      // arrives in one piece would land
+                                      // wholly below the fold.
+                                      DispatchQueue.main.async {
+                                          if streamClipBudget > 0, !streamParked { streamParked = true }
+                                      }
+                                  })
                     // Pending user is its own subview so it observes
                     // only pendingUserText, not the chunk-rate
                     // streaming state.
@@ -753,6 +790,10 @@ struct ConversationScreen: View {
                     contentUnitMinX = minX
                     scrollLog.notice("content-unit minX=\(Int(minX), privacy: .public)")
                 }
+                // The park and the hands-off rule: while it holds, a
+                // reply growing at the newest end leaves everything on
+                // screen where it is (see TranscriptSizeAnchor).
+                .background(TranscriptSizeAnchor(hold: holdsContent).frame(width: 1, height: 1), alignment: .top)
                 // Tap-to-dismiss for the composer keyboard.
                 // `scrollDismissesKeyboard(.interactively)` (below)
                 // alone needs actual scroll motion to fire — on a
@@ -783,6 +824,15 @@ struct ConversationScreen: View {
                 .scrollTargetLayout()
             }
             .scrollPosition($scrollPosition)
+            // Two steps, in this order: the anchor first, then the cap. The
+            // reply's hidden overflow then arrives as one size change the
+            // anchor absorbs.
+            .onChange(of: streamParked) { _, parked in
+                if parked {
+                    scrollLog.notice("stream parked: reply outgrew the screen")
+                    streamClipBudget = 0
+                }
+            }
             // Safe-area handling for the flip: automatic vertical
             // insets apply in CONTENT space, so the nav-bar clearance
             // (content top) would render at the visual bottom and the
@@ -824,10 +874,12 @@ struct ConversationScreen: View {
                     viewportHeight: geometry.containerSize.height,
                     contentWidth: geometry.contentSize.width,
                     viewportWidth: geometry.containerSize.width,
-                    offsetX: geometry.contentOffset.x
+                    offsetX: geometry.contentOffset.x,
+                    away: geometry.contentOffset.y + geometry.contentInsets.top > Self.awayBand
                 )
             } action: { old, m in
                 metricsBox.latest = m
+                if m.away != awayFromRest { awayFromRest = m.away }
                 // Inverted, "distance from the newest message" IS the
                 // offset (minus the runway's blank spacer when live).
                 //
@@ -907,8 +959,9 @@ struct ConversationScreen: View {
                 FollowPill(streaming: model.isStreaming) {
                     Haptics.impact(.light)
                     // Inverted, "bottom" is offset 0: one exact absolute
-                    // scroll. Mid-stream this returns to the parked frame;
-                    // the tail stays below the fold until the terminal.
+                    // scroll. Mid-stream it ends the park, so the newest
+                    // edge follows the reply's tail from here.
+                    streamParked = false
                     oneShotScroll(y: 0, reason: "pill")
                 }
                 .padding(.bottom, 56)
@@ -930,7 +983,8 @@ struct ConversationScreen: View {
                     // scrolled away before sending, in which case
                     // one exact catch-up to the rest edge shows them
                     // their own message.
-                    if metricsBox.latest.offset > 64 {
+                    streamParked = false
+                    if metricsBox.latest.away {
                         oneShotScroll(y: 0, reason: "send catch-up")
                     }
                 } else if model.sending || model.isStreaming {
@@ -950,48 +1004,29 @@ struct ConversationScreen: View {
                     // viewportHeight is the full pane, so "reply top
                     // at viewport top" is measured against the frame
                     // the user actually watches.
-                    streamClipBudget = max(240, viewportHeight)
+                    streamParked = false
+                    streamLiveRelease?.cancel()
+                    streamLive = true
+                    // Less the room around the row: the gap under the
+                    // bar (8), the stack's padding (16) and the gap above
+                    // the composer (12). A full viewport put the reply's
+                    // first line under the bar.
+                    streamClipBudget = max(240, viewportHeight - 36)
                     scrollLog.notice("stream start (clip=\(Int(streamClipBudget), privacy: .public))")
                 } else if wasStreaming && !isStreaming {
-                    // Terminal edge: release the clip (the settled
-                    // row renders in full), then one exact id-solve
-                    // restores the parked frame — the reply's top at
-                    // the viewport top, reading starts where the
-                    // reply does. Short replies clamp to the rest
-                    // edge, the same frame they streamed in. Skipped
-                    // entirely when the user owns the viewport.
-                    scrollLog.notice("stream terminal")
+                    // Terminal edge: nothing moves. A parked reply is
+                    // held by the size-change anchor through the swap to
+                    // the settled row, a short one sits on the newest
+                    // edge as it streamed, and a viewport the user moved
+                    // is theirs. The cap goes for a reply that never
+                    // outgrew it.
+                    scrollLog.notice("stream terminal (parked=\(streamParked, privacy: .public))")
                     streamClipBudget = 0
-                    Task { @MainActor in
-                        // One beat for the clip release + settled row
-                        // swap to lay out before the solve measures.
-                        try? await Task.sleep(for: .milliseconds(150))
-                        guard !scrollPosition.isPositionedByUser,
-                              let replyID = model.messages.last?.id else { return }
-                        scrollLog.notice("terminal: reply-top solve (held)")
-                        positionHeld = true
-                        var t = Transaction()
-                        t.disablesAnimations = true
-                        withTransaction(t) {
-                            scrollPosition.scrollTo(id: replyID, anchor: UnitPoint(x: 0, y: 1))
-                        }
-                        // NO timer release — the reply-top frame HOLDS
-                        // past the terminal until the user takes over
-                        // (explicit UX spec: "stick the message at the
-                        // top and hold it there past the stream end").
-                        // The geometry handler's user-grab release is
-                        // the only exit. Holding is safe here where it
-                        // wasn't mid-stream: the transcript is static
-                        // and the eager stack is fully laid out, so
-                        // the held solve re-applies identical values
-                        // (no estimate churn to shimmy against), and
-                        // it rides keyboard-driven viewport changes
-                        // keeping the reply top pinned. A timed
-                        // release also risked the documented
-                        // one-viewport rewind on the binding swap —
-                        // the likely mechanism behind the on-device
-                        // "when the stream ends it resets to the
-                        // bottom" report.
+                    // The settled row can land an update or a fetch after
+                    // the stream ends; the hold covers it, then lets go.
+                    streamLiveRelease = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        if !Task.isCancelled { streamLive = false }
                     }
                 }
             }
@@ -1065,6 +1100,8 @@ private struct ScrollMetrics: Equatable, Sendable {
     var contentWidth: CGFloat
     var viewportWidth: CGFloat
     var offsetX: CGFloat
+    /// Off the newest edge by more than the away band.
+    var away: Bool
 }
 
 /// "Follow the reply": back to the newest edge (Streaming).
@@ -1207,9 +1244,11 @@ private struct QueuedUserRow: View {
 private struct StreamingArea: View {
     @Bindable var model: ConversationViewModel
     var waitingOnInput = false
-    /// Nonzero while a stream's park is live: the row's rendered height
-    /// caps here.
+    /// Nonzero while a stream follows: the row's rendered height caps
+    /// here, so the follow stops with the reply's first line at the top.
     var clipBudget: CGFloat = 0
+    /// The reply's full height has passed the cap.
+    var onOutgrewClip: () -> Void = {}
     @Environment(\.chatPaneWidth) private var paneWidth
 
     private var rowWidth: CGFloat? { paneWidth > 32 ? paneWidth - 32 : nil }
@@ -1234,9 +1273,12 @@ private struct StreamingArea: View {
             // the content lays out at its ideal height and the cap only
             // limits layout size; the clip hides the overflow.
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: Bool.self) { clipBudget > 0 && $0.size.height > clipBudget } action: { over in
+                if over { onOutgrewClip() }
+            }
             // Alignment .bottom in content space keeps the reply's first
-            // lines (through the flips) in view, the tail behind the clip
-            // until the terminal swap.
+            // lines (through the flips) in view for the frame or two
+            // between the reply passing the cap and the park lifting it.
             .frame(maxHeight: clipBudget > 0 ? clipBudget : nil, alignment: .bottom)
             .clipped()
             .id("__streaming__")

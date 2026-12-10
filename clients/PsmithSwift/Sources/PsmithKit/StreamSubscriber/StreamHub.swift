@@ -116,7 +116,45 @@ public final class StreamHub {
     }
 
     /// Public for view-model reads. Mutations stay inside the hub.
-    public private(set) var streams: [String: ActiveStream] = [:]
+    ///
+    /// This changes on every flushed chunk, and observation is per
+    /// property: anything that reads it is re-evaluated ten times a
+    /// second while a reply streams. Read it only for what the chunks
+    /// carry (text, thinking, tool calls). For what a stream is, read
+    /// `statuses`.
+    public private(set) var streams: [String: ActiveStream] = [:] {
+        didSet { syncStatuses() }
+    }
+
+    /// What each active stream is, apart from what it has said so far.
+    public struct Status: Hashable, Sendable {
+        public let runID: String
+        public let contextID: String
+        public let purpose: PsmithStreamPurpose
+        public let pendingElicitations: [PendingElicit]
+    }
+
+    /// Per conversation, the stream's identity and the questions it is
+    /// waiting on. Written only when one of those changes (a stream
+    /// starts, is adopted or ends; an elicitation arrives or is
+    /// answered), never by a text chunk. Every transcript row asks
+    /// whether a reply is streaming; reading that from `streams` re-ran
+    /// all of them per chunk.
+    public private(set) var statuses: [String: Status] = [:]
+
+    private func syncStatuses() {
+        let next = streams.mapValues {
+            Status(runID: $0.runID, contextID: $0.contextID, purpose: $0.purpose,
+                   pendingElicitations: $0.pendingElicitations)
+        }
+        if next != statuses { statuses = next }
+    }
+
+    /// The questions the conversation's stream is waiting on, oldest
+    /// first. Not invalidated by text chunks.
+    public func pendingElicitations(conversationID: String) -> [PendingElicit] {
+        statuses[conversationID]?.pendingElicitations ?? []
+    }
 
     /// Conversations with an active stream right now. Mutated only on
     /// register / adopt / clear / terminal — NOT on every chunk —
@@ -440,7 +478,7 @@ public final class StreamHub {
         }
     }
 
-    private func applyChunk(_ c: PsmithChunk, runID: String, conversationID: String) {
+    func applyChunk(_ c: PsmithChunk, runID: String, conversationID: String) {
         guard let current = streams[conversationID], current.runID == runID else { return }
         // Prose deltas go through the coalescing buffer — see the
         // machinery above. Transition edges (first thinking delta,

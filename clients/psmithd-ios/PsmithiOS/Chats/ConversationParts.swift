@@ -157,7 +157,38 @@ extension EnvironmentValues {
     /// Pushes a conversation page; set by the conversation screen so
     /// views deep in the transcript (an image tile, "Show full text")
     /// can open one.
-    @Entry var openConversationPage: (ConversationPage) -> Void = { _ in }
+    @Entry var openConversationPage = OpenConversationPage { _ in }
+}
+
+/// The action behind `openConversationPage`.
+///
+/// A struct that compares equal across the screen's body runs, where a
+/// bare closure never does. An environment value that reads as changed
+/// invalidates everything below that reads the environment, and below
+/// the conversation screen that is every row of the transcript: at 400
+/// messages, one screen-level state change (the follow pill fading in)
+/// cost a 170ms stall while they all re-resolved (measured 2026-12-10).
+struct OpenConversationPage: Equatable {
+    private let owner: ObjectIdentifier?
+    private let action: (ConversationPage) -> Void
+
+    /// Two actions for the same owner are the same action.
+    init(for owner: AnyObject, _ action: @escaping (ConversationPage) -> Void) {
+        self.owner = ObjectIdentifier(owner)
+        self.action = action
+    }
+
+    /// An action with no owner equals nothing, itself included.
+    init(_ action: @escaping (ConversationPage) -> Void) {
+        owner = nil
+        self.action = action
+    }
+
+    func callAsFunction(_ page: ConversationPage) { action(page) }
+
+    static func == (a: OpenConversationPage, b: OpenConversationPage) -> Bool {
+        a.owner != nil && a.owner == b.owner
+    }
 }
 
 // MARK: - Colors only these screens use

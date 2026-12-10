@@ -164,12 +164,15 @@ public final class ConversationViewModel {
     // These computed properties forward reads — SwiftUI's `@Observable`
     // tracks the nested access into `hub.streams[conversation.id]`, so
     // chunk-driven updates propagate to the View tree automatically.
+    // What isn't chunk-driven (`isStreaming`, `isCompacting`,
+    // `streamRunID`) reads `hub.statuses`, which a text chunk leaves
+    // alone: every transcript row reads those.
 
     public var streamingText: String {
         hub.streams[conversation.id]?.streamingText ?? ""
     }
     public var streamRunID: String? {
-        hub.streams[conversation.id]?.runID
+        hub.statuses[conversation.id]?.runID
     }
     public var streamingThinking: String {
         hub.streams[conversation.id]?.streamingThinking ?? ""
@@ -234,7 +237,7 @@ public final class ConversationViewModel {
     // Compact state — `isCompacting` is computed from the hub so an
     // active compression stream survives the view-model's lifecycle.
     public var isCompacting: Bool {
-        hub.streams[conversation.id]?.purpose == .compression
+        hub.statuses[conversation.id]?.purpose == .compression
     }
     public var compactError: String?
     /// When true, the conversation pane swaps the message scroll for a
@@ -340,13 +343,11 @@ public final class ConversationViewModel {
     /// Used by views to decide which CallSettings extension block to render
     /// and to compute cache-savings discount factors.
     public var providerTypes: [String: String] = [:]
-    /// Per-provider preset id parsed out of the JSON config — only
-    /// populated for openai-compatible providers that were created from
-    /// a preset (xAI, OpenRouter, DeepSeek, …). Native drivers
-    /// (anthropic, google) and pre-preset legacy custom configs map to
-    /// nil here; the type alone is sufficient for those to find a logo
-    /// (see ConversationView's logoSlug helper). Drives the input
-    /// composer's model chip rendering + the new ConversationModelPicker.
+    /// The preset each openai-compatible provider is drawn as
+    /// (`PsmithUserModelProvider.markPresetID`): its own, or the one its
+    /// endpoint or catalog id belongs to. Native drivers and custom
+    /// endpoints nobody recognises have no entry; the type alone finds a
+    /// native driver's logo. Feeds `ProviderLogo.slug(type:presetID:)`.
     public var providerPresetIDs: [String: String] = [:]
     /// Provider-level default CallSettings keyed by provider ID — the
     /// bottom layer of the resolution chain. Populated by
@@ -500,7 +501,7 @@ public final class ConversationViewModel {
     }
 
     public var isStreaming: Bool {
-        hub.streams[conversation.id]?.purpose == .assistantResponse
+        hub.statuses[conversation.id]?.purpose == .assistantResponse
     }
 
     /// Provider + model from the most recent assistant message — used for
@@ -1089,7 +1090,7 @@ public final class ConversationViewModel {
             providerLabels = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0.label) })
             providerTypes  = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0.type) })
             providerPresetIDs = Dictionary(uniqueKeysWithValues:
-                providers.compactMap { p in p.presetID.map { (p.id, $0) } }
+                providers.compactMap { p in p.markPresetID.map { (p.id, $0) } }
             )
             providerDefaultSettings = Dictionary(uniqueKeysWithValues:
                 providers.compactMap { p in p.defaultSettings.map { (p.id, $0) } }

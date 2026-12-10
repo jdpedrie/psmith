@@ -558,7 +558,8 @@ struct ConversationBody: View {
             thinkingExpanded: $model.streamingThinkingExpanded,
             liveThinkingFolded: $model.liveThinkingFolded,
             toolCalls: model.streamingToolCalls,
-            streamingComponents: model.conversation.streamingComponents
+            streamingComponents: model.conversation.streamingComponents,
+            inlineExpiringTag: model.conversation.inlineExpiringTag
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         // Ideal height first, then the cap: capping the proposal itself
@@ -632,7 +633,7 @@ struct ConversationBody: View {
     }
 
     private var pendingElicitation: StreamHub.PendingElicit? {
-        app.streamHub.activeStream(conversationID: liveConversation.id)?.pendingElicitations.first
+        app.streamHub.pendingElicitations(conversationID: liveConversation.id).first
     }
 
     @ViewBuilder
