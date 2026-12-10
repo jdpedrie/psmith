@@ -843,3 +843,58 @@ func TestFakeLLM_FailAndSlowStart(t *testing.T) {
 		t.Errorf("GET on the completions route: status %d, want 405", rec.Code)
 	}
 }
+
+// "expiring N" answers with a shown status block and a hidden plan, both
+// after="1", then an answer, each carrying N so a test can tell turns apart.
+func TestFakeLLM_ExpiringReplyCarriesItsTurnNumber(t *testing.T) {
+	h := fakeLLM(0, 0)
+	deltas, _, done := complete(t, h, "expiring 3 please")
+	text := strings.Join(deltas, "")
+	if !done {
+		t.Fatal("no [DONE]")
+	}
+	for _, want := range []string{
+		"<expires after=\"1\">\nStatus 3: marker STATUS3 here.\n</expires>",
+		"<expires after=\"1\" hidden>\nSECRET3 plan for the model only.\n</expires>",
+		"Answer 3 is DONE3.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("reply lacks %q:\n%s", want, text)
+		}
+	}
+	if len(deltas) < 10 {
+		t.Errorf("the reply came in %d chunks; tags have to arrive in pieces", len(deltas))
+	}
+}
+
+// The fake keeps what it was sent, so an end-to-end test can read back the
+// prompt a client's send produced.
+func TestFakeLLM_RequestsAreReadBack(t *testing.T) {
+	h := fakeLLM(0, 0)
+	complete(t, h, "echo apple")
+	complete(t, h, "echo banana")
+
+	get := func(query string) []string {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/requests"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /requests%s: %d", query, rec.Code)
+		}
+		var out struct {
+			Requests []string `json:"requests"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return out.Requests
+	}
+	if all := get(""); len(all) != 2 || !strings.Contains(all[0], "apple") || !strings.Contains(all[1], "banana") {
+		t.Errorf("all requests = %v, want both in order", all)
+	}
+	if some := get("?contains=banana"); len(some) != 1 || !strings.Contains(some[0], "echo banana") {
+		t.Errorf("filtered = %v", some)
+	}
+	if none := get("?contains=cherry"); len(none) != 0 {
+		t.Errorf("filter matched nothing but returned %v", none)
+	}
+}

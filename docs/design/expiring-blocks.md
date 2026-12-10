@@ -151,6 +151,22 @@ Tool results are where the larger savings are: search hits, file reads, fetched 
 
 User messages could carry blocks too (a pasted log that matters for two turns). Nothing here prevents it. We have no request for it yet.
 
+## End-to-end tests
+
+One test per client drives the real client against a real server and a fake provider: four turns typed into the composer, each reply carrying a shown status block and a hidden plan, both `after="1"`, streamed five characters at a time so every tag arrives in pieces.
+
+| Client | Test | Runs under |
+|---|---|---|
+| Web | `TestBrowser_ExpiringBlocksEndToEnd` (`server/web`), headless Chrome | `go test ./server/web` |
+| iOS | `ExpiringBlocksE2ETests` | `make ios-e2e` |
+| Mac | `ExpiringBlocksE2ETests`, offscreen window | `make mac-e2e` |
+
+Each checks the same things. No tag and no hidden word is ever on screen, sampled every 30 to 60ms while the reply arrives and again once it settles. Every shown block stays readable, including after a reload, when its copy has left the prompt. The provider is sent each block while it is live (turns 2 and 3), and on turn 4 the first reply's two blocks are gone while the rest of that reply and the later blocks remain.
+
+The model is unpriced in all three, so a block is stripped the moment it expires. A priced model on a warm cache waits, and the wait is covered by the unit tests in `server/conversations/expiring_test.go`, not here. The apps' tests use the demo seeder's fake model: a prompt containing `expiring N` gets the reply above marked with N, and `GET /requests?contains=` on the fake returns the request bodies it was sent.
+
+Passed on all three on 2026-12-10. Not covered: a real provider, a plugin's own delimiters (`lettered_choices`) in a client, and the edit view showing the raw tags.
+
 ## Checking the arithmetic against a bill
 
 `cmd/expiring-probe` replays one synthetic conversation against a real provider row three times: never strip, strip every turn, and the shipped rule. It records the usage the provider reports for each turn and prices it. The replies are synthetic, so every policy sends the same conversation and the only difference is what was stripped. `-cold-at 20` waits out the cache before turn 20, which is the only way to see the shipped rule strip at current prices.

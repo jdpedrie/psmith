@@ -25,7 +25,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -80,6 +82,17 @@ func pickResponse(prompt string) (text string, chunkSize int, delayOverride time
 			b.WriteString(" More words follow so the reply streams for a while.")
 		}
 		return b.String(), 0, -1
+	case strings.Contains(p, "expiring"):
+		// Expiring blocks end to end: a shown status and a hidden plan,
+		// both after="1", then an answer. The first number in the prompt
+		// marks all three, so a test can tell which turn's block is on
+		// screen or on the wire. Five characters a chunk, so every tag
+		// arrives in pieces.
+		n := "0"
+		if m := firstNumber.FindString(p); m != "" {
+			n = m
+		}
+		return fmt.Sprintf("<expires after=\"1\">\nStatus %s: marker STATUS%s here.\n</expires>\n\n<expires after=\"1\" hidden>\nSECRET%s plan for the model only.\n</expires>\n\nAnswer %s is DONE%s.", n, n, n, n, n), 5, -1
 	case strings.Contains(p, "count"):
 		var b strings.Builder
 		b.WriteString("Counting run for scroll tracing.\n\n")
@@ -177,6 +190,8 @@ func pickResponse(prompt string) (text string, chunkSize int, delayOverride time
 		return canned, 24, -1
 	}
 }
+
+var firstNumber = regexp.MustCompile(`[0-9]+`)
 
 // promptBehavior is what a prompt asks of the stream itself, apart
 // from its text: "slowstart" holds the first chunk back for `slow` (a
@@ -519,8 +534,32 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 func fakeLLM(slowStart, chunkDelay time.Duration) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/models", serveModels)
+	// What the fake was sent, oldest first, for end-to-end tests that
+	// check the prompt a client's send produced. `contains` filters. The
+	// last 500 requests are kept.
+	var mu sync.Mutex
+	var seen []string
+	mux.HandleFunc("GET /requests", func(w http.ResponseWriter, r *http.Request) {
+		want := r.URL.Query().Get("contains")
+		mu.Lock()
+		out := make([]string, 0, len(seen))
+		for _, b := range seen {
+			if want == "" || strings.Contains(b, want) {
+				out = append(out, b)
+			}
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"requests": out})
+	})
 	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		seen = append(seen, string(body))
+		if len(seen) > 500 {
+			seen = seen[len(seen)-500:]
+		}
+		mu.Unlock()
 		prompt := lastUserContent(body)
 		firstDelay, fail := promptBehavior(prompt, slowStart)
 		if fail {

@@ -673,6 +673,7 @@ screen over time instead.
   | `SettingsE2ETests` | Every Settings page: change a value, read it back from the server (or the phone's store for the device-only pages), rebuild the page and see it |
   | `StreamScrollE2ETests` | A streamed reply frame by frame: follow, park at the reply's top, the tail growing below the fold, the terminal; and the user's hand during it (a drag early, a slow drag while parked, a flick, the pill). Real touches from `TouchSynth`. [chat-scroll.md](clients/chat-scroll.md#tests-that-hold-it) |
   | `ConversationScaleE2ETests` | Frame gaps while opening, flinging, dragging, typing and streaming. Three turns by default; `PSMITH_SCROLL_TURNS=200` for the 400-message numbers |
+  | `ExpiringBlocksE2ETests` | Four turns with shown and hidden expiring blocks: nothing leaks on screen mid-stream or after, shown blocks stay readable, and the fake provider's requests lose a block exactly when it expires. The Mac suite has the same test |
   | `AccountsE2ETests` | Signing in through the login screens, a refused password, a new user's onboarding through to the chats list, switching, signing out of and removing accounts |
   | `CostWarningE2ETests` | The cost label arriving by itself when an aged cache runs out, the global threshold hiding and showing it (set through Info's link to General, with the conversation under the pushed pages told), a model's own amount set and cleared from its page, the Info button's meter following the synced warning level |
 
