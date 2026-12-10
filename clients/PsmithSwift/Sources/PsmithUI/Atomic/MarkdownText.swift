@@ -312,11 +312,14 @@ extension MarkdownUI.Theme {
         // no margin between items, a bullet that wrapped had its lines
         // 23pt apart while one-line bullets sat 19pt apart, and a list
         // with both read as unevenly spaced. A quarter em is that
-        // spacing, and what SelectableMessageText uses between items.
+        // spacing. iOS only: the Mac sets no extra line spacing on its
+        // rows, so its lists were even already.
+        #if os(iOS)
         .listItem { configuration in
             configuration.label
                 .markdownMargin(top: .em(0.25))
         }
+        #endif
         .table { configuration in
             // Same containment strategy as codeBlock: tables are the
             // other block class whose minimum width is content-driven
