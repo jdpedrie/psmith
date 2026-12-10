@@ -517,3 +517,11 @@ SELECT m.id, m.role, m.provider_id, m.model_id,
 FROM messages m
 JOIN chain ON chain.id = m.id
 ORDER BY chain.depth DESC;
+
+-- name: SetMessagesBlocksStrippedAge :exec
+-- Records a strip decision for several messages at once: ids[i] gets
+-- ages[i]. See docs/design/expiring-blocks.md.
+UPDATE messages m
+SET blocks_stripped_age = v.age
+FROM (SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(ages)::int[]) AS age) v
+WHERE m.id = v.id;
