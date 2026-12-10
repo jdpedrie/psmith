@@ -136,7 +136,11 @@ func isThinkingDisplayError(err error) bool {
 // after it default to "omitted": thinking blocks arrive with empty text,
 // and a user who turned thinking on sees nothing. Older models default to
 // "summarized" and accept the field, so asking everywhere is safe.
-func thinkingRequestConfig(params *sdk.MessageNewParams, adaptive bool, effort providers.ThinkingEffort, summarize bool) {
+//
+// modelMax is the model's output ceiling, 0 when unknown. The API refuses a
+// max_tokens above it, so when the allowance plus the budget would pass it
+// the request asks for the ceiling and the budget comes out of the allowance.
+func thinkingRequestConfig(params *sdk.MessageNewParams, adaptive bool, effort providers.ThinkingEffort, summarize bool, modelMax int) {
 	if adaptive {
 		cfg := &sdk.ThinkingConfigAdaptiveParam{}
 		if summarize {
@@ -152,4 +156,7 @@ func thinkingRequestConfig(params *sdk.MessageNewParams, adaptive bool, effort p
 		params.Thinking.OfEnabled.Display = sdk.ThinkingConfigEnabledDisplaySummarized
 	}
 	params.MaxTokens += int64(budget)
+	if ceiling := int64(modelMax); ceiling > int64(budget) && params.MaxTokens > ceiling {
+		params.MaxTokens = ceiling
+	}
 }

@@ -102,6 +102,12 @@ type SendRequest struct {
 	// this turn. Drivers translate these into their native tools shape;
 	// providers that don't support tools silently drop them.
 	Tools []ToolDef
+	// ModelMaxOutputTokens is the most output the model can produce in one
+	// reply, from the enabled model's row; 0 when it isn't known. It is not
+	// a setting. A driver whose API demands a limit on every request uses
+	// it when Settings.MaxOutputTokens is nil, and a driver that adds to
+	// the limit (a thinking budget) stays under it.
+	ModelMaxOutputTokens int
 }
 
 // ToolDef is the driver-facing description of a single callable tool.

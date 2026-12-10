@@ -178,6 +178,7 @@ func (s *Server) errResponse(id json.RawMessage, code int, msg string) []byte {
 // live in tools_*.go files alongside their schemas.
 func (s *Server) registerTools() {
 	s.registerProfileTools()
+	s.registerProfileTextTools()
 	s.registerModelTools()
 	s.registerConversationTools()
 }

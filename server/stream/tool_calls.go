@@ -73,10 +73,18 @@ func (a *toolCallAggregator) observe(ch providers.Chunk) {
 	case providers.ChunkToolUseEnd:
 		if n := len(a.entries); n > 0 {
 			cur := a.entries[n-1]
-			if len(cur.inputBuf) == 0 {
+			switch {
+			case len(cur.inputBuf) == 0:
 				cur.Input = json.RawMessage(`{}`)
-			} else {
+			case json.Valid(cur.inputBuf):
 				cur.Input = json.RawMessage(append([]byte(nil), cur.inputBuf...))
+			default:
+				// Arguments that never became JSON (a call cut off at
+				// the output limit) are kept as the text that arrived.
+				// A RawMessage that isn't JSON fails the whole array's
+				// marshal, and the turn then records no tool calls at
+				// all, this one's error included.
+				cur.Input, _ = json.Marshal(string(cur.inputBuf))
 			}
 			cur.inputBuf = nil
 		}

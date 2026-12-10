@@ -2249,6 +2249,10 @@ func (s *Service) buildSendRequest(
 	pipeline, route, routed := t.pipeline, t.route, t.routed
 	modelID := t.modelID
 	provRow, enabledModel := t.provRow, t.enabledModel
+	// A harness holds its own transcript, so there is nothing to strip.
+	if !stateful {
+		s.stripExpiredBlocks(ctx, t, userMsgRow.ID)
+	}
 	// Build the wire prefix from history, ending at the just-inserted user message.
 	includeThinking := s.resolveIncludeThinking(ctx, conv)
 	wireMessages, err := history.Build(ctx, s.queries, history.Params{
@@ -2345,6 +2349,9 @@ func (s *Service) buildSendRequest(
 		Settings:       callSettings,
 		ConversationID: conv.ID.String(),
 		Tools:          collectPipelineTools(pipeline),
+	}
+	if enabledModel.MaxOutputTokens != nil && *enabledModel.MaxOutputTokens > 0 {
+		sendReq.ModelMaxOutputTokens = int(*enabledModel.MaxOutputTokens)
 	}
 
 	// A harness runs its own tool loop inside its own sandbox, and our loop
@@ -2690,12 +2697,16 @@ func streamRunToProto(r store.StreamRun) *psmithv1.StreamRun {
 		Id:             r.ID.String(),
 		ConversationId: r.ConversationID.String(),
 		ContextId:      r.ContextID.String(),
-		ProviderId:     r.ProviderID.String(),
 		ModelId:        r.ModelID,
 		Status:         statusToProto(r.Status),
 		Purpose:        purposeToProto(r.Purpose),
 		StartedAt:      timestamppb.New(r.StartedAt),
 		ErrorPayload:   r.ErrorPayload,
+	}
+	// NULL once the provider is deleted: the FK is ON DELETE SET NULL so
+	// historical runs outlive their provider.
+	if r.ProviderID != nil {
+		out.ProviderId = r.ProviderID.String()
 	}
 	if r.ParentMessageID != nil {
 		s := r.ParentMessageID.String()
@@ -3245,7 +3256,7 @@ func (s *Service) Compact(ctx context.Context, req *connect.Request[psmithv1.Com
 	// tip (cursor or latest). When the context is empty parentID
 	// is nil and the transcript comes back empty — which the
 	// "nothing to compact" check below catches the same way.
-	transcript, err := s.renderTranscript(ctx, parentID)
+	transcript, err := s.renderTranscript(ctx, parentID, s.expiringRulesFor(ctx, conv))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -3385,7 +3396,11 @@ func (s *Service) Compact(ctx context.Context, req *connect.Request[psmithv1.Com
 // reference assistant replies the user wouldn't recognise.
 //
 // leafID nil = empty context: returns empty transcript.
-func (s *Service) renderTranscript(ctx context.Context, leafID *uuid.UUID) (string, error) {
+//
+// Blocks past their lifetime are left out whether or not a send has stripped
+// them yet: a summary is written once, so there is no cached prefix to
+// protect, and stale status text is exactly what a summary should not carry.
+func (s *Service) renderTranscript(ctx context.Context, leafID *uuid.UUID, rules []pluginapi.ExpiringRule) (string, error) {
 	if leafID == nil {
 		return "", nil
 	}
@@ -3393,14 +3408,26 @@ func (s *Service) renderTranscript(ctx context.Context, leafID *uuid.UUID) (stri
 	if err != nil {
 		return "", err
 	}
+	ages := make([]int, len(rows))
+	later := 0
+	for i := len(rows) - 1; i >= 0; i-- {
+		ages[i] = later
+		if rows[i].Role == "assistant" {
+			later++
+		}
+	}
 	var b strings.Builder
-	for _, m := range rows {
+	for i, m := range rows {
 		if m.Role == roleCompressionSummary {
 			continue
 		}
+		content := m.Content
+		if m.Role == "assistant" {
+			content = pluginapi.StripExpiringBlocks(content, rules, ages[i])
+		}
 		// system/context are framing; include them so the compressor sees the full picture.
 		// user/assistant are the conversation proper.
-		fmt.Fprintf(&b, "[%s]: %s\n\n", m.Role, m.Content)
+		fmt.Fprintf(&b, "[%s]: %s\n\n", m.Role, content)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }

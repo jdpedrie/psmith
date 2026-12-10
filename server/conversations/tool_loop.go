@@ -218,14 +218,21 @@ func makeToolLoopSendFunc(
 				}
 
 				results := make([]providers.ToolResultBlock, 0, len(captured.calls))
-				for _, c := range captured.calls {
+				for i, c := range captured.calls {
 					if err := ctx.Err(); err != nil {
 						return
 					}
 					started := time.Now()
 					var toolOut pluginapi.ToolResult
 					var execErr error
-					if dispatch == nil {
+					if !json.Valid(c.Input) {
+						// Not run. The span and the transcript keep what
+						// arrived; the echo sent back to the provider gets
+						// an empty object, because a provider refuses a
+						// tool call whose arguments aren't one.
+						execErr = brokenToolInputError(captured.finishReason, req.Settings.MaxOutputTokens)
+						captured.calls[i].Input = json.RawMessage(`{}`)
+					} else if dispatch == nil {
 						execErr = errors.New("no ToolProvider in pipeline")
 					} else {
 						toolOut, execErr = dispatch(ctx, c.Name, c.Input)
@@ -432,10 +439,32 @@ type pendingToolUse struct {
 	input          strings.Builder
 }
 
+// brokenToolInputError is what the model and the transcript are told when a
+// tool call's arguments aren't JSON. Nearly always the reply hit its output
+// limit while the arguments were still being written: the limit counts tool
+// arguments, so a call carrying a few thousand words stops mid-string. Said
+// plainly, with where the limit is set, because "invalid JSON" sends
+// everyone looking at the model.
+func brokenToolInputError(finishReason string, limit *int) error {
+	if !lengthCapped(finishReason) {
+		return errors.New("this tool call's arguments were not valid JSON, so the tool was not run")
+	}
+	at := ""
+	if limit != nil && *limit > 0 {
+		at = fmt.Sprintf(" (%d tokens)", *limit)
+	}
+	return fmt.Errorf("the reply reached its output limit%s while this tool call's arguments were still being written, so the arguments were cut off and the tool was not run. "+
+		"Send less in one call: split the content across several calls, or use a tool that edits or appends to what is already there. "+
+		"Raising Max output tokens in the conversation's or the profile's call settings also lifts the limit", at)
+}
+
 // roundCapture is the state drainRound accumulates for one round.
 type roundCapture struct {
 	calls    []providers.ToolUseBlock
 	thinking []anthropicThinkingBlock
+	// finishReason is the provider's word for why the round's reply
+	// ended, from its usage chunk; empty when it sent none.
+	finishReason string
 }
 
 // anthropicThinkingBlock mirrors the JSONB shape Psmith stores on
@@ -459,6 +488,7 @@ func drainRound(
 
 	var thinkingText strings.Builder
 	var thinkingBlocks []anthropicThinkingBlock
+	var finishReason string
 
 	for ch := range upstream {
 		switch ch.Type {
@@ -502,6 +532,14 @@ func drainRound(
 				Signature: d.Signature,
 			})
 			thinkingText.Reset()
+		case providers.ChunkUsage:
+			var u struct {
+				FinishReason *string `json:"finish_reason"`
+			}
+			_ = json.Unmarshal(ch.Payload, &u)
+			if u.FinishReason != nil {
+				finishReason = *u.FinishReason
+			}
 		case providers.ChunkDone:
 			continue
 		case providers.ChunkError:
@@ -528,7 +566,7 @@ func drainRound(
 			ProviderOpaque: p.ProviderOpaque,
 		})
 	}
-	return roundCapture{calls: calls, thinking: thinkingBlocks}, nil
+	return roundCapture{calls: calls, thinking: thinkingBlocks, finishReason: finishReason}, nil
 }
 
 func forward(ctx context.Context, out chan<- providers.Chunk, ch providers.Chunk) bool {

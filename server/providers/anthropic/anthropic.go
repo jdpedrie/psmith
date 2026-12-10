@@ -17,8 +17,10 @@ import (
 	"github.com/jdpedrie/psmith/server/providers"
 )
 
-// defaultMaxOutputTokens is used when CallSettings.MaxOutputTokens is nil.
-// Anthropic requires max_tokens; we pick a conservative default.
+// defaultMaxOutputTokens is the last resort: no limit in the call settings
+// and no known maximum for the model. Anthropic requires max_tokens. When
+// the model's maximum is known the driver asks for that: at 4096 a long
+// reply, or a tool call with long arguments, stops part-way.
 const defaultMaxOutputTokens = 4096
 
 func init() {

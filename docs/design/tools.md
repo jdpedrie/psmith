@@ -17,6 +17,8 @@ A single iteration:
 5. Emit a synthetic `tool_result` chunk for the live UI and for persistence.
 6. Grow the request: append a synthetic assistant message carrying the tool-use blocks (and the round's thinking), then a synthetic user message carrying the tool results. Re-issue `Send` with the grown prefix. The model continues from there.
 
+A call whose arguments aren't valid JSON is not dispatched. The loop reads the round's finish reason off its usage chunk, and when the reply stopped at the output limit it says so: the arguments were cut off, the tool was not run, send less per call or raise Max output tokens in the conversation's or profile's call settings (the limit is named when one is set). A tool call's arguments are output tokens, so a call carrying a few thousand words is exactly what a low limit cuts. Before 2026-12-10 the half-written JSON went to the tool, whose "invalid arguments" error read as the model's mistake. The model gets the message as the call's result and a round to react. The echo of the call sent back to the provider carries `{}`, because a provider refuses a tool call whose arguments aren't an object. Any other invalid JSON is refused the same way without the limit being blamed.
+
 The loop runs up to eight rounds. Exceeding that emits an error chunk, which materializes as an errored assistant message. There is no per-call cap within a round, so one round can carry many parallel tool calls.
 
 ### Dispatch
@@ -26,6 +28,8 @@ A name-to-plugin map is built once per send by walking the pipeline. On a duplic
 ### What gets persisted
 
 Two independent consumers read the same loop output. The loop emits chunks for the live client. The supervisor's tool-call aggregator re-derives the persisted form from those same chunks, reconstructing each call from its start, delta, end, and matching result, and writes a JSON array to `messages.tool_calls`. A turn with no tool calls writes no array, not an empty one. The aggregator and the loop share no state; the live `tool_result` chunk and the stored `tool_calls` column are reconstructed separately.
+
+A call whose arguments never became JSON is stored with `input` as a JSON string of the text that arrived, beside its error. Stored raw it failed the whole array's encoding and the turn recorded no tool calls at all.
 
 On fetch, the column decodes into the `ToolCall` proto on the message (`id`, `name`, `input`, `output`, `error`, `elapsed_ms`, `provider_opaque`). Tool cost lands on `messages.tool_cost_usd` and is folded into `total_cost_usd`. Today only image generation reports a cost.
 
@@ -77,6 +81,23 @@ Each implements `ToolProvider`. Server tools run in the Go process; device tools
 - **memory** (server). One tool, `search_history`, that semantic-searches the user's own message history through the searcher, scoped to the user, skipping the active context by default. Needs an embedder configured. See [embeddings-and-search.md](embeddings-and-search.md).
 - **imagegen** (server). One tool, `generate_image`, that resolves a configured image model and dispatches to OpenAI image generation or Google image output. Returns an image attachment and reports cost, the only plugin that does. The generated image persists on the assistant turn and rides back into the next round for drivers that accept images in tool results.
 - **mcp** (server, bridge). Connects to an MCP server over stdio (subprocess), HTTP (Streamable HTTP), or inproc (this Psmith instance's own MCP surface, which is the elicitation path). It snapshots the server's advertised tools, optionally name-prefixed, and proxies calls. See [titles-cost-observability.md](titles-cost-observability.md) and the MCP section of the API docs.
+
+## Self-management tools
+
+`server/mcpserver` is Psmith's own MCP surface: the tools a conversation uses to read and change the user's profiles, providers, models, plugin pipelines and conversations. The mcp plugin reaches it in-process.
+
+Its profile tools are built around one constraint: what the model sends is output, written at the speed a model writes and counted against the reply's output limit. `update_profile` and `set_profile_plugins` replace whole values, which is right for a new profile and wrong for a one-line change to a 5,000-word prompt. Four tools keep the argument to the size of the change.
+
+| Tool | What it does |
+|---|---|
+| `edit_profile_text` | Replaces one exact piece of `system_message`, `default_user_message` or `compression_guide`. The old text must match in exactly one place unless `replace_all` is set. Answers with the count, the new length and about 120 characters either side of the edit |
+| `append_profile_text` | Adds text to the end of one of those fields. A long prompt is written as a create and several appends |
+| `read_profile_text` | The exact text of one field, whole or by line range |
+| `set_profile_plugin_config_value` | Sets or removes one field of one plugin's config in a profile's pipeline, leaving the rest of the pipeline as it is |
+
+All four go through the profile service's own `GetProfile`, `UpdateProfile`, `GetProfilePlugins` and `SetProfilePlugins`, so ownership is checked where it always is. An edit to a field the profile inherits is refused: there is no text of its own to match. `get_profile` returns a text field over 2,000 characters as its first 500 with `<field>_truncated` and `<field>_chars`, and whole with `full: true`; `create_profile` and `update_profile` echo the same preview. The descriptions of the whole-value tools point at these.
+
+There is no counterpart yet for a conversation's pipeline (`set_conversation_plugins` still replaces it whole).
 
 ## Cross-cutting notes
 

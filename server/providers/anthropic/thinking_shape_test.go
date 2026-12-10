@@ -609,3 +609,33 @@ func TestIsThinkingDisplayError(t *testing.T) {
 		t.Error("nil is not a display rejection")
 	}
 }
+
+// The legacy shape's budget rides on top of the output allowance, but the sum
+// can't pass the model's maximum: the API refuses it. At the maximum the
+// budget comes out of the allowance instead.
+func TestSend_LegacyThinkingStaysWithinTheModelsMaximum(t *testing.T) {
+	srv, bodies := captureServer(t, func(_ int, w http.ResponseWriter) { happySSE(w) })
+	defer srv.Close()
+	d := newTestDriver(t, srv.URL, nil)
+
+	ch, err := d.Send(context.Background(), providers.SendRequest{
+		ModelID:              "claude-haiku-4-5",
+		Messages:             []providers.WireMessage{{Role: "user", Content: "hi"}},
+		Settings:             thinkingSettings(providers.ThinkingEffortHigh),
+		ModelMaxOutputTokens: 64000,
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	drainChunks(t, ch)
+	got := bodies()
+	if len(got) != 1 {
+		t.Fatalf("want 1 request, got %d", len(got))
+	}
+	if got[0].MaxTokens != 64000 {
+		t.Errorf("max_tokens = %d, want the model's 64000, not 64000 plus the budget", got[0].MaxTokens)
+	}
+	if got[0].Thinking == nil || got[0].Thinking.BudgetTokens == nil || *got[0].Thinking.BudgetTokens != 16384 {
+		t.Errorf("the budget itself is unchanged, got %+v", got[0].Thinking)
+	}
+}

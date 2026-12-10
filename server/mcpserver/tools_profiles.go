@@ -20,13 +20,13 @@ func (s *Server) registerProfileTools() {
 	)
 	s.register(
 		"get_profile",
-		"Read full details for one profile by id, including system message, default user message, default model, compression settings, and the configured plugin pipeline. Pass `resolve: true` to also receive the parent-chain-resolved view (every inherited field filled in).",
-		`{"type":"object","required":["id"],"properties":{"id":{"type":"string","description":"Profile UUID."},"resolve":{"type":"boolean","description":"If true, also return the parent-chain-resolved profile."}},"additionalProperties":false}`,
+		"Read details for one profile by id, including system message, default user message, default model, compression settings, and the configured plugin pipeline. A text field over 2,000 characters comes back as its first 500 with `<field>_truncated: true` and `<field>_chars`; read the exact text with read_profile_text, or pass `full: true` to get everything here. Pass `resolve: true` to also receive the parent-chain-resolved view (every inherited field filled in).",
+		`{"type":"object","required":["id"],"properties":{"id":{"type":"string","description":"Profile UUID."},"resolve":{"type":"boolean","description":"If true, also return the parent-chain-resolved profile."},"full":{"type":"boolean","description":"If true, return long text fields whole instead of as previews."}},"additionalProperties":false}`,
 		s.toolGetProfile,
 	)
 	s.register(
 		"create_profile",
-		"Create a new profile owned by the current user. `name` is required; every other field is optional. To inherit from another profile, pass its id as `parent_profile_id` — every unset field on the new profile resolves through that parent. Returns the created profile.",
+		"Create a new profile owned by the current user. `name` is required; every other field is optional. For a system message longer than about 1,500 words, create the profile with the first part and add the rest with append_profile_text: one call carrying the whole text can be cut off by the reply's output limit. To inherit from another profile, pass its id as `parent_profile_id` — every unset field on the new profile resolves through that parent. Returns the created profile.",
 		`{"type":"object","required":["name"],"properties":{`+
 			`"name":{"type":"string","description":"Display name. Must be non-empty."},`+
 			`"description":{"type":"string","description":"Free-form description for the profile picker. Optional."},`+
@@ -41,7 +41,7 @@ func (s *Server) registerProfileTools() {
 	)
 	s.register(
 		"update_profile",
-		"Update a profile by id. Pass only the fields you want to change. Pass `clear_fields: [\"system_message\"]` (etc.) to revert a field to its inherited value. To re-parent the profile, pass `parent_profile_id` with the new parent's UUID; pass `\"parent_profile_id\"` in `clear_fields` to detach (standalone).",
+		"Update a profile by id. Pass only the fields you want to change. To change PART of system_message, default_user_message or compression_guide, use edit_profile_text or append_profile_text instead: passing one of them here replaces it whole, so you have to write all of it out again. Pass `clear_fields: [\"system_message\"]` (etc.) to revert a field to its inherited value. To re-parent the profile, pass `parent_profile_id` with the new parent's UUID; pass `\"parent_profile_id\"` in `clear_fields` to detach (standalone).",
 		`{"type":"object","required":["id"],"properties":{`+
 			`"id":{"type":"string","description":"Profile UUID."},`+
 			`"name":{"type":"string"},`+
@@ -120,6 +120,7 @@ func (s *Server) toolListProfiles(ctx context.Context, _ json.RawMessage) (ToolR
 type getProfileArgs struct {
 	ID      string `json:"id"`
 	Resolve bool   `json:"resolve"`
+	Full    bool   `json:"full"`
 }
 
 func (s *Server) toolGetProfile(ctx context.Context, args json.RawMessage) (ToolResult, error) {
@@ -137,9 +138,17 @@ func (s *Server) toolGetProfile(ctx context.Context, args json.RawMessage) (Tool
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	out := map[string]any{"profile": profileDetail(resp.Msg.GetProfile())}
+	detail := profileDetail(resp.Msg.GetProfile())
+	if !in.Full {
+		previewProfileText(detail)
+	}
+	out := map[string]any{"profile": detail}
 	if in.Resolve && resp.Msg.GetResolved() != nil {
-		out["resolved"] = profileDetail(resp.Msg.GetResolved())
+		resolved := profileDetail(resp.Msg.GetResolved())
+		if !in.Full {
+			previewProfileText(resolved)
+		}
+		out["resolved"] = resolved
 	}
 	return textResult(out), nil
 }
@@ -179,7 +188,9 @@ func (s *Server) toolCreateProfile(ctx context.Context, args json.RawMessage) (T
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	return textResult(map[string]any{"profile": profileDetail(resp.Msg.GetProfile())}), nil
+	detail := profileDetail(resp.Msg.GetProfile())
+	previewProfileText(detail)
+	return textResult(map[string]any{"profile": detail}), nil
 }
 
 // --- update_profile ------------------------------------------------------
@@ -221,7 +232,9 @@ func (s *Server) toolUpdateProfile(ctx context.Context, args json.RawMessage) (T
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	return textResult(map[string]any{"profile": profileDetail(resp.Msg.GetProfile())}), nil
+	detail := profileDetail(resp.Msg.GetProfile())
+	previewProfileText(detail)
+	return textResult(map[string]any{"profile": detail}), nil
 }
 
 // --- list_plugin_types ---------------------------------------------------
@@ -361,7 +374,7 @@ func (s *Server) toolUpsertUserPluginSettings(ctx context.Context, args json.Raw
 				return errorResult("elicitation failed: " + err.Error()), nil
 			}
 			if resp.Action != elicit.ActionAccept {
-				return errorResult("user " + string(resp.Action) + "ed the secret prompt — settings not saved"), nil
+				return errorResult("user " + refusalVerb(resp.Action) + " the secret prompt — settings not saved"), nil
 			}
 			var content map[string]string
 			if err := json.Unmarshal(resp.Content, &content); err != nil {
@@ -399,6 +412,19 @@ func (s *Server) toolUpsertUserPluginSettings(ctx context.Context, args json.Raw
 		"stored_fields": stored,
 		"hint":          "Globals saved. Next: call set_profile_plugins to attach the plugin to a profile (omit any global fields from config_json — the server merges them in at runtime).",
 	}), nil
+}
+
+// refusalVerb names a non-accept elicitation outcome in the past tense for
+// the in-band error the model reads.
+func refusalVerb(a elicit.Action) string {
+	switch a {
+	case elicit.ActionDecline:
+		return "declined"
+	case elicit.ActionCancel:
+		return "cancelled"
+	default:
+		return "did not accept"
+	}
 }
 
 // jsonEscape returns s with backslash + double-quote characters escaped

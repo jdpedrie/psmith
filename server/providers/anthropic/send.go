@@ -53,7 +53,7 @@ func (d *Driver) Send(ctx context.Context, req providers.SendRequest) (<-chan pr
 				p.TopK = param.Opt[int64]{}
 			}
 			if thinkingOn {
-				thinkingRequestConfig(&p, useAdaptive, effort, !droppedDisplay)
+				thinkingRequestConfig(&p, useAdaptive, effort, !droppedDisplay, req.ModelMaxOutputTokens)
 			}
 			// NewStreaming returns a *Stream that lazily decodes; errors
 			// surface via stream.Err() during iteration.
@@ -261,9 +261,12 @@ func buildMessageParams(req providers.SendRequest) (sdk.MessageNewParams, error)
 		out.System = systemBlocks
 	}
 
-	if req.Settings.MaxOutputTokens != nil {
+	switch {
+	case req.Settings.MaxOutputTokens != nil:
 		out.MaxTokens = int64(*req.Settings.MaxOutputTokens)
-	} else {
+	case req.ModelMaxOutputTokens > 0:
+		out.MaxTokens = int64(req.ModelMaxOutputTokens)
+	default:
 		out.MaxTokens = defaultMaxOutputTokens
 	}
 	// Adaptive-generation models lock temperature at 1.0 and 400 on any

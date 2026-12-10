@@ -17,7 +17,7 @@ import (
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/store"
@@ -113,7 +113,7 @@ func newFullSvcWithPool(t *testing.T) (*Service, *store.Queries, *stream.Supervi
 	t.Helper()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	sup := stream.New(q, slog.Default())
 	return NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default()), q, sup, pool
 }
@@ -666,4 +666,48 @@ func TestSendMessage_NoSupervisor_Unimplemented(t *testing.T) {
 		ModelId:        &mid,
 	}))
 	assertCode(t, err, connect.CodeUnimplemented)
+}
+
+// The driver is handed the model's own output ceiling beside the settings,
+// and the settings stay as the user left them: a ceiling is not a setting.
+func TestSendMessage_CarriesTheModelsOutputCeiling(t *testing.T) {
+	t.Parallel()
+	svc, q, _ := newFullSvc(t)
+	driverType := registerFakeDriver(t, "ceiling",
+		[]providers.Chunk{textChunk("ok"), doneChunk()}, nil)
+	f := seedSendable(t, q, driverType)
+	if _, err := q.UpsertUserModel(context.Background(), store.UpsertUserModelParams{
+		UserModelProviderID: f.provider.ID,
+		ModelID:             f.modelID,
+		DisplayName:         "Fake Model",
+		MaxOutputTokens:     i32ptr(64000),
+		MetadataSource:      "manual",
+		MetadataSnapshotAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("upsert model: %v", err)
+	}
+
+	pid := f.provider.ID.String()
+	mid := f.modelID
+	if _, err := svc.SendMessage(ctxAsUser(f.user), connect.NewRequest(&psmithv1.SendMessageRequest{
+		ConversationId: f.conv.ID.String(),
+		Content:        "hello",
+		ProviderId:     &pid,
+		ModelId:        &mid,
+	})); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	d := fetchDriver(t, driverType)
+	d.mu.Lock()
+	got := d.lastRequest
+	d.mu.Unlock()
+	if got == nil {
+		t.Fatal("driver never received a Send call")
+	}
+	if got.ModelMaxOutputTokens != 64000 {
+		t.Errorf("ModelMaxOutputTokens = %d, want the model row's 64000", got.ModelMaxOutputTokens)
+	}
+	if got.Settings.MaxOutputTokens != nil {
+		t.Errorf("Settings.MaxOutputTokens = %d, want unset", *got.Settings.MaxOutputTokens)
+	}
 }
