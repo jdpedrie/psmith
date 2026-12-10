@@ -58,10 +58,13 @@
 **Built to:** the board the owner accepted on 2026-12-10. The notes sit above the first conversation, under the filter chips.
 **Evidence:** `go test ./... -count=1` 76 packages ok; `swift test --filter ModelPriceChange` 6 tests pass against a live server; `ChatsRootFakeTests` 6 tests pass in the simulator, and the two dismissal tests fail with the button's action removed.
 
-### Task 6: The note on the Mac and the web
+### Task 6: The note on the Mac and the web — **done** 2026-12-10
 
-**Waiting on:** a board for each. The board the owner accepted shows the iOS chats list. The Mac's conversation list and the web's home page have their own canvases, and the standing rule asks for a board before any view changes.
-**Files when it goes ahead:** the Mac conversation list in `clients/psmithd-mac/PsmithMac`, `server/web` (a fragment on the home page and a dismiss route). The server, the RPCs and `AppModel.priceChanges` are already what both need.
+The owner asked for both on 2026-12-10 ("ok, do the mac and web price change") after seeing the iOS board. Each is the iOS note in its client's own note style, at the top of the list column where that client's offline note already sits. Neither has its own board; the renders were shown to the owner afterwards.
+
+**Mac:** `PriceChangeNote` in `clients/psmithd-mac/PsmithMac/ConversationListView.swift`, above the search field; loaded with the list and when the app becomes active. Four tests in `ConversationListTests`, one with a snapshot.
+**Web:** `server/web/price_note.go`, `priceNote` in `shell.templ`, `POST /price-changes/{id}/dismiss`. The dismiss swaps the list column in place with htmx and is a plain form post without it. Handler tests in `price_note_test.go` and a browser test, `TestBrowser_PriceNoteDismissesInPlace`.
+**Wording:** `priceLines` in Go mirrors `PsmithModelPriceChange.lines` in PsmithKit; both have the same table of cases.
 
 ## Self-review
 
@@ -69,5 +72,5 @@
 |---|---|
 | Prices refreshed periodically | 1, 2 |
 | A change to an active model is recorded | 2 |
-| A dismissable note on the home screen at next open | 3, 4, 5 (iOS), 6 (Mac and web, waiting on boards) |
+| A dismissable note on the home screen at next open | 3, 4, 5, 6 |
 | A hand-set price is left alone | 2, 3 |

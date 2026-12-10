@@ -68,6 +68,7 @@ struct ConversationListView: View {
         .task(id: showingArchived) {
             if showingArchived { await convos.loadArchived() }
         }
+        .task { await app.priceChanges.load() }
     }
 
     private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -87,6 +88,12 @@ struct ConversationListView: View {
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(SK.orange.opacity(0.12)))
+                .padding(.bottom, 8)
+            }
+            ForEach(app.priceChanges.changes) { change in
+                PriceChangeNote(change: change) {
+                    Task { await app.priceChanges.dismiss(change) }
+                }
                 .padding(.bottom, 8)
             }
             if showingArchived {
@@ -601,5 +608,41 @@ struct MKEmptyList<Action: View>: View {
 extension MKEmptyList where Action == EmptyView {
     init(systemImage: String, title: String, detail: String, top: CGFloat = 60) {
         self.init(systemImage: systemImage, title: title, detail: detail, top: top) { EmptyView() }
+    }
+}
+
+
+/// A price change the server made to one of the user's models (ADR-0023):
+/// the model, each price that moved, and a way to dismiss it. The Mac
+/// counterpart of the iOS chats list's note, in the list's own note style.
+struct PriceChangeNote: View {
+    let change: PsmithModelPriceChange
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "tag").font(.system(size: 11, weight: .medium)).foregroundStyle(SK.orange)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.title).sk(12, SK.text, weight: .semibold)
+                ForEach(change.lines, id: \.self) { line in
+                    Text(line).sk(11.5, SK.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(SK.secondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss price change for \(change.displayName)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(SK.orange.opacity(0.12)))
     }
 }

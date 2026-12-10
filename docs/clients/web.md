@@ -129,3 +129,8 @@ When a tool asks for input mid-run, the stream sends an `elicit` event with a ca
 ## Building and running
 
 The generated templ files are checked in, so `go build ./...` and `make build` need no extra step. The UI is served by `psmithd` on its normal address; open `/` (it redirects to `/login`). See [operations/configuration.md](../operations/configuration.md) for the server's environment.
+
+## Price-change notes
+
+A price the server changed on one of the user's models ([ADR-0023](../architecture/decisions/ADR-0023-enabled-models-prices-follow-the-catalog.md)) shows at the top of the list column, under the search field: the model, one line per price that moved, and a dismiss button. `loadList` asks `ListModelPriceChanges` for every render of the column. The button posts to `/price-changes/{id}/dismiss`; with htmx the answer is the list column without the note, and without it a redirect back. A failure to load the notes is logged and the list renders without them.
+

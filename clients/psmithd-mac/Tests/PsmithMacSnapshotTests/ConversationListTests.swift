@@ -498,4 +498,91 @@ struct ConversationListTests {
         #expect(names.contains { $0.contains("older") && $0.contains(old.formatted(.dateTime.month(.abbreviated).day())) })
         #expect(Bench.isSelected(bench.elements().first { MacE2E.name($0).contains("this week") }))
     }
+
+    // MARK: Price-change notes (ADR-0023)
+
+    nonisolated static func priceChange(_ id: String, _ name: String) -> Psmith_V1_ModelPriceChange {
+        var c = Psmith_V1_ModelPriceChange()
+        c.id = id
+        c.userModelProviderID = "prov-1"
+        c.modelID = id
+        c.displayName = name
+        c.oldPricing.inputPerMillionTokens = 15
+        c.oldPricing.outputPerMillionTokens = 75
+        c.newPricing.inputPerMillionTokens = 12
+        c.newPricing.outputPerMillionTokens = 60
+        c.changedAt = Google_Protobuf_Timestamp(date: ConversationListTests.longAgo)
+        return c
+    }
+
+    /// Serves `notes` and takes a dismissed one off the list, or refuses.
+    private func serveNotes(_ shelf: Shelf, _ notes: [Psmith_V1_ModelPriceChange], refuse: Bool = false) {
+        let open = Locked(notes)
+        shelf.backend.on("ModelProvidersService/ListModelPriceChanges") { (_: Psmith_V1_ListModelPriceChangesRequest) in
+            var out = Psmith_V1_ListModelPriceChangesResponse()
+            out.changes = open.value
+            return out
+        }
+        if refuse {
+            shelf.backend.fail("ModelProvidersService/DismissModelPriceChange", code: "unavailable", "the server is down")
+        } else {
+            shelf.backend.on("ModelProvidersService/DismissModelPriceChange") { (req: Psmith_V1_DismissModelPriceChangeRequest) in
+                open.value = open.value.filter { $0.id != req.id }
+                return Psmith_V1_DismissModelPriceChangeResponse()
+            }
+        }
+    }
+
+    @Test
+    func aPriceChangeShowsAsANoteAboveTheSearchField() async throws {
+        let s = try await mount(prepare: { shelf, _ in
+            self.serveNotes(shelf, [ConversationListTests.priceChange("m-1", "Claude Opus")])
+        })
+        defer { s.close() }
+        await s.bench.waitFor("the note never showed") { s.bench.labels().contains { $0.contains("Claude Opus price changed") } }
+        let labels = s.bench.labels().joined(separator: "\n")
+        #expect(labels.contains("Input $15 → $12 per 1M tokens"))
+        #expect(labels.contains("Output $75 → $60 per 1M tokens"))
+        #expect(s.bench.control(containing: "Dismiss price change for Claude Opus") != nil)
+        #expect(s.row("Weekly planning") != nil, "the note replaced the list")
+        s.bench.snapshot("price-note")
+    }
+
+    @Test
+    func dismissingANoteTakesItAwayAndTellsTheServer() async throws {
+        let s = try await mount(prepare: { shelf, _ in
+            self.serveNotes(shelf, [ConversationListTests.priceChange("m-1", "Claude Opus"), ConversationListTests.priceChange("m-2", "Gemini Pro")])
+        })
+        defer { s.close() }
+        await s.bench.waitFor("the notes never showed") { s.bench.labels().contains { $0.contains("Gemini Pro price changed") } }
+        await s.bench.click(try #require(s.bench.control(containing: "Dismiss price change for Claude Opus")))
+        await s.bench.waitFor("the note stayed up") { !s.bench.labels().contains { $0.contains("Claude Opus price changed") } }
+        await s.bench.waitFor("the server was never told") {
+            s.shelf.backend.requests("ModelProvidersService/DismissModelPriceChange", as: Psmith_V1_DismissModelPriceChangeRequest.self).map(\.id) == ["m-1"]
+        }
+        #expect(s.bench.labels().contains { $0.contains("Gemini Pro price changed") }, "the other note went with it")
+    }
+
+    @Test
+    func aDismissalTheServerRefusesPutsTheNoteBack() async throws {
+        let s = try await mount(prepare: { shelf, _ in
+            self.serveNotes(shelf, [ConversationListTests.priceChange("m-1", "Claude Opus")], refuse: true)
+        })
+        defer { s.close() }
+        await s.bench.waitFor("the note never showed") { s.bench.labels().contains { $0.contains("Claude Opus price changed") } }
+        await s.bench.click(try #require(s.bench.control(containing: "Dismiss price change for Claude Opus")))
+        await s.bench.waitFor("the dismissal never reached the server") {
+            !s.shelf.backend.requests("ModelProvidersService/DismissModelPriceChange", as: Psmith_V1_DismissModelPriceChangeRequest.self).isEmpty
+        }
+        await s.bench.waitFor("the note didn't come back") { s.bench.labels().contains { $0.contains("Claude Opus price changed") } }
+        #expect(s.world.app.priceChanges.dismissError != nil)
+    }
+
+    @Test
+    func withNoPriceChangesTheHeaderIsAsItWas() async throws {
+        let s = try await mount()
+        defer { s.close() }
+        await s.bench.pump(0.4)
+        #expect(!s.bench.labels().contains { $0.contains("price changed") })
+    }
 }

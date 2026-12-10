@@ -46,6 +46,8 @@ type listVM struct {
 	// (a bulk delete confirm re-renders with them).
 	Select   bool
 	Selected map[string]bool
+	// PriceNotes are the price changes the user hasn't dismissed.
+	PriceNotes []priceNoteVM
 	// ConfirmBulk asks before deleting the selection (?bulk=delete).
 	ConfirmBulk bool
 
@@ -222,6 +224,7 @@ func (h *Handler) loadList(ctx context.Context, r *http.Request, activeID, pageT
 		Archived: query != "" && q.Get("arch") == "1",
 		Select:   q.Get("select") != "", RenameID: q.Get(renameKey), ConfirmID: q.Get(confirmKey)}
 	vm.userInfo(ctx)
+	vm.PriceNotes = h.priceNotes(ctx)
 	if vm.Select {
 		vm.Selected = map[string]bool{}
 		for _, id := range q["id"] {

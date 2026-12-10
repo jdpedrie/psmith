@@ -10,6 +10,7 @@ func (h *Handler) mountList(mux *http.ServeMux) {
 	mux.HandleFunc("GET /new", h.requireUser(h.handleNewForm))
 	mux.HandleFunc("POST /new", h.requireUser(h.handleNewCreate))
 	mux.HandleFunc("POST /c/{id}/pin", h.requireUser(h.handlePinToggle))
+	mux.HandleFunc("POST /price-changes/{id}/dismiss", h.requireUser(h.handleDismissPriceChange))
 	mux.HandleFunc("POST /c/{id}/archive", h.requireUser(h.handleArchive))
 	mux.HandleFunc("POST /c/{id}/unarchive", h.requireUser(h.handleUnarchive))
 	mux.HandleFunc("POST /c/{id}/delete", h.requireUser(h.handleConversationDelete))

@@ -74,6 +74,9 @@ templ listColumn(l listVM) {
 			</label>
 		</form>
 		@offlineBanner(l)
+		for _, n := range l.PriceNotes {
+			@priceNote(l, n)
+		}
 		if l.Command != nil {
 			<div id="command-results">
 				@commandResults(*l.Command)
@@ -203,6 +206,27 @@ templ chips(l listVM) {
 				</a>
 			}
 		}
+	</div>
+}
+
+// priceNote is one price change on one of the user's models (ADR-0023).
+// Dismissing posts and swaps the list column; without script it is a plain
+// form post that comes back to the same list.
+templ priceNote(l listVM, n priceNoteVM) {
+	<div class="price-note" role="status">
+		@listIcon("tag")
+		<span class="price-note-text">
+			<b>{ n.Name } price changed</b>
+			for _, line := range n.Lines {
+				<span>{ line }</span>
+			}
+		</span>
+		<form method="post" action={ templ.SafeURL("/price-changes/" + n.ID + "/dismiss") } hx-post={ "/price-changes/" + n.ID + "/dismiss" } hx-target="#list" hx-select="#list" hx-swap="outerHTML">
+			<input type="hidden" name="back" value={ l.pageHref() }/>
+			<button class="price-note-x" type="submit" aria-label={ "Dismiss price change for " + n.Name }>
+				@listIcon("close")
+			</button>
+		</form>
 	</div>
 }
 

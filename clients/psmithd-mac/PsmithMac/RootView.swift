@@ -130,6 +130,7 @@ struct RootView: View {
         app.kickEventStream()
         // A preference changed on another device has no push.
         Task { await app.preferences.load() }
+        Task { await app.priceChanges.load() }
         guard let convos else { return }
         convos.refreshSoon()
         if let sel = convos.selectedID {
