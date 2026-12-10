@@ -131,8 +131,8 @@ func mustFinalize(t *testing.T, f *fixture, runID [16]byte) {
 func chunkCount(t *testing.T, f *fixture, runID [16]byte) int {
 	t.Helper()
 	rows, err := f.q.ListStreamChunks(context.Background(), store.ListStreamChunksParams{
-		StreamRunID: runID,
-		FromSequence:    0,
+		StreamRunID:  runID,
+		FromSequence: 0,
 		ToSequence:   1 << 62,
 		RowLimit:     10000,
 	})

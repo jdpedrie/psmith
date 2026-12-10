@@ -33,7 +33,7 @@ private let log = Logger(subsystem: "dev.jdpedrie.psmith", category: "HealthTool
 /// permissions rather than confidently reporting zero steps.
 enum HealthTools {
 
-    private static let store = HKHealthStore()
+    private static let live: any HealthStoring = LiveHealthStore()
 
     /// Registers all health handlers with the shared
     /// DeviceToolRegistry. Called from the iOS app's bootstrap.
@@ -41,36 +41,36 @@ enum HealthTools {
     /// Health app); handlers won't be advertised in capabilities
     /// in that case.
     static func register() {
-        guard HKHealthStore.isHealthDataAvailable() else {
+        guard live.isAvailable else {
             log.warning("HKHealthStore not available on this device; health_* handlers will NOT be registered")
             return
         }
         let r = DeviceToolRegistry.shared
-        r.register(name: "health_today_summary", handler: todaySummary)
-        r.register(name: "health_recent_workouts", handler: recentWorkouts)
-        r.register(name: "health_sleep_last_night", handler: sleepLastNight)
-        r.register(name: "health_vitals_recent", handler: vitalsRecent)
-        r.register(name: "health_query", handler: healthQuery)
+        r.register(name: "health_today_summary") { try await todaySummary($0, store: live, now: Date()) }
+        r.register(name: "health_recent_workouts") { try await recentWorkouts($0, store: live) }
+        r.register(name: "health_sleep_last_night") { try await sleepLastNight($0, store: live, now: Date()) }
+        r.register(name: "health_vitals_recent") { try await vitalsRecent($0, store: live, now: Date()) }
+        r.register(name: "health_query") { try await healthQuery($0, store: live, now: Date()) }
         log.notice("registered 5 HealthKit device-tool handlers")
     }
 
     // MARK: - Handlers
 
-    private static let todaySummary: DeviceToolHandler = { _ in
+    static func todaySummary(_ inputJSON: Data, store: any HealthStoring, now: Date) async throws -> Data {
         log.notice("health_today_summary: enter")
-        try await ensureHealthAccess()
+        try await ensureHealthAccess(store)
         log.notice("health_today_summary: auth returned, querying")
         let cal = Calendar.current
-        let start = cal.startOfDay(for: Date())
-        let end = Date()
+        let start = cal.startOfDay(for: now)
+        let end = now
         // NSPredicate isn't Sendable under Swift 6 strict concurrency,
         // so each async-let helper builds its own predicate from
         // start/end rather than sharing one across actor hops.
-        async let steps = sumQuantity(.stepCount, unit: .count(), start: start, end: end)
-        async let activeKcal = sumQuantity(.activeEnergyBurned, unit: .kilocalorie(), start: start, end: end)
-        async let exerciseMin = sumQuantity(.appleExerciseTime, unit: .minute(), start: start, end: end)
-        async let standHours = sumCategory(.appleStandHour, value: HKCategoryValueAppleStandHour.stood.rawValue, start: start, end: end)
-        async let distanceM = sumQuantity(.distanceWalkingRunning, unit: .meter(), start: start, end: end)
+        async let steps = sumQuantity(store, .stepCount, unit: .count(), start: start, end: end)
+        async let activeKcal = sumQuantity(store, .activeEnergyBurned, unit: .kilocalorie(), start: start, end: end)
+        async let exerciseMin = sumQuantity(store, .appleExerciseTime, unit: .minute(), start: start, end: end)
+        async let standHours = sumCategory(store, .appleStandHour, value: HKCategoryValueAppleStandHour.stood.rawValue, start: start, end: end)
+        async let distanceM = sumQuantity(store, .distanceWalkingRunning, unit: .meter(), start: start, end: end)
 
         let payload = TodaySummary(
             date: start,
@@ -83,26 +83,26 @@ enum HealthTools {
         return try JSONEncoder.iso8601.encode(payload)
     }
 
-    private static let recentWorkouts: DeviceToolHandler = { inputJSON in
+    static func recentWorkouts(_ inputJSON: Data, store: any HealthStoring) async throws -> Data {
         log.notice("health_recent_workouts: enter")
         let input = try decode(WorkoutsInput.self, from: inputJSON)
-        try await ensureHealthAccess()
+        try await ensureHealthAccess(store)
         log.notice("health_recent_workouts: auth returned, querying")
 
         let limit = max(1, min(input.limit ?? 50, 200))
-        let workouts = try await runSampleQuery(
-            type: .workoutType(),
+        let workouts = try await store.samples(
+            of: .workoutType(),
             start: input.startDate, end: input.endDate,
             limit: limit, ascending: false
-        ) { samples in (samples as? [HKWorkout]) ?? [] }
+        ).compactMap { $0 as? HKWorkout }
 
         let dtos = workouts.map(WorkoutDTO.init(from:))
         return try JSONEncoder.iso8601.encode(WorkoutsOutput(workouts: dtos))
     }
 
-    private static let sleepLastNight: DeviceToolHandler = { _ in
+    static func sleepLastNight(_ inputJSON: Data, store: any HealthStoring, now: Date) async throws -> Data {
         log.notice("health_sleep_last_night: enter")
-        try await ensureHealthAccess()
+        try await ensureHealthAccess(store)
         log.notice("health_sleep_last_night: auth returned, querying")
         guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
             return try JSONEncoder.iso8601.encode(EmptySleep())
@@ -110,13 +110,13 @@ enum HealthTools {
         // 36h window: catches naps logged earlier in the day plus
         // the most recent overnight session even when the user is
         // calling shortly after waking.
-        let end = Date()
+        let end = now
         let start = end.addingTimeInterval(-36 * 3600)
-        let samples = try await runSampleQuery(
-            type: sleepType,
+        let samples = try await store.samples(
+            of: sleepType,
             start: start, end: end,
             limit: HKObjectQueryNoLimit, ascending: true
-        ) { samples in (samples as? [HKCategorySample]) ?? [] }
+        ).compactMap { $0 as? HKCategorySample }
 
         if samples.isEmpty {
             return try JSONEncoder.iso8601.encode(EmptySleep())
@@ -125,19 +125,19 @@ enum HealthTools {
         return try JSONEncoder.iso8601.encode(summary)
     }
 
-    private static let vitalsRecent: DeviceToolHandler = { inputJSON in
+    static func vitalsRecent(_ inputJSON: Data, store: any HealthStoring, now: Date) async throws -> Data {
         log.notice("health_vitals_recent: enter")
         let input = try decode(VitalsInput.self, from: inputJSON)
-        try await ensureHealthAccess()
+        try await ensureHealthAccess(store)
         log.notice("health_vitals_recent: auth returned, querying")
 
         let days = max(1, min(input.days ?? 14, 90))
-        let end = Date()
+        let end = now
         let start = Calendar.current.date(byAdding: .day, value: -days, to: end) ?? end.addingTimeInterval(Double(-days) * 86400)
 
-        async let restingHR = recentQuantitySamples(.restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()), start: start, end: end, limit: 30)
-        async let hrv = recentQuantitySamples(.heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), start: start, end: end, limit: 30)
-        async let bodyMass = mostRecentQuantity(.bodyMass, unit: .gramUnit(with: .kilo))
+        async let restingHR = recentQuantitySamples(store, .restingHeartRate, unit: HKUnit.count().unitDivided(by: .minute()), start: start, end: end, limit: 30)
+        async let hrv = recentQuantitySamples(store, .heartRateVariabilitySDNN, unit: .secondUnit(with: .milli), start: start, end: end, limit: 30)
+        async let bodyMass = mostRecentQuantity(store, .bodyMass, unit: .gramUnit(with: .kilo))
 
         let payload = VitalsOutput(
             windowDays: days,
@@ -159,10 +159,10 @@ enum HealthTools {
     /// samples / nil. The model is told this in the tool description
     /// so it doesn't assert "you have no heart rate data" when the
     /// user actually has denied the permission.
-    private static let healthQuery: DeviceToolHandler = { inputJSON in
+    static func healthQuery(_ inputJSON: Data, store: any HealthStoring, now: Date) async throws -> Data {
         let input = try decode(QueryInput.self, from: inputJSON)
         log.notice("health_query: enter data_type=\(input.dataType, privacy: .public) aggregation=\(input.aggregation ?? "samples", privacy: .public)")
-        guard HKHealthStore.isHealthDataAvailable() else {
+        guard store.isAvailable else {
             log.warning("health_query: HKHealthStore not available")
             throw DeviceToolError.permissionDenied("health (not available on this device)")
         }
@@ -171,34 +171,23 @@ enum HealthTools {
             throw DeviceToolError.message(
                 "unknown health data_type '\(input.dataType)' — see tool description for the supported list")
         }
-        // Pre-auth status check — surfaces the per-type
-        // authorization state BEFORE we issue requestAuthorization.
-        // iOS's HealthKit privacy contract returns "not determined"
-        // even for types the user has explicitly read-denied (so
-        // the app can't tell whether the user said no vs hasn't
-        // been asked yet); but a status of `.sharingDenied` here
-        // is unambiguous and rare — most "no sheet appeared"
-        // reports trace back to either the entitlement not being
-        // signed into the build, or the request landing off-main.
-        let preStatus = store.authorizationStatus(for: entry.type)
-        log.notice("health_query: requesting auth for \(input.dataType, privacy: .public) (pre-status raw=\(preStatus.rawValue, privacy: .public))")
         // Per-type authorization. iOS shows the sheet only when
         // the user hasn't decided yet; subsequent calls for the
         // same type are no-ops.
-        try await requestRead(type: entry.type)
+        try await store.requestAuthorization(read: [entry.type])
         log.notice("health_query: auth request returned for \(input.dataType, privacy: .public)")
 
-        let end = input.endDate ?? Date()
+        let end = input.endDate ?? now
         let start = input.startDate ?? Calendar.current.date(byAdding: .day, value: -30, to: end) ?? end.addingTimeInterval(-30 * 86400)
         let mode = QueryAggregation(rawValue: input.aggregation ?? "samples") ?? .samples
 
         switch mode {
         case .samples:
             let limit = max(1, min(input.limit ?? 100, 500))
-            let samples = try await runSampleQuery(
-                type: entry.type, start: start, end: end,
+            let samples = try await store.samples(
+                of: entry.type, start: start, end: end,
                 limit: limit, ascending: false
-            ) { items in (items as? [HKQuantitySample]) ?? [] }
+            ).compactMap { $0 as? HKQuantitySample }
             let payload = QuerySamplesOutput(
                 dataType: input.dataType,
                 unit: entry.unitLabel,
@@ -208,14 +197,14 @@ enum HealthTools {
 
         case .sum:
             let (total, count) = try await statisticsQuery(
-                entry: entry, start: start, end: end, option: .cumulativeSum)
+                store, entry: entry, start: start, end: end, option: .cumulativeSum)
             return try JSONEncoder.iso8601.encode(QuerySumOutput(
                 dataType: input.dataType, unit: entry.unitLabel,
                 sum: total, sampleCount: count))
 
         case .average:
             let (avg, count) = try await statisticsQuery(
-                entry: entry, start: start, end: end, option: .discreteAverage)
+                store, entry: entry, start: start, end: end, option: .discreteAverage)
             return try JSONEncoder.iso8601.encode(QueryAverageOutput(
                 dataType: input.dataType, unit: entry.unitLabel,
                 average: avg, sampleCount: count))
@@ -223,10 +212,10 @@ enum HealthTools {
         case .latest:
             // No date filter — caller wants the most recent
             // sample regardless of the supplied range.
-            let samples = try await runSampleQuery(
-                type: entry.type, start: nil, end: nil,
+            let samples = try await store.samples(
+                of: entry.type, start: nil, end: nil,
                 limit: 1, ascending: false
-            ) { items in (items as? [HKQuantitySample]) ?? [] }
+            ).compactMap { $0 as? HKQuantitySample }
             if let s = samples.first {
                 return try JSONEncoder.iso8601.encode(QueryLatestOutput(
                     dataType: input.dataType, unit: entry.unitLabel,
@@ -239,55 +228,21 @@ enum HealthTools {
     }
 
     private static func statisticsQuery(
+        _ store: any HealthStoring,
         entry: QuantityRegistryEntry,
         start: Date, end: Date,
         option: HKStatisticsOptions
     ) async throws -> (value: Double, count: Int) {
-        try await withCheckedThrowingContinuation { cont in
-            let predicate = HKQuery.predicateForSamples(
-                withStart: start, end: end, options: [.strictStartDate])
-            let q = HKStatisticsQuery(
-                quantityType: entry.type,
-                quantitySamplePredicate: predicate,
-                options: option
-            ) { _, stats, error in
-                if let error { cont.resume(throwing: error); return }
-                let qty = (option == .cumulativeSum)
-                    ? stats?.sumQuantity()
-                    : stats?.averageQuantity()
-                let value = qty?.doubleValue(for: entry.unit) ?? 0
-                // sources().count isn't sample count — there's no
-                // sample-count getter on HKStatistics. Best proxy:
-                // run a separate sample query and count. For now
-                // we surface 0 when no samples and 1+ when stats
-                // returned a quantity so the model knows the bucket
-                // wasn't empty.
-                let count: Int = (qty != nil) ? 1 : 0
-                cont.resume(returning: (value, count))
-            }
-            store.execute(q)
-        }
-    }
-
-    /// Per-type read authorization.
-    ///
-    /// **Main-thread hop.** Apple's docs say
-    /// `requestAuthorization` is safe from any thread, but in
-    /// practice the permission sheet only surfaces reliably when
-    /// the request originates from the main actor — calls
-    /// dispatched off-main were silently failing for the user
-    /// (60s broker timeout with no sheet shown). The dispatcher
-    /// runs handlers on a detached Task; we hop to MainActor to
-    /// fire the request so the system has somewhere to present
-    /// the sheet from.
-    ///
-    /// Uses the iOS 15.4+ async `requestAuthorization` to avoid
-    /// the continuation dance (and to side-step the Swift 6
-    /// region-isolation analysis getting confused about
-    /// MainActor-isolated continuations).
-    @MainActor
-    private static func requestRead(type: HKObjectType) async throws {
-        try await store.requestAuthorization(toShare: [], read: [type])
+        let qty = try await store.statistic(of: entry.type, start: start, end: end, option: option)
+        let value = qty?.doubleValue(for: entry.unit) ?? 0
+        // sources().count isn't sample count — there's no
+        // sample-count getter on HKStatistics. Best proxy:
+        // run a separate sample query and count. For now
+        // we surface 0 when no samples and 1+ when stats
+        // returned a quantity so the model knows the bucket
+        // wasn't empty.
+        let count: Int = (qty != nil) ? 1 : 0
+        return (value, count)
     }
 
     // MARK: - Quantity type registry
@@ -297,13 +252,13 @@ enum HealthTools {
     /// it can phrase its answer with the right unit ("78 kg" vs
     /// "171 lb"). Kept in code (not derived from `HKUnit.unitString`)
     /// so additions are explicit + reviewable.
-    private struct QuantityRegistryEntry {
+    struct QuantityRegistryEntry {
         let type: HKQuantityType
         let unit: HKUnit
         let unitLabel: String
     }
 
-    private static let quantityRegistry: [String: QuantityRegistryEntry] = {
+    static let quantityRegistry: [String: QuantityRegistryEntry] = {
         var out: [String: QuantityRegistryEntry] = [:]
         func add(_ name: String, _ id: HKQuantityTypeIdentifier, _ unit: HKUnit, _ label: String) {
             guard let t = HKObjectType.quantityType(forIdentifier: id) else { return }
@@ -454,22 +409,18 @@ enum HealthTools {
     /// even a denial returns "success" here — the actual read
     /// returns empty data instead. We surface no error in that
     /// case so the model gets data-or-nothing on every call.
-    @MainActor
-    private static func ensureHealthAccess() async throws {
-        guard HKHealthStore.isHealthDataAvailable() else {
+    private static func ensureHealthAccess(_ store: any HealthStoring) async throws {
+        guard store.isAvailable else {
             throw DeviceToolError.permissionDenied("health (not available on this device)")
         }
-        // Hop to MainActor — see requestRead's comment. The async
-        // `requestAuthorization` is iOS 15.4+; the project's
-        // deployment target is 26.0 so it's always available here.
-        try await store.requestAuthorization(toShare: [], read: readTypes)
+        try await store.requestAuthorization(read: readTypes)
     }
 
     /// The union of types every handler in this file reads. Kept
     /// at file scope so the authorization sheet asks once for the
     /// full set rather than incrementally as the model fires
     /// different tools.
-    private static var readTypes: Set<HKObjectType> {
+    static var readTypes: Set<HKObjectType> {
         var set = Set<HKObjectType>()
         let qty: [HKQuantityTypeIdentifier] = [
             .stepCount, .activeEnergyBurned, .appleExerciseTime,
@@ -492,99 +443,59 @@ enum HealthTools {
     // MARK: - Quantity helpers
 
     private static func sumQuantity(
+        _ store: any HealthStoring,
         _ id: HKQuantityTypeIdentifier,
         unit: HKUnit,
         start: Date, end: Date
     ) async throws -> Double {
         guard let type = HKObjectType.quantityType(forIdentifier: id) else { return 0 }
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Double, Error>) in
-            let predicate = HKQuery.predicateForSamples(
-                withStart: start, end: end, options: [.strictStartDate])
-            let q = HKStatisticsQuery(
-                quantityType: type,
-                quantitySamplePredicate: predicate,
-                options: .cumulativeSum
-            ) { _, stats, error in
-                if let error { cont.resume(throwing: error); return }
-                let v = stats?.sumQuantity()?.doubleValue(for: unit) ?? 0
-                cont.resume(returning: v)
-            }
-            store.execute(q)
-        }
+        let sum = try await store.statistic(of: type, start: start, end: end, option: .cumulativeSum)
+        return sum?.doubleValue(for: unit) ?? 0
     }
 
     private static func sumCategory(
+        _ store: any HealthStoring,
         _ id: HKCategoryTypeIdentifier,
         value: Int,
         start: Date, end: Date
     ) async throws -> Int {
         guard let type = HKObjectType.categoryType(forIdentifier: id) else { return 0 }
-        let samples = try await runSampleQuery(
-            type: type, start: start, end: end,
+        let samples = try await store.samples(
+            of: type, start: start, end: end,
             limit: HKObjectQueryNoLimit, ascending: nil
-        ) { samples in (samples as? [HKCategorySample]) ?? [] }
+        ).compactMap { $0 as? HKCategorySample }
         return samples.filter { $0.value == value }.count
     }
 
     private static func recentQuantitySamples(
+        _ store: any HealthStoring,
         _ id: HKQuantityTypeIdentifier,
         unit: HKUnit,
         start: Date, end: Date,
         limit: Int
     ) async throws -> [QuantitySample] {
         guard let type = HKObjectType.quantityType(forIdentifier: id) else { return [] }
-        let samples = try await runSampleQuery(
-            type: type, start: start, end: end,
+        let samples = try await store.samples(
+            of: type, start: start, end: end,
             limit: limit, ascending: false
-        ) { samples in (samples as? [HKQuantitySample]) ?? [] }
+        ).compactMap { $0 as? HKQuantitySample }
         return samples.map {
             QuantitySample(date: $0.endDate, value: $0.quantity.doubleValue(for: unit))
         }
     }
 
     private static func mostRecentQuantity(
+        _ store: any HealthStoring,
         _ id: HKQuantityTypeIdentifier,
         unit: HKUnit
     ) async throws -> Double? {
         guard let type = HKObjectType.quantityType(forIdentifier: id) else { return nil }
         // No date filter — caller wants the literal most recent sample.
-        let samples = try await runSampleQuery(
-            type: type, start: nil, end: nil,
+        let samples = try await store.samples(
+            of: type, start: nil, end: nil,
             limit: 1, ascending: false
-        ) { samples in (samples as? [HKQuantitySample]) ?? [] }
+        ).compactMap { $0 as? HKQuantitySample }
         return samples.first?.quantity.doubleValue(for: unit)
-    }
-
-    /// Generic HKSampleQuery runner. Builds the predicate + sort
-    /// descriptors inline so the NSPredicate (not Sendable under
-    /// Swift 6) never crosses an actor boundary — every HealthKit
-    /// query goes through here for that reason.
-    private static func runSampleQuery<T: Sendable>(
-        type: HKSampleType,
-        start: Date?, end: Date?,
-        limit: Int,
-        ascending: Bool?,
-        transform: @Sendable @escaping ([HKSample]?) -> T
-    ) async throws -> T {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
-            let predicate: NSPredicate? = {
-                guard let start, let end else { return nil }
-                return HKQuery.predicateForSamples(withStart: start, end: end, options: [])
-            }()
-            let sort: [NSSortDescriptor]? = ascending.map {
-                [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: $0)]
-            }
-            let q = HKSampleQuery(
-                sampleType: type,
-                predicate: predicate,
-                limit: limit,
-                sortDescriptors: sort
-            ) { _, samples, error in
-                if let error { cont.resume(throwing: error); return }
-                cont.resume(returning: transform(samples))
-            }
-            store.execute(q)
-        }
     }
 
     // MARK: - Sleep summary
@@ -596,7 +507,7 @@ enum HealthTools {
     /// "last night" answer. Per-stage totals come from HKCategory
     /// values; legacy `.asleep` (pre-watchOS 9) collapses into
     /// the generic asleep bucket.
-    private static func summariseSleep(_ samples: [HKCategorySample]) -> SleepSummary {
+    static func summariseSleep(_ samples: [HKCategorySample]) -> SleepSummary {
         let sorted = samples.sorted { $0.startDate < $1.startDate }
         guard let last = sorted.last else { return SleepSummary() }
         var sessionStart = last.startDate
@@ -735,7 +646,7 @@ enum HealthTools {
     private struct EmptySleep: Encodable {
         let sleep: SleepSummary? = nil
     }
-    private struct SleepSummary: Encodable {
+    struct SleepSummary: Encodable {
         var bedtime: Date? = nil
         var wakeTime: Date? = nil
         var timeInBedMinutes: Int = 0
@@ -749,7 +660,7 @@ enum HealthTools {
             case stages
         }
     }
-    private struct SleepStages: Encodable {
+    struct SleepStages: Encodable {
         var remMinutes: Int = 0
         var coreMinutes: Int = 0
         var deepMinutes: Int = 0
@@ -763,12 +674,96 @@ enum HealthTools {
     }
 }
 
+/// What the health handlers need from HealthKit, so they can run against
+/// a store with known contents.
+protocol HealthStoring: Sendable {
+    var isAvailable: Bool { get }
+    func requestAuthorization(read: Set<HKObjectType>) async throws
+    /// Samples of one type. A nil `start` or `end` means no date filter; a
+    /// nil `ascending` means no sort.
+    func samples(of type: HKSampleType, start: Date?, end: Date?, limit: Int, ascending: Bool?) async throws -> [HKSample]
+    /// The sum (`.cumulativeSum`) or the average of a quantity over a
+    /// range, nil when the range holds no samples.
+    func statistic(of type: HKQuantityType, start: Date, end: Date, option: HKStatisticsOptions) async throws -> HKQuantity?
+}
+
+/// One shared `HKHealthStore` per process: Apple's docs say one instance
+/// per app, and reusing it avoids reseating the permission state.
+struct LiveHealthStore: HealthStoring {
+    private let store = HKHealthStore()
+
+    var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+
+    /// **Main-thread hop.** Apple's docs say `requestAuthorization` is
+    /// safe from any thread, but in practice the permission sheet only
+    /// surfaces reliably when the request originates from the main
+    /// actor: calls dispatched off-main were silently failing for the
+    /// user (60s broker timeout with no sheet shown). The dispatcher
+    /// runs handlers on a detached Task; we hop to MainActor to fire the
+    /// request so the system has somewhere to present the sheet from.
+    @MainActor
+    func requestAuthorization(read: Set<HKObjectType>) async throws {
+        // Surfaces the per-type authorization state before the request.
+        // HealthKit reports "not determined" even for types the user has
+        // read-denied, but `.sharingDenied` here is unambiguous and
+        // rare: most "no sheet appeared" reports trace back to the
+        // entitlement not being signed into the build, or the request
+        // landing off-main.
+        if read.count == 1, let type = read.first {
+            let status = store.authorizationStatus(for: type)
+            log.notice("requesting read auth for \(type.identifier, privacy: .public) (pre-status raw=\(status.rawValue, privacy: .public))")
+        }
+        try await store.requestAuthorization(toShare: [], read: read)
+    }
+
+    /// Builds the predicate and sort descriptors inline so the
+    /// NSPredicate (not Sendable under Swift 6) never crosses an actor
+    /// boundary.
+    func samples(of type: HKSampleType, start: Date?, end: Date?, limit: Int, ascending: Bool?) async throws -> [HKSample] {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[HKSample], Error>) in
+            let predicate: NSPredicate? = {
+                guard let start, let end else { return nil }
+                return HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+            }()
+            let sort: [NSSortDescriptor]? = ascending.map {
+                [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: $0)]
+            }
+            let q = HKSampleQuery(
+                sampleType: type,
+                predicate: predicate,
+                limit: limit,
+                sortDescriptors: sort
+            ) { _, samples, error in
+                if let error { cont.resume(throwing: error); return }
+                cont.resume(returning: samples ?? [])
+            }
+            store.execute(q)
+        }
+    }
+
+    func statistic(of type: HKQuantityType, start: Date, end: Date, option: HKStatisticsOptions) async throws -> HKQuantity? {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<HKQuantity?, Error>) in
+            let predicate = HKQuery.predicateForSamples(
+                withStart: start, end: end, options: [.strictStartDate])
+            let q = HKStatisticsQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: option
+            ) { _, stats, error in
+                if let error { cont.resume(throwing: error); return }
+                cont.resume(returning: option == .cumulativeSum ? stats?.sumQuantity() : stats?.averageQuantity())
+            }
+            store.execute(q)
+        }
+    }
+}
+
 /// Map a `HKWorkoutActivityType` to a short kebab-case label the
 /// model can read without us having to ship the full Apple enum
 /// list. Falls back to "other" for activity types we haven't
 /// named — better than dumping the raw enum int, which the model
 /// would happily quote back to the user.
-private func workoutActivityLabel(_ t: HKWorkoutActivityType) -> String {
+func workoutActivityLabel(_ t: HKWorkoutActivityType) -> String {
     switch t {
     case .running:                  return "running"
     case .walking:                  return "walking"

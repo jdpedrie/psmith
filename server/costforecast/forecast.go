@@ -198,6 +198,10 @@ type Forecast struct {
 	InputPerMillion      float64
 	CacheReadPerMillion  *float64
 	CacheWritePerMillion *float64
+	// CacheMarkerOnly and CacheFreeTailTokens carry the cache policy's
+	// fields of the same names, for the expiring-block strip rule.
+	CacheMarkerOnly     bool
+	CacheFreeTailTokens int
 }
 
 // Compute predicts the next request's input cost.
@@ -232,6 +236,9 @@ func Compute(in Input) Forecast {
 		Threshold:       threshold,
 		InputTokens:     total,
 		InputPerMillion: *rates.InputPerMillion,
+
+		CacheMarkerOnly:     in.Cache.MarkerOnly,
+		CacheFreeTailTokens: in.Cache.FreeTailTokens,
 	}
 
 	uncached := *rates.InputPerMillion

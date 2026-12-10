@@ -94,13 +94,10 @@ func (t *Transport) handleStderrCallback() {
 
 	scanner := bufio.NewScanner(t.stderrPipe)
 
+	// Runs to EOF rather than stopping at cancellation: what a process says
+	// on stderr just before it exits is usually why it exited, and Close
+	// cancels the context before this goroutine has caught up.
 	for scanner.Scan() {
-		select {
-		case <-t.ctx.Done():
-			return
-		default:
-		}
-
 		// Strip trailing whitespace (matches Python's rstrip())
 		line := strings.TrimRight(scanner.Text(), " \t\r\n")
 

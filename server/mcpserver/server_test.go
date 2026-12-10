@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/storage"
@@ -32,6 +33,7 @@ import (
 type fixture struct {
 	server  *Server
 	queries *store.Queries
+	pool    *pgxpool.Pool
 	user    store.User
 	ctx     context.Context
 }
@@ -56,7 +58,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 
 	cipher := crypto.Nop{}
-	catalog := modelmeta.NewLiveCatalog(nil)
+	catalog := modelmetatest.Offline()
 	supervisor := stream.New(q, slog.Default())
 	fileStore, err := storage.NewFS(t.TempDir())
 	if err != nil {
@@ -77,7 +79,7 @@ func newFixture(t *testing.T) *fixture {
 		CreatedAt:   user.CreatedAt,
 		UpdatedAt:   user.UpdatedAt,
 	})
-	return &fixture{server: srv, queries: q, user: user, ctx: ctx}
+	return &fixture{server: srv, queries: q, pool: pool, user: user, ctx: ctx}
 }
 
 // callRPC marshals one JSON-RPC request, dispatches it, decodes the

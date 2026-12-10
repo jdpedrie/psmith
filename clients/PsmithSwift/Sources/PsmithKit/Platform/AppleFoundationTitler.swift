@@ -81,7 +81,7 @@ public struct AppleFoundationTitler: LocalTitler {
 
     /// System-style instruction sent once on session init. Mirrors the
     /// server's `defaultTitleGuide` plus the optional user-supplied guide.
-    private static func buildInstructions(guide: String?) -> String {
+    static func buildInstructions(guide: String?) -> String {
         var pieces: [String] = [
             "You write very short titles for chat conversations.",
             "Reply with only the title — 2 to 5 words, no quotes, no punctuation, no preamble.",
@@ -92,7 +92,7 @@ public struct AppleFoundationTitler: LocalTitler {
         return pieces.joined(separator: " ")
     }
 
-    private static func buildPrompt(transcript: String) -> String {
+    static func buildPrompt(transcript: String) -> String {
         "Write a 2–5 word title for the following exchange:\n\n\(transcript)"
     }
 

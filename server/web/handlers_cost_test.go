@@ -21,7 +21,7 @@ import (
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/costforecast"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
@@ -286,7 +286,7 @@ func newCostFx(t *testing.T) *costFx {
 	t.Helper()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	sup := stream.New(q, slog.Default())
 	convos := conversations.NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default())
 	h := New(Deps{Queries: q, Auth: auth.NewService(q), Conversations: convos,

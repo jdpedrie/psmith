@@ -34,9 +34,9 @@ const defaultDSN = "postgres://clark:clark@localhost:5433/clark?sslmode=disable"
 //	              who find double-negation unreadable
 //	-db DSN       database URL (default: $DATABASE_URL or the
 //	              standard local dev DSN)
-func useraddCmd(args []string) int {
+func useraddCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("useradd", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: psmith useradd [flags]
 
@@ -61,7 +61,7 @@ Flags:
 	}
 
 	if strings.TrimSpace(*username) == "" {
-		fmt.Fprintln(os.Stderr, "psmith useradd: -u <username> is required")
+		fmt.Fprintln(stderr, "psmith useradd: -u <username> is required")
 		fs.Usage()
 		return 2
 	}
@@ -72,14 +72,14 @@ Flags:
 	pw := *password
 	if pw == "" {
 		var err error
-		pw, err = readPasswordInteractive()
+		pw, err = readPassword()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "psmith useradd: read password: %v\n", err)
+			fmt.Fprintf(stderr, "psmith useradd: read password: %v\n", err)
 			return 1
 		}
 	}
 	if pw == "" {
-		fmt.Fprintln(os.Stderr, "psmith useradd: empty password rejected")
+		fmt.Fprintln(stderr, "psmith useradd: empty password rejected")
 		return 1
 	}
 
@@ -94,20 +94,19 @@ Flags:
 		dbURL = defaultDSN
 	}
 
-	if err := createUser(*username, pw, *admin, dbURL); err != nil {
-		fmt.Fprintf(os.Stderr, "psmith useradd: %v\n", err)
+	if err := createUser(ctx, *username, pw, *admin, dbURL); err != nil {
+		fmt.Fprintf(stderr, "psmith useradd: %v\n", err)
 		return 1
 	}
 	role := "user"
 	if *admin {
 		role = "admin"
 	}
-	fmt.Printf("created %s %q\n", role, *username)
+	fmt.Fprintf(stdout, "created %s %q\n", role, *username)
 	return 0
 }
 
-func createUser(username, password string, admin bool, dsn string) error {
-	ctx := context.Background()
+func createUser(ctx context.Context, username, password string, admin bool, dsn string) error {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("connect to database: %w", err)
@@ -141,22 +140,32 @@ func createUser(username, password string, admin bool, dsn string) error {
 	return nil
 }
 
+// readPassword is where useradd gets a password it was not given with -p.
+// A variable so tests can answer the prompt without a terminal.
+var readPassword = readPasswordInteractive
+
 // readPasswordInteractive reads a password from /dev/tty (or stdin if
 // /dev/tty isn't available — e.g., piped input) with terminal echo
 // disabled. Trailing newline trimmed. Empty result is allowed; the
 // caller decides whether to reject.
 func readPasswordInteractive() (string, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	return readPasswordFrom(func() (*os.File, error) {
+		return os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	}, os.Stdin)
+}
+
+func readPasswordFrom(openTTY func() (*os.File, error), stdin *os.File) (string, error) {
+	tty, err := openTTY()
 	if err != nil {
 		// No /dev/tty (CI, redirected stdin). Fall back to a bare
 		// stdin read with no echo control — safer to fail loudly
 		// than to read an echo'd password.
-		if _, isTerm := isTerminal(int(os.Stdin.Fd())); !isTerm {
-			return readLine(os.Stdin)
+		if _, isTerm := isTerminal(int(stdin.Fd())); !isTerm {
+			return readLine(stdin)
 		}
 		// stdin IS a terminal but /dev/tty isn't openable. Use the
 		// stdin file descriptor directly.
-		return readPasswordFromFD(int(os.Stdin.Fd()))
+		return readPasswordFromFD(int(stdin.Fd()))
 	}
 	defer tty.Close()
 	fmt.Fprint(tty, "password: ")

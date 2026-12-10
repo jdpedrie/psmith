@@ -111,19 +111,15 @@ Wrap the choices in ` + lcOpenTag + `...` + lcCloseTag + `. The body MUST be a s
 //   - SystemPrompter: appends a brief instruction telling the model to wrap
 //     a list of lettered choices in OpenTag...CloseTag at the end of every
 //     assistant turn.
-//   - HistoryTransformer: in assistant messages whose distance from head is
-//     greater than KeepLastN, splices out OpenTag...CloseTag (inclusive of
-//     surrounding whitespace). Older choices were useful only for the next
-//     user turn; once that's past they're dead weight.
+//   - HistoryTransformer: appends the per-turn reminder to the head user
+//     message.
+//   - ExpiringBlockProvider: registers OpenTag...CloseTag with a lifetime of
+//     KeepLastN replies. Older choices were useful only for the next user
+//     turn; once that's past they're dead weight. When they actually leave
+//     the wire is a cost decision the core makes from the provider's
+//     prices and cache kind. See docs/design/expiring-blocks.md.
 //   - DisplayTransformer: strips just the tag delimiters (keeps content) so
 //     the user sees clean choice text in the UI.
-//
-// CacheStable: not declared. On non-Anthropic providers the strip
-// trails the cache hit zone by 2 instead of 1 (bounded; see "Cache
-// observability" in the architecture doc). On Anthropic the strip is
-// skipped entirely (TransformHistoryMessage), keeping the prefix
-// byte-stable so the implicit prompt cache stays warm — the choice
-// blocks ride along in the cached region at ~0.1x read cost.
 type letteredChoices struct {
 	cfg letteredChoicesConfig
 }
@@ -267,37 +263,17 @@ func (p *letteredChoices) TransformHistoryMessage(msg providers.WireMessage, pos
 	if msg.Role != "assistant" {
 		return pluginapi.OneMessage(msg)
 	}
-	// Anthropic prompt-cache preservation. Anthropic places its single
-	// cache breakpoint on the last assistant turn, so the cached prefix
-	// includes recent assistant messages verbatim. Stripping a choice
-	// block from an assistant message that was intact on a prior send
-	// (the most-recent turn becomes the second-most-recent next turn and
-	// then gets stripped) mutates a message INSIDE the cached prefix —
-	// busting the cache from that point and reprocessing the whole tail
-	// at full price every turn. The choice block is a handful of lines;
-	// keeping it intact is far cheaper than the cache miss it would
-	// cause (cache reads bill at ~0.1x input). So on Anthropic we never
-	// strip — history stays byte-stable turn-over-turn and the cache
-	// stays warm. Other providers (no implicit prefix cache keyed on
-	// exact bytes the same way) keep the token-saving strip.
-	if pos.DestProviderType == "anthropic" {
-		return pluginapi.OneMessage(msg)
-	}
-	// FromHeadSameRole counts only assistant messages back from the head:
-	// 0 = most recent assistant turn, 1 = the one before, etc. KeepLastN=1
-	// keeps choices on FromHeadSameRole=0 (the most recent) and strips from
-	// every older assistant — independent of how user/assistant rows
-	// interleave (which can vary under forks).
-	if pos.FromHeadSameRole < p.cfg.KeepLastN {
-		return pluginapi.OneMessage(msg)
-	}
-	stripped := stripBetween(msg.Content, lcOpenTag, lcCloseTag)
-	if stripped == msg.Content {
-		return pluginapi.OneMessage(msg)
-	}
-	out := msg
-	out.Content = stripped
-	return pluginapi.OneMessage(out)
+	return pluginapi.OneMessage(msg)
+}
+
+// --- ExpiringBlockProvider ---
+
+// ExpiringBlockRules hands old choice blocks to the shared expiring-block
+// mechanism, which decides per send whether dropping them is worth the
+// cache it breaks. keep_last_n counts the reply holding the block, a rule's
+// lifetime counts the replies after it, hence the one.
+func (p *letteredChoices) ExpiringBlockRules() []pluginapi.ExpiringRule {
+	return []pluginapi.ExpiringRule{{Open: lcOpenTag, Close: lcCloseTag, After: p.cfg.KeepLastN - 1}}
 }
 
 // --- DisplayTransformer ---
@@ -606,49 +582,4 @@ func (p *letteredChoices) parseChoiceItems(body string) []map[string]string {
 		return nil
 	}
 	return items
-}
-
-// stripBetween removes every span starting at openTag and ending at the next
-// closeTag (inclusive of both). Surrounding whitespace is collapsed: when
-// the strip leaves non-empty content on both sides, they're rejoined with a
-// single blank-line separator ("\n\n"); when one side is empty, the other
-// is returned with its trailing/leading whitespace trimmed.
-//
-// This avoids two over-eager corner cases: (1) leaving a stack of consecutive
-// blank lines where a block was, and (2) eating ALL whitespace between two
-// adjacent stripped blocks, smashing the surrounding bodies together.
-//
-// Unmatched openTag (no closeTag found after it) is left in place — better
-// to surface a malformed message than silently truncate to end-of-string.
-func stripBetween(s, openTag, closeTag string) string {
-	if openTag == "" || closeTag == "" {
-		return s
-	}
-	var b strings.Builder
-	for {
-		i := strings.Index(s, openTag)
-		if i < 0 {
-			b.WriteString(s)
-			return b.String()
-		}
-		j := strings.Index(s[i+len(openTag):], closeTag)
-		if j < 0 {
-			b.WriteString(s)
-			return b.String()
-		}
-		end := i + len(openTag) + j + len(closeTag)
-		pre := strings.TrimRight(s[:i], " \t\n\r")
-		post := strings.TrimLeft(s[end:], " \t\n\r")
-		switch {
-		case pre != "" && post != "":
-			b.WriteString(pre)
-			b.WriteString("\n\n")
-			s = post
-		case pre != "":
-			b.WriteString(pre)
-			s = post // empty
-		default:
-			s = post
-		}
-	}
 }

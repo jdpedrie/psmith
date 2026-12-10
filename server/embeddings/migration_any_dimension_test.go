@@ -55,15 +55,21 @@ func TestMigration_EmbeddingAnyDimension_DownAndUp(t *testing.T) {
 	// the same job in production.
 	f.pool.Reset()
 
-	kept, err := f.q.GetMessageByID(ctx, f.msgs[0].ID)
-	if err != nil || kept.Embedding == nil {
-		t.Errorf("the 768-dimension vector did not survive Down (err %v)", err)
+	// Read with plain SQL: the generated queries select every column the
+	// current schema has, and at version 57 the later ones don't exist.
+	triple := func(id uuid.UUID) (hasVector, hasModel, hasAt bool) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx,
+			`SELECT embedding IS NOT NULL, embedding_model IS NOT NULL, embedding_at IS NOT NULL FROM messages WHERE id = $1`,
+			id).Scan(&hasVector, &hasModel, &hasAt); err != nil {
+			t.Fatalf("read embedding triple: %v", err)
+		}
+		return
 	}
-	cleared, err := f.q.GetMessageByID(ctx, f.msgs[1].ID)
-	if err != nil {
-		t.Fatalf("GetMessageByID: %v", err)
+	if kept, _, _ := triple(f.msgs[0].ID); !kept {
+		t.Error("the 768-dimension vector did not survive Down")
 	}
-	if cleared.Embedding != nil || cleared.EmbeddingModel != nil || cleared.EmbeddingAt != nil {
+	if v, m, at := triple(f.msgs[1].ID); v || m || at {
 		t.Error("the 1536-dimension row kept part of its embedding triple after Down")
 	}
 	if err := set(f.msgs[2].ID, 1536); err == nil {

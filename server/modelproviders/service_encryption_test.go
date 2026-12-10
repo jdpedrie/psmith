@@ -11,7 +11,7 @@ import (
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/jdpedrie/psmith/server/testutil"
 )
@@ -40,7 +40,7 @@ func newEncryptedTestService(t *testing.T) (*Service, *store.Queries, crypto.Cip
 	pool := testutil.Pool(t)
 	q := store.New(pool)
 	cipher := realCipher(t)
-	return NewService(q, modelmeta.NewLiveCatalog(nil), cipher, nil), q, cipher
+	return NewService(q, modelmetatest.Offline(), cipher, nil), q, cipher
 }
 
 // TestEncryption_CreateProviderRoundTripsThroughCiphertext is the

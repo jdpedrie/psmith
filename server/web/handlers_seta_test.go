@@ -16,7 +16,7 @@ import (
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/providerauth"
@@ -45,7 +45,7 @@ func newSAEnvAuth(t *testing.T, admin bool, mgr *providerauth.Manager) *saEnv {
 	t.Helper()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	models := modelproviders.NewService(q, modelmeta.NewLiveCatalog(nil), crypto.Nop{}, slog.Default())
+	models := modelproviders.NewService(q, modelmetatest.Offline(), crypto.Nop{}, slog.Default())
 	if mgr != nil {
 		models = models.WithProviderAuth(mgr)
 	}

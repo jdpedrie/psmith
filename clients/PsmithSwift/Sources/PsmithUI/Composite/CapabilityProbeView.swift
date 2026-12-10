@@ -121,7 +121,7 @@ public struct CapabilityProbeView: View {
         }
     }
 
-    private func icon(_ o: PsmithProbeOutcome) -> String {
+    func icon(_ o: PsmithProbeOutcome) -> String {
         switch o {
         case .supported: return "checkmark.circle.fill"
         case .unsupported: return "slash.circle"

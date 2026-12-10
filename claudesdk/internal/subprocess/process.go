@@ -58,7 +58,7 @@ func (t *Transport) terminateProcess() error {
 			}
 		}
 		return err
-	case <-time.After(terminationTimeoutSeconds * time.Second):
+	case <-time.After(t.terminationTimeout):
 		// Force kill after 5 seconds
 		if killErr := t.cmd.Process.Kill(); killErr != nil && !isProcessAlreadyFinishedError(killErr) {
 			return killErr

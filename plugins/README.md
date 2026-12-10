@@ -17,16 +17,17 @@ public extension surface, not a server internal.
 | [`component_builder`](component_builder/) | User-defined structured-output recipes rendered as components | Configurable, SystemPrompter, HistoryTransformer, ContentRenderer |
 | [`context_packs`](context_packs/) | Deferred profile background delivered on demand | Configurable, SystemPrompter, MessageEnvelope, PendingStateProvider, PanelProvider, ActionHandler |
 | [`council`](council/) | A panel of personas answering and then arguing, each as its own message | Configurable, TurnRouter, SystemPrompter, HistoryTransformer, PendingStateProvider |
+| [`expiring_blocks`](expiring_blocks/) | Turns on the `<expires>` tag: text a reply marks as worth sending back for only a few turns | Configurable, ExpiringBlockProvider |
 | [`files`](files/) | Read and write a granted folder of markdown or text files | Configurable, ToolProvider |
 | [`game_master`](game_master/) | A turn-based management game with the rules held server-side | Configurable, SystemPrompter, ToolProvider, AssistantContentTransformer, DisplayTransformer, ContentRenderer |
 | [`imagegen`](imagegen/) | `generate_image`, returned as a tool attachment | Configurable, ToolProvider |
-| [`lettered_choices`](lettered_choices/) | A lettered menu of next moves, rendered as tappable buttons | Configurable, SystemPrompter, HistoryTransformer, DisplayTransformer, ContentRenderer |
+| [`lettered_choices`](lettered_choices/) | A lettered menu of next moves, rendered as tappable buttons | Configurable, SystemPrompter, HistoryTransformer, ExpiringBlockProvider, DisplayTransformer, ContentRenderer |
 | [`mcp`](mcp/) | Bridges one MCP server's tools in, over stdio or http | Configurable, ToolProvider |
 | [`memory`](memory/) | `search_history`, for recovering compressed-out context | Configurable, ToolProvider |
 | [`text_injector`](text_injector/) | Free-form prompt shaping without writing Go | Configurable, SystemPrompter, HistoryTransformer |
 
 `plugins/all` is not a plugin. It is the blank-import aggregator that links the
-other twelve into the binary.
+other fourteen into the binary.
 
 ## Conventions
 

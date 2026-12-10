@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -28,9 +29,9 @@ import (
 // On success prints "applied N migrations (now at version V)" or
 // "already at version V, no changes". Non-zero exit means the database
 // wasn't migrated; the goose error gets surfaced verbatim.
-func installCmd(args []string) int {
+func installCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), `Usage: psmith install [flags]
 
@@ -67,13 +68,13 @@ Flags:
 
 	sqlDB, err := sql.Open("pgx", dbURL)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: open database: %v\n", err)
+		fmt.Fprintf(stderr, "psmith install: open database: %v\n", err)
 		return 1
 	}
 	defer sqlDB.Close()
 	if err := sqlDB.Ping(); err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: connect: %v\n", err)
-		fmt.Fprintf(os.Stderr, "  (target: %s)\n", redactDSN(dbURL))
+		fmt.Fprintf(stderr, "psmith install: connect: %v\n", err)
+		fmt.Fprintf(stderr, "  (target: %s)\n", redactDSN(dbURL))
 		return 1
 	}
 
@@ -85,13 +86,13 @@ Flags:
 	// no-op, and a pre-installed extension surfaces a friendly
 	// "already installed, continuing" path.
 	if err := ensureExtensions(sqlDB); err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: ensure extensions: %v\n", err)
+		fmt.Fprintf(stderr, "psmith install: ensure extensions: %v\n", err)
 		return 1
 	}
 
 	goose.SetBaseFS(db.Migrations)
 	if err := goose.SetDialect("postgres"); err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: set dialect: %v\n", err)
+		fmt.Fprintf(stderr, "psmith install: set dialect: %v\n", err)
 		return 1
 	}
 	// Quiet goose's per-statement chatter; we surface a single summary
@@ -101,9 +102,9 @@ Flags:
 	if *statusOnly {
 		// Status renders to stdout; restore the default logger so the
 		// rendered table is visible.
-		goose.SetLogger(stdLogger{})
+		goose.SetLogger(stdLogger{stdout: stdout})
 		if err := goose.Status(sqlDB, "migrations"); err != nil {
-			fmt.Fprintf(os.Stderr, "psmith install: status: %v\n", err)
+			fmt.Fprintf(stderr, "psmith install: status: %v\n", err)
 			return 1
 		}
 		return 0
@@ -111,32 +112,32 @@ Flags:
 
 	before, err := goose.GetDBVersion(sqlDB)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: read current version: %v\n", err)
+		fmt.Fprintf(stderr, "psmith install: read current version: %v\n", err)
 		return 1
 	}
 
 	if *target >= 0 {
 		if err := goose.UpTo(sqlDB, "migrations", *target); err != nil {
-			fmt.Fprintf(os.Stderr, "psmith install: %v\n", err)
+			fmt.Fprintf(stderr, "psmith install: %v\n", err)
 			return 1
 		}
 	} else {
 		if err := goose.Up(sqlDB, "migrations"); err != nil {
-			fmt.Fprintf(os.Stderr, "psmith install: %v\n", err)
+			fmt.Fprintf(stderr, "psmith install: %v\n", err)
 			return 1
 		}
 	}
 
 	after, err := goose.GetDBVersion(sqlDB)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "psmith install: read post-migrate version: %v\n", err)
+		fmt.Fprintf(stderr, "psmith install: read post-migrate version: %v\n", err)
 		return 1
 	}
 
 	if before == after {
-		fmt.Printf("already at migration %d, no changes\n", after)
+		fmt.Fprintf(stdout, "already at migration %d, no changes\n", after)
 	} else {
-		fmt.Printf("applied %d migration(s); now at version %d\n", after-before, after)
+		fmt.Fprintf(stdout, "applied %d migration(s); now at version %d\n", after-before, after)
 	}
 	return 0
 }
@@ -164,14 +165,14 @@ func redactDSN(dsn string) string {
 
 // stdLogger satisfies goose.Logger by forwarding to fmt. Used for the
 // -status path where we want goose's table output verbatim.
-type stdLogger struct{}
+type stdLogger struct{ stdout io.Writer }
 
 func (stdLogger) Fatalf(format string, v ...any) {
 	fmt.Fprintf(os.Stderr, format, v...)
 	os.Exit(1)
 }
-func (stdLogger) Printf(format string, v ...any) {
-	fmt.Printf(format, v...)
+func (l stdLogger) Printf(format string, v ...any) {
+	fmt.Fprintf(l.stdout, format, v...)
 }
 
 // Compile-time check: the Goose error wrapping above only matters if

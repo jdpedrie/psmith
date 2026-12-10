@@ -26,7 +26,7 @@ import (
 	"github.com/jdpedrie/psmith/server/crypto"
 	"github.com/jdpedrie/psmith/server/events"
 	"github.com/jdpedrie/psmith/server/files"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
@@ -101,7 +101,7 @@ func newBrowserEnvAuth(t *testing.T, mgr *providerauth.Manager) *browserEnv {
 	fake := fakellm.NewServer(t, fakellm.FlavorAnthropic)
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	bus := events.New(slog.Default())
 	sup := stream.New(q, slog.Default())
 	authSvc := auth.NewService(q)

@@ -30,7 +30,7 @@ public struct CardListRenderer: View {
         self.onAction = onAction
     }
 
-    private struct Props: Decodable {
+    struct Props: Decodable {
         struct Item: Decodable, Hashable {
             let title: String
             let description: String?

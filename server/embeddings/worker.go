@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jdpedrie/psmith/pluginapi"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/pgvector/pgvector-go"
 )
@@ -276,7 +277,10 @@ func (w *Worker) embedUserBatch(ctx context.Context, userID uuid.UUID, rows []st
 	}
 	inputs := make([]string, len(rows))
 	for i, r := range rows {
-		inputs[i] = r.Content
+		// Hidden expiring blocks never reach the chat, so they stay out of
+		// what search can find. The worker has no pipeline, so it reads
+		// the tag as written whether or not the conversation has it on.
+		inputs[i] = pluginapi.UnwrapExpiringBlocks(r.Content, embeddedInlineTag)
 	}
 	vectors, err := embedder.Embed(ctx, inputs)
 	if err != nil {
@@ -399,3 +403,5 @@ func (c *CachingResolver) Invalidate(userID uuid.UUID) {
 	defer c.mu.Unlock()
 	delete(c.cache, userID)
 }
+
+var embeddedInlineTag = []pluginapi.ExpiringRule{{Inline: true, After: -1}}

@@ -61,6 +61,9 @@ public struct StreamingRow: View {
     /// list falls back to rendering the streamed text verbatim as
     /// markdown.
     let streamingComponents: [PsmithStreamingComponentTag]
+    /// The conversation's inline `<expires>` rule. Nil leaves the tag
+    /// on screen as typed.
+    let inlineExpiringTag: PsmithInlineExpiringTag?
     @Environment(\.chatPaneWidth) private var paneWidth
 
     public init(
@@ -73,7 +76,8 @@ public struct StreamingRow: View {
         toolCalls: [LiveToolCall],
         toolCallExpansionBinding: ((LiveToolCall) -> Binding<Bool>)? = nil,
         isCompression: Bool = false,
-        streamingComponents: [PsmithStreamingComponentTag] = []
+        streamingComponents: [PsmithStreamingComponentTag] = [],
+        inlineExpiringTag: PsmithInlineExpiringTag? = nil
     ) {
         self.text = text
         self.thinkingText = thinkingText
@@ -85,6 +89,7 @@ public struct StreamingRow: View {
         self.toolCallExpansionBinding = toolCallExpansionBinding
         self.isCompression = isCompression
         self.streamingComponents = streamingComponents
+        self.inlineExpiringTag = inlineExpiringTag
     }
 
     public var body: some View {
@@ -197,8 +202,10 @@ public struct StreamingRow: View {
     /// placeholder until the next stream tick fills them in.
     ///
     /// When `streamingComponents` is empty (the common pre-config
-    /// case), the entire text renders as plain markdown verbatim —
-    /// no surprise hiding of stray angle brackets in prose.
+    /// case), the entire text renders as plain markdown — no surprise
+    /// hiding of stray angle brackets in prose. Only the inline
+    /// `<expires>` tag is unwrapped (see `ExpiringBlocks`), and only when
+    /// the conversation carries `inlineExpiringTag`.
     @ViewBuilder
     private var streamingBody: some View {
         // Every flush re-renders this body with the whole accumulated
@@ -208,7 +215,7 @@ public struct StreamingRow: View {
         // on screen while bounding the per-tick work: its chunk
         // boundaries are prefix-stable, so every settled chunk receives
         // an identical value and only the growing tail chunk re-parses.
-        let segments = parseStreamingSegments(text, components: streamingComponents)
+        let segments = parseStreamingSegments(text, components: streamingComponents, inlineExpiringTag: inlineExpiringTag)
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
@@ -248,7 +255,15 @@ enum StreamingSegment {
 ///
 /// Exposed at package scope (internal) for unit testability — callers
 /// outside PsmithUI should drive this through StreamingRow.
-func parseStreamingSegments(_ text: String, components: [PsmithStreamingComponentTag]) -> [StreamingSegment] {
+func parseStreamingSegments(
+    _ text: String,
+    components: [PsmithStreamingComponentTag],
+    inlineExpiringTag: PsmithInlineExpiringTag?
+) -> [StreamingSegment] {
+    // The settled row gets its `<expires>` blocks unwrapped by the
+    // server. Unwrapping here, ahead of the component walk, keeps a
+    // component tag inside a shown block rendering as it will then.
+    let text = ExpiringBlocks.streamingDisplayText(text, tag: inlineExpiringTag)
     // Empty pipeline → no parsing, just one prose segment.
     if components.isEmpty {
         return [.text(text)]

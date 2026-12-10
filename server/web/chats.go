@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
+	"github.com/jdpedrie/psmith/pluginapi"
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/store"
@@ -252,10 +253,12 @@ func (h *Handler) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// The conversation must be the caller's, and the run must be one of its
 	// own: the supervisor serves any run id it's given.
-	if _, err := h.convos.GetConversation(r.Context(), connect.NewRequest(&psmithv1.GetConversationRequest{Id: convID})); err != nil {
+	got, err := h.convos.GetConversation(r.Context(), connect.NewRequest(&psmithv1.GetConversationRequest{Id: convID}))
+	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	liveRules := inlineExpiringRules(got.Msg.GetConversation())
 	if h.queries != nil {
 		run, err := h.queries.GetStreamRunByID(r.Context(), runID)
 		if err != nil || run.ConversationID.String() != convID {
@@ -289,7 +292,7 @@ func (h *Handler) handleStream(w http.ResponseWriter, r *http.Request) {
 					sse.event("chips", renderComp(r.Context(), liveChips(st.chips())))
 				}
 				st.text.WriteString(p.Text)
-				sse.event("message", renderMarkdown(st.text.String())+`<span class="caret"></span>`)
+				sse.event("message", liveReplyHTML(st.text.String(), liveRules)+`<span class="caret"></span>`)
 			case providers.ChunkThinking:
 				if st.thinkStart == nil {
 					now := time.Now()
@@ -345,7 +348,7 @@ func (h *Handler) handleStream(w http.ResponseWriter, r *http.Request) {
 					Message string `json:"message"`
 				}
 				_ = json.Unmarshal(ev.Chunk.Payload, &p)
-				sse.event("message", renderMarkdown(st.text.String())+`<p class="reply-error" role="alert">`+html.EscapeString(p.Message)+`</p>`)
+				sse.event("message", liveReplyHTML(st.text.String(), liveRules)+`<p class="reply-error" role="alert">`+html.EscapeString(p.Message)+`</p>`)
 			case providers.ChunkElicit:
 				// The tool that asked is the one still running.
 				tool := ""
@@ -448,4 +451,27 @@ func friendlyError(err error) string {
 		return "Something went wrong. Please try again."
 	}
 	return msg
+}
+
+// liveReplyHTML renders a reply that is still streaming. When the
+// conversation has the inline expiring tag on, it is unwrapped on every
+// frame so a tag, or a hidden block, never shows while it arrives. The
+// settled row gets the same treatment from the conversations service.
+func liveReplyHTML(text string, rules []pluginapi.ExpiringRule) string {
+	return renderMarkdown(pluginapi.UnwrapExpiringBlocksStreaming(text, rules))
+}
+
+// inlineExpiringRules rebuilds the inline rule the conversations service
+// resolved for this conversation. Nil when the tag is off, which leaves it
+// on screen as typed.
+func inlineExpiringRules(c *psmithv1.Conversation) []pluginapi.ExpiringRule {
+	tag := c.GetInlineExpiringTag()
+	if tag == nil {
+		return nil
+	}
+	r := pluginapi.ExpiringRule{Inline: true, After: -1, Hidden: tag.GetHiddenByDefault()}
+	if tag.DefaultAfter != nil {
+		r.After = int(tag.GetDefaultAfter())
+	}
+	return []pluginapi.ExpiringRule{r}
 }

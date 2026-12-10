@@ -35,24 +35,24 @@ func saBoardUsage() spendVM {
 func saBoardProviders() providersPageVM {
 	return providersPageVM{CanRefresh: true, CatalogLine: "118 providers, 3,412 models · refreshed Nov 5",
 		Rows: []provRowVM{
-			{ID: "anthropic", Name: "Anthropic", Initial: "A", Sub: "anthropic · 3 of 4 models on", Status: "ok", StatusText: "Connected"},
-			{ID: "openrouter", Name: "OpenRouter", Initial: "O", Sub: "openai-compatible · 12 models on", Status: "ok", StatusText: "Connected"},
-			{ID: "ollama", Name: "Ollama on nas.local", Initial: "O", Sub: "openai-compatible · nas.local:11434 · 4 models on", Status: "bad", StatusText: "Last test failed"},
+			{ID: "anthropic", Name: "Anthropic", Logo: "anthropic", Initial: "A", Sub: "anthropic · 3 of 4 models on", Status: "ok", StatusText: "Connected"},
+			{ID: "openrouter", Name: "OpenRouter", Logo: "openrouter", Initial: "O", Sub: "openai-compatible · 12 models on", Status: "ok", StatusText: "Connected"},
+			{ID: "ollama", Name: "Ollama on nas.local", Logo: "ollama", Initial: "O", Sub: "openai-compatible · nas.local:11434 · 4 models on", Status: "bad", StatusText: "Last test failed"},
 		}}
 }
 
 func saBoardAddProvider() addProviderVM {
 	tiles := []provTileVM{
-		{Key: "google", Name: "Google", Initial: "G", Sub: "google"},
-		{Key: "openai", Name: "OpenAI", Initial: "O", Sub: "api.openai.com"},
-		{Key: "xai", Name: "xAI Grok", Initial: "X", Sub: "api.x.ai"},
-		{Key: "deepseek", Name: "DeepSeek", Initial: "D", Sub: "api.deepseek.com"},
-		{Key: "groq", Name: "Groq", Initial: "G", Sub: "api.groq.com", On: true},
-		{Key: "mistral", Name: "Mistral", Initial: "M", Sub: "api.mistral.ai"},
-		{Key: "together", Name: "Together AI", Initial: "T", Sub: "api.together.xyz"},
-		{Key: "cerebras", Name: "Cerebras", Initial: "C", Sub: "api.cerebras.ai"},
-		{Key: "qwen", Name: "Qwen", Initial: "Q", Sub: "dashscope-intl.aliyuncs.com"},
-		{Key: "perplexity", Name: "Perplexity", Initial: "P", Sub: "api.perplexity.ai"},
+		{Key: "google", Name: "Google", Logo: "google", Initial: "G", Sub: "google"},
+		{Key: "openai", Name: "OpenAI", Logo: "openai", Initial: "O", Sub: "api.openai.com"},
+		{Key: "xai", Name: "xAI Grok", Logo: "xai", Initial: "X", Sub: "api.x.ai"},
+		{Key: "deepseek", Name: "DeepSeek", Logo: "deepseek", Initial: "D", Sub: "api.deepseek.com"},
+		{Key: "groq", Name: "Groq", Logo: "groq", Initial: "G", Sub: "api.groq.com", On: true},
+		{Key: "mistral", Name: "Mistral", Logo: "mistral", Initial: "M", Sub: "api.mistral.ai"},
+		{Key: "together", Name: "Together AI", Logo: "together", Initial: "T", Sub: "api.together.xyz"},
+		{Key: "cerebras", Name: "Cerebras", Logo: "cerebras", Initial: "C", Sub: "api.cerebras.ai"},
+		{Key: "qwen", Name: "Qwen", Logo: "qwen-color", Initial: "Q", Sub: "dashscope-intl.aliyuncs.com"},
+		{Key: "perplexity", Name: "Perplexity", Logo: "perplexity", Initial: "P", Sub: "api.perplexity.ai"},
 		{Key: "custom", Name: "Custom", Initial: "+", Sub: "Any compatible endpoint"},
 	}
 	return addProviderVM{Tiles: tiles, Sel: "groq", Driver: "OpenAI-compatible, Groq preset", Name: "Groq",

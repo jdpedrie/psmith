@@ -440,6 +440,7 @@ struct IKCallSettingsForm: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel(title)
+        .accessibilityValue(shown)
         return field(title, isSet: current != nil, description: style == .page ? description : nil) {
             menu
             if style == .page && current != nil {

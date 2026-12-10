@@ -397,11 +397,11 @@ struct SKOptionalStepper: View {
                 .onChange(of: value) { _, v in text = v.map { $0.formatted() } ?? "" }
             VStack(spacing: 0) {
                 Button { value = min((value ?? range.lowerBound - step) + step, range.upperBound) } label: {
-                    SKChevron(up: true).stroke(SK.secondary, style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)).frame(width: 9, height: 9).frame(width: 15, height: 11)
+                    SKChevron(up: true).stroke(SK.secondary, style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)).frame(width: 9, height: 9).frame(width: 15, height: 11).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Increase")
                 Button { value = max((value ?? range.lowerBound + step) - step, range.lowerBound) } label: {
-                    SKChevron(up: false).stroke(SK.secondary, style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)).frame(width: 9, height: 9).frame(width: 15, height: 11)
+                    SKChevron(up: false).stroke(SK.secondary, style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)).frame(width: 9, height: 9).frame(width: 15, height: 11).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Decrease")
             }

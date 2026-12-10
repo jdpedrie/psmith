@@ -67,8 +67,11 @@ public struct PsmithChunk: Sendable, Hashable {
               let id = obj["tool_use_id"] as? String
         else { return nil }
         var outputData = Data()
+        // fragmentsAllowed: a tool may return a bare string or number,
+        // and without it JSONSerialization raises an Objective-C
+        // exception (not a Swift error) on a top-level scalar.
         if let outAny = obj["output"], !(outAny is NSNull) {
-            outputData = (try? JSONSerialization.data(withJSONObject: outAny)) ?? Data()
+            outputData = (try? JSONSerialization.data(withJSONObject: outAny, options: [.fragmentsAllowed])) ?? Data()
         }
         let errString = obj["error"] as? String
         let elapsed = (obj["elapsed_ms"] as? NSNumber)?.int64Value ?? 0
@@ -105,7 +108,7 @@ public struct PsmithChunk: Sendable, Hashable {
         let message = obj["message"] as? String ?? ""
         var schemaData = Data()
         if let schema = obj["requested_schema"] {
-            schemaData = (try? JSONSerialization.data(withJSONObject: schema)) ?? Data()
+            schemaData = (try? JSONSerialization.data(withJSONObject: schema, options: [.fragmentsAllowed])) ?? Data()
         }
         func named(_ key: String) -> String? {
             (obj[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -136,7 +139,7 @@ public struct PsmithChunk: Sendable, Hashable {
         else { return nil }
         var inputData = Data()
         if let input = obj["input"] {
-            inputData = (try? JSONSerialization.data(withJSONObject: input)) ?? Data()
+            inputData = (try? JSONSerialization.data(withJSONObject: input, options: [.fragmentsAllowed])) ?? Data()
         }
         return DeviceToolUseInfo(callID: callID, toolName: toolName, inputJSON: inputData)
     }

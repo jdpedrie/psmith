@@ -90,8 +90,8 @@ func TestSendMessage_E2E_AnthropicViaFakeLLM(t *testing.T) {
 	// previously dropped Done chunks silently when the anthropic driver
 	// emitted them with nil payload.
 	chunks, err := q.ListStreamChunks(context.Background(), store.ListStreamChunksParams{
-		StreamRunID: runID,
-		FromSequence:    0,
+		StreamRunID:  runID,
+		FromSequence: 0,
 		ToSequence:   1 << 62,
 		RowLimit:     10000,
 	})

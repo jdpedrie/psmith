@@ -17,6 +17,16 @@ import UIKit
 public final class DeviceFactsProvider {
     public init() {}
 
+    #if canImport(CoreLocation)
+    private var location: LocationProvider?
+
+    /// A specific location provider in place of the shared one, so
+    /// tests never reach the real CLLocationManager.
+    init(location: LocationProvider) {
+        self.location = location
+    }
+    #endif
+
     public func gather(_ requested: Set<PsmithDeviceFactKey> = .defaults) -> [PsmithDeviceFact] {
         var out: [PsmithDeviceFact] = []
         out.reserveCapacity(requested.count)
@@ -36,10 +46,11 @@ public final class DeviceFactsProvider {
         // (just kicks off a fresh fix request).
         #if canImport(CoreLocation)
         if LocationFactPreference.enabled {
+            let location = self.location
             Task { @MainActor in
-                LocationProvider.shared.requestPermissionAndFix()
+                (location ?? LocationProvider.shared).requestPermissionAndFix()
             }
-            if let fact = MainActor.assumeIsolated({ LocationProvider.shared.freshFact() }) {
+            if let fact = MainActor.assumeIsolated({ (location ?? LocationProvider.shared).freshFact() }) {
                 if requested.contains(.locationCoords) {
                     out.append(PsmithDeviceFact(key: .locationCoords, value: fact.coords))
                 }

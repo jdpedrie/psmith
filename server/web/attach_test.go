@@ -17,7 +17,7 @@ import (
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/crypto"
 	"github.com/jdpedrie/psmith/server/files"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	_ "github.com/jdpedrie/psmith/server/providers/anthropic" // register driver
 	"github.com/jdpedrie/psmith/server/storage"
 	"github.com/jdpedrie/psmith/server/store"
@@ -32,7 +32,7 @@ func TestSend_WithAttachment(t *testing.T) {
 
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	sup := stream.New(q, slog.Default())
 	convos := conversations.NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default())
 

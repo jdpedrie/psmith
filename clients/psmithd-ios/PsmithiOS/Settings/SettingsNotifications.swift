@@ -10,6 +10,10 @@ import PsmithUI
 struct SettingsNotifications: View {
     @Environment(AppPreferences.self) private var prefs
     @State private var permission: NotificationPermission = .unknown
+    var center: any NotificationCentering = UNUserNotificationCenter.current()
+    var openSystemSettings: () -> Void = {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
 
     var body: some View {
         SettingsNotificationsScreen(
@@ -21,22 +25,21 @@ struct SettingsNotifications: View {
                 }
             ),
             permission: permission,
-            openSettings: {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            }
+            openSettings: openSystemSettings
         )
         .task { await refresh() }
     }
 
     private func refresh() async {
-        let s = await UNUserNotificationCenter.current().notificationSettings()
-        permission = NotificationPermission(s.authorizationStatus)
+        let center = center
+        let status = await withCheckedContinuation { done in center.authorizationStatus { done.resume(returning: $0) } }
+        permission = NotificationPermission(status)
     }
 
     private func requestPermission() {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
+        let center = center
+        center.authorizationStatus { status in
+            switch status {
             case .notDetermined:
                 center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
                     Task { @MainActor in permission = granted ? .allowed : .denied }

@@ -10,8 +10,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -28,12 +30,38 @@ var bundleMagic = []byte("PSMITHPROFILE\x00")
 const bundleVersion = 1
 
 func main() {
-	out := flag.String("out", "docs/profiles", "directory to write bundles into")
-	flag.Parse()
+	os.Exit(exitCode(run(os.Args[1:], os.Stdout, os.Stderr), os.Stderr))
+}
+
+// exitCode reports err the way the flag package's ExitOnError does: 0 for
+// -h, 2 for a bad flag, and 1 with the error printed for anything else.
+func exitCode(err error, stderr io.Writer) int {
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.Is(err, errUsage):
+		return 2
+	}
+	fmt.Fprintln(stderr, err)
+	return 1
+}
+
+// errUsage marks a flag error the FlagSet has already reported.
+var errUsage = errors.New("usage")
+
+func run(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("gen-profile-bundles", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	out := fs.String("out", "docs/profiles", "directory to write bundles into")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return errUsage
+	}
 
 	if err := os.MkdirAll(*out, 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
 
 	bundles := map[string]*psmithv1.ProfileBundle{
@@ -43,16 +71,15 @@ func main() {
 	for name, b := range bundles {
 		body, err := proto.Marshal(b)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "marshal %s: %v\n", name, err)
-			os.Exit(1)
+			return fmt.Errorf("marshal %s: %v", name, err)
 		}
 		path := filepath.Join(*out, name)
 		if err := os.WriteFile(path, append(append([]byte{}, bundleMagic...), body...), 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "write %s: %v\n", path, err)
-			os.Exit(1)
+			return fmt.Errorf("write %s: %v", path, err)
 		}
-		fmt.Printf("wrote %s (%d profiles, %d bytes)\n", path, len(b.Profiles), len(body)+len(bundleMagic))
+		fmt.Fprintf(stdout, "wrote %s (%d profiles, %d bytes)\n", path, len(b.Profiles), len(body)+len(bundleMagic))
 	}
+	return nil
 }
 
 func str(s string) *string { return &s }

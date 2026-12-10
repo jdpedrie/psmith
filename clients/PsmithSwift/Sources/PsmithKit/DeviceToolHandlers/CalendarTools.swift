@@ -20,7 +20,7 @@ public enum CalendarTools {
     // as thread-safe for the methods we call; @unchecked Sendable
     // here is a deliberate concurrency-system override matching
     // Apple's documented contract.
-    nonisolated(unsafe) private static let store = EKEventStore()
+    nonisolated(unsafe) static var store: EventStoring = EKEventStore()
 
     /// Registers all calendar handlers with the shared
     /// DeviceToolRegistry. Called from the iOS app's bootstrap.
@@ -54,7 +54,7 @@ public enum CalendarTools {
         let input = try decode(CreateInput.self, from: inputJSON)
         try await ensureCalendarAccess()
 
-        let event = EKEvent(eventStore: store)
+        let event = store.newEvent()
         event.title = input.title
         event.startDate = input.start
         event.endDate = input.end
@@ -104,7 +104,7 @@ public enum CalendarTools {
     /// iOS 17 split read/write into separate grants; we go straight
     /// for full so create/update/delete don't need a second prompt.
     private static func ensureCalendarAccess() async throws {
-        let status = EKEventStore.authorizationStatus(for: .event)
+        let status = store.authorizationStatus(for: .event)
         switch status {
         case .fullAccess:
             return
@@ -195,6 +195,44 @@ public enum CalendarTools {
             self.notes = e.notes
             self.calendar = e.calendar?.title ?? ""
         }
+    }
+}
+
+/// The slice of EKEventStore the calendar and reminders tools use, so
+/// tests can run the handlers against a store that needs no permission
+/// and holds no real data.
+protocol EventStoring: AnyObject {
+    func authorizationStatus(for entityType: EKEntityType) -> EKAuthorizationStatus
+    func requestFullAccessToEvents() async throws -> Bool
+    func requestFullAccessToReminders() async throws -> Bool
+    func calendars(for entityType: EKEntityType) -> [EKCalendar]
+    var defaultCalendarForNewEvents: EKCalendar? { get }
+    func defaultCalendarForNewReminders() -> EKCalendar?
+
+    func newEvent() -> EKEvent
+    func predicateForEvents(withStart startDate: Date, end endDate: Date, calendars: [EKCalendar]?) -> NSPredicate
+    func events(matching predicate: NSPredicate) -> [EKEvent]
+    func event(withIdentifier identifier: String) -> EKEvent?
+    func save(_ event: EKEvent, span: EKSpan, commit: Bool) throws
+    func remove(_ event: EKEvent, span: EKSpan, commit: Bool) throws
+
+    func newReminder() -> EKReminder
+    func predicateForReminders(in calendars: [EKCalendar]?) -> NSPredicate
+    func predicateForIncompleteReminders(withDueDateStarting startDate: Date?, ending endDate: Date?, calendars: [EKCalendar]?) -> NSPredicate
+    func predicateForCompletedReminders(withCompletionDateStarting startDate: Date?, ending endDate: Date?, calendars: [EKCalendar]?) -> NSPredicate
+    func reminders(matching predicate: NSPredicate, completion: @escaping @Sendable ([EKReminder]?) -> Void)
+    func calendarItem(withIdentifier identifier: String) -> EKCalendarItem?
+    func save(_ reminder: EKReminder, commit: Bool) throws
+}
+
+extension EKEventStore: EventStoring {
+    func authorizationStatus(for entityType: EKEntityType) -> EKAuthorizationStatus {
+        EKEventStore.authorizationStatus(for: entityType)
+    }
+    func newEvent() -> EKEvent { EKEvent(eventStore: self) }
+    func newReminder() -> EKReminder { EKReminder(eventStore: self) }
+    func reminders(matching predicate: NSPredicate, completion: @escaping @Sendable ([EKReminder]?) -> Void) {
+        fetchReminders(matching: predicate, completion: completion)
     }
 }
 

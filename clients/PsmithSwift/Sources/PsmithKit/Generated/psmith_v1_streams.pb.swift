@@ -215,7 +215,7 @@ nonisolated extension Psmith_V1_SubscribeStreamResponse: SwiftProtobuf.Message, 
         var hadOneofValue = false
         if let current = self.event {
           hadOneofValue = true
-          if case .chunk(let m) = current {v = m}
+          if case .chunk(let m) = current {v = m; self.event = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -228,7 +228,7 @@ nonisolated extension Psmith_V1_SubscribeStreamResponse: SwiftProtobuf.Message, 
         var hadOneofValue = false
         if let current = self.event {
           hadOneofValue = true
-          if case .terminal(let m) = current {v = m}
+          if case .terminal(let m) = current {v = m; self.event = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {

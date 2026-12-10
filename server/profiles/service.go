@@ -157,7 +157,7 @@ func (s *Service) CreateProfile(ctx context.Context, req *connect.Request[psmith
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid compression_provider_id: %w", err))
 		}
-		if err := s.assertProviderOwned(ctx, cid, caller.ID); err != nil {
+		if err := s.assertProviderOwned(ctx, fieldCompressionProvider, cid, caller.ID); err != nil {
 			return nil, err
 		}
 		compressionProviderID = &cid
@@ -188,7 +188,7 @@ func (s *Service) CreateProfile(ctx context.Context, req *connect.Request[psmith
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid title_provider_id: %w", err))
 		}
-		if err := s.assertProviderOwned(ctx, tid, caller.ID); err != nil {
+		if err := s.assertProviderOwned(ctx, fieldTitleProvider, tid, caller.ID); err != nil {
 			return nil, err
 		}
 		titleProviderID = &tid
@@ -470,7 +470,7 @@ func (s *Service) UpdateProfile(ctx context.Context, req *connect.Request[psmith
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid compression_provider_id: %w", err))
 		}
-		if err := s.assertProviderOwned(ctx, cid, caller.ID); err != nil {
+		if err := s.assertProviderOwned(ctx, fieldCompressionProvider, cid, caller.ID); err != nil {
 			return nil, err
 		}
 		if err := s.queries.UpdateProfileCompressionProviderID(ctx, store.UpdateProfileCompressionProviderIDParams{ID: id, CompressionProviderID: &cid}); err != nil {
@@ -514,7 +514,7 @@ func (s *Service) UpdateProfile(ctx context.Context, req *connect.Request[psmith
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid title_provider_id: %w", err))
 		}
-		if err := s.assertProviderOwned(ctx, tid, caller.ID); err != nil {
+		if err := s.assertProviderOwned(ctx, fieldTitleProvider, tid, caller.ID); err != nil {
 			return nil, err
 		}
 		if err := s.queries.UpdateProfileTitleProviderID(ctx, store.UpdateProfileTitleProviderIDParams{ID: id, TitleProviderID: &tid}); err != nil {
@@ -1189,17 +1189,18 @@ func (s *Service) parentChainContains(ctx context.Context, startID, needle uuid.
 
 // assertProviderOwned validates that the given provider exists and belongs to
 // the caller. Returns InvalidArgument otherwise (this is called during
-// Create/Update where the provider id is user-supplied input).
-func (s *Service) assertProviderOwned(ctx context.Context, providerID, userID uuid.UUID) error {
+// Create/Update where the provider id is user-supplied input). field names
+// the request field in the message.
+func (s *Service) assertProviderOwned(ctx context.Context, field string, providerID, userID uuid.UUID) error {
 	p, err := s.queries.GetUserModelProvider(ctx, providerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("compression_provider_id not found"))
+			return connect.NewError(connect.CodeInvalidArgument, errors.New(field+" not found"))
 		}
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	if p.UserID != userID {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("compression_provider_id not owned by caller"))
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(field+" not owned by caller"))
 	}
 	return nil
 }

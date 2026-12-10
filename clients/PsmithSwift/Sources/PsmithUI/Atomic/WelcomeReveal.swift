@@ -52,7 +52,7 @@ public struct WelcomeReveal: View {
         // Each chunk is one word + the whitespace that followed it
         // (so the trailing space appears with the word — feels more
         // natural than revealing the space separately).
-        let chunks = tokenize(text)
+        let chunks = Self.tokenize(text)
         let delayNs = UInt64(max(1.0 / tokensPerSecond, 0.005) * 1_000_000_000)
         var built = ""
         for chunk in chunks {
@@ -68,7 +68,7 @@ public struct WelcomeReveal: View {
     /// (including newlines) that immediately follows. Preserves
     /// every original character — concatenating the chunks
     /// reproduces `s` exactly.
-    private func tokenize(_ s: String) -> [String] {
+    static func tokenize(_ s: String) -> [String] {
         var out: [String] = []
         var current = ""
         var inWhitespace = false

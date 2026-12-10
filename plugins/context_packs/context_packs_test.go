@@ -171,9 +171,9 @@ func TestSystemPrompt_AsksTheModelToAcknowledgeDelivery(t *testing.T) {
 	out := build(t, twoPacks).AppendSystemMessage()
 
 	for _, want := range []string{
-		"cannot see it",       // why the acknowledgement is needed at all
+		"cannot see it",             // why the acknowledgement is needed at all
 		"message you are answering", // scoped to this turn, not the whole prefix
-		"earlier turn",        // and explicitly not repeated on later ones
+		"earlier turn",              // and explicitly not repeated on later ones
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("acknowledgement guidance is missing %q: %q", want, out)

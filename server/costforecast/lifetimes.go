@@ -32,6 +32,14 @@ const (
 	// the last reply's usage shows cache activity we assume 5 minutes,
 	// the shortest figure any major provider publishes.
 	observedLifetime = 5 * time.Minute
+
+	// Gemini's implicit cache matches the longest shared prefix in
+	// steps of about this many tokens. Measured with cmd/expiring-probe
+	// on gemini-3.1-flash-lite: cached counts move in multiples of
+	// roughly 2,020, and a change this close to the end of the prompt
+	// costs nothing, because the last step is billed uncached either
+	// way. See docs/design/expiring-blocks.md.
+	geminiImplicitStepTokens = 2000
 )
 
 // Provider type identifiers, as the drivers register them.
@@ -77,6 +85,15 @@ type CachePolicy struct {
 	// multiple of the input rate instead of the model's cache-write
 	// price. Applies only to models that have a cache-write price.
 	WriteInputMultiple float64
+	// MarkerOnly is true when the cache can only be read back at a
+	// point an earlier request marked, as Anthropic's is. A change
+	// anywhere in the prefix then loses all of it, not only what
+	// follows the change.
+	MarkerOnly bool
+	// FreeTailTokens is how close to the end of the prompt a change
+	// can sit without costing anything. Zero when we have not measured
+	// one.
+	FreeTailTokens int
 }
 
 // Caches reports whether there is any cache to speak of.
@@ -113,12 +130,16 @@ func PolicyFor(f CacheFacts) CachePolicy {
 			return CachePolicy{}
 		}
 		if f.AnthropicOneHour {
-			return CachePolicy{Lifetime: anthropicLongLifetime, WriteInputMultiple: anthropicLongWriteMultiple}
+			return CachePolicy{Lifetime: anthropicLongLifetime, WriteInputMultiple: anthropicLongWriteMultiple, MarkerOnly: true}
 		}
-		return CachePolicy{Lifetime: anthropicLifetime}
+		return CachePolicy{Lifetime: anthropicLifetime, MarkerOnly: true}
 	case typeGoogle:
 		if f.ExplicitCacheExpiresAt != nil {
-			return CachePolicy{FixedExpiry: f.ExplicitCacheExpiresAt}
+			// A cachedContents resource covers a fixed message prefix.
+			return CachePolicy{FixedExpiry: f.ExplicitCacheExpiresAt, MarkerOnly: true}
+		}
+		if f.LastCacheTokens > 0 {
+			return CachePolicy{Lifetime: observedLifetime, FreeTailTokens: geminiImplicitStepTokens}
 		}
 	case typeOpenAICompatible:
 		if f.OfficialOpenAI && f.LastPromptTokens >= openAIMinPromptTokens {

@@ -72,17 +72,8 @@ func (s *Supervisor) consume(ctx context.Context, runID uuid.UUID, params StartP
 	// governed separately by openOnce's PerAttemptTimeout — by the time
 	// we get here, the first chunk has already been delivered (via
 	// reinjectFirstChunk).
-	idleTimer := time.NewTimer(IdleTimeout)
-	defer idleTimer.Stop()
-	resetIdle := func() {
-		if !idleTimer.Stop() {
-			select {
-			case <-idleTimer.C:
-			default:
-			}
-		}
-		idleTimer.Reset(IdleTimeout)
-	}
+	idle := s.startIdleTimer()
+	defer idle.Stop()
 
 	// Flush helper. Persists buffered chunks in sequence, then fans them
 	// out to live subscribers. Persistence-then-fanout is the invariant
@@ -216,7 +207,7 @@ loop:
 				sourceClosed = true
 				break
 			}
-			resetIdle()
+			idle.Reset()
 			seq := nextSequence
 			nextSequence++
 			agg.observe(ch, &contentBuilder, &thinkingBuilder, &thinkingFirstAt, &thinkingLastAt, &seenError, &usage)
@@ -231,7 +222,7 @@ loop:
 			}
 		case <-ticker.C:
 			flush()
-		case <-idleTimer.C:
+		case <-idle.C():
 			// Upstream went silent for IdleTimeout. Mark the run as
 			// errored and cancel the SDK's context so the reinject
 			// goroutine drains and source closes. Loop exits via the
@@ -378,6 +369,42 @@ loop:
 	}
 
 	s.runs.Delete(runID)
+}
+
+// idleTimer is the consume loop's between-chunks watchdog. It is an
+// interface so a test can fire it by hand: a wall-clock timer short enough to
+// test with is also short enough to trip on a loaded machine.
+type idleTimer interface {
+	C() <-chan time.Time
+	Reset()
+	Stop()
+}
+
+// wallIdleTimer is the real idleTimer: it fires after d of silence.
+type wallIdleTimer struct {
+	t *time.Timer
+	d time.Duration
+}
+
+func (w *wallIdleTimer) C() <-chan time.Time { return w.t.C }
+
+func (w *wallIdleTimer) Reset() {
+	if !w.t.Stop() {
+		select {
+		case <-w.t.C:
+		default:
+		}
+	}
+	w.t.Reset(w.d)
+}
+
+func (w *wallIdleTimer) Stop() { w.t.Stop() }
+
+func (s *Supervisor) startIdleTimer() idleTimer {
+	if s.newIdleTimer != nil {
+		return s.newIdleTimer()
+	}
+	return &wallIdleTimer{t: time.NewTimer(IdleTimeout), d: IdleTimeout}
 }
 
 // applyAggregator updates the running content/thinking aggregates, records

@@ -20,12 +20,24 @@ import PsmithUI
 final class MacNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
     private let prefs: AppPreferences
     private let navigator: Navigator
+    private let center: NotificationCenterClient
+    private let isAppActive: @MainActor () -> Bool
+    private let activateApp: @MainActor () -> Void
 
-    init(prefs: AppPreferences, navigator: Navigator) {
+    init(
+        prefs: AppPreferences,
+        navigator: Navigator,
+        center: NotificationCenterClient = SystemNotificationCenter(),
+        isAppActive: @escaping @MainActor () -> Bool = { NSApp.isActive },
+        activateApp: @escaping @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+    ) {
         self.prefs = prefs
         self.navigator = navigator
+        self.center = center
+        self.isAppActive = isAppActive
+        self.activateApp = activateApp
         super.init()
-        UNUserNotificationCenter.current().delegate = self
+        center.setDelegate(self)
     }
 
     /// Called from ConversationViewModel.onAssistantTurnComplete. Posts
@@ -41,7 +53,7 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         preview: String
     ) {
         guard prefs.notifyOnUnfocusedCompletion else { return }
-        if NSApp.isActive { return }
+        if isAppActive() { return }
 
         ensurePermission { [weak self] granted in
             guard granted, let self else { return }
@@ -55,16 +67,16 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         }
     }
 
-    private func ensurePermission(_ done: @escaping (Bool) -> Void) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
+    private func ensurePermission(_ done: @escaping @Sendable (Bool) -> Void) {
+        let center = self.center
+        center.authorizationStatus { status in
+            switch status {
             case .authorized, .provisional:
                 done(true)
             case .denied:
                 done(false)
             case .notDetermined:
-                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in done(granted) }
+                center.requestAuthorization(options: [.alert, .sound]) { granted in done(granted) }
             @unknown default:
                 done(false)
             }
@@ -85,7 +97,7 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(req) { error in
+        center.add(req) { error in
             if let error {
                 NSLog("MacNotifier: add request failed: \(error)")
             }
@@ -121,12 +133,43 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         // (window activation, navigator update) hops to main on its
         // own; the system's bookkeeping doesn't need to wait on us.
         completionHandler()
+        opened(conversationID: convID)
+    }
+
+    /// A clicked notification, by the conversation it carried.
+    nonisolated func opened(conversationID convID: String?) {
         Task { @MainActor in
-            NSApp.activate(ignoringOtherApps: true)
+            activateApp()
             if let convID {
                 navigator.pendingConversationSelection = convID
             }
         }
+    }
+}
+
+/// What MacNotifier asks of the system's notification center.
+protocol NotificationCenterClient: Sendable {
+    func setDelegate(_ delegate: UNUserNotificationCenterDelegate?)
+    func authorizationStatus(_ done: @escaping @Sendable (UNAuthorizationStatus) -> Void)
+    func requestAuthorization(options: UNAuthorizationOptions, _ done: @escaping @Sendable (Bool) -> Void)
+    func add(_ request: UNNotificationRequest, _ done: @escaping @Sendable (Error?) -> Void)
+}
+
+struct SystemNotificationCenter: NotificationCenterClient {
+    func setDelegate(_ delegate: UNUserNotificationCenterDelegate?) {
+        UNUserNotificationCenter.current().delegate = delegate
+    }
+
+    func authorizationStatus(_ done: @escaping @Sendable (UNAuthorizationStatus) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { done($0.authorizationStatus) }
+    }
+
+    func requestAuthorization(options: UNAuthorizationOptions, _ done: @escaping @Sendable (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: options) { granted, _ in done(granted) }
+    }
+
+    func add(_ request: UNNotificationRequest, _ done: @escaping @Sendable (Error?) -> Void) {
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: done)
     }
 }
 

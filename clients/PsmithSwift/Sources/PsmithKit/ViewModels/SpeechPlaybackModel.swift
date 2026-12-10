@@ -52,16 +52,29 @@ public final class SpeechPlaybackModel: SpeechPlayer {
     public func clearError() { playbackError = nil }
 
     private var streamTask: Task<Void, Never>?
-    private var player: PCMStreamPlayer?
-    private let localSpeaker = LocalSpeaker()
+    private var player: PCMPlaying?
+    private let localSpeaker: LocalSpeaking
+    private let makePlayer: @MainActor () -> PCMPlaying
 
     /// Last successfully fetched config — reused when the config
     /// RPC fails mid-session so playback degrades gracefully
     /// instead of erroring on a blip.
     private var lastConfig: PsmithSpeechConfig?
 
-    public init(client: PsmithClient) {
+    public convenience init(client: PsmithClient) {
+        self.init(client: client, localSpeaker: LocalSpeaker(), makePlayer: { PCMStreamPlayer() })
+    }
+
+    /// The audio sinks are injected so tests can drive both playback
+    /// paths without the host making a sound.
+    init(
+        client: PsmithClient,
+        localSpeaker: LocalSpeaking,
+        makePlayer: @escaping @MainActor () -> PCMPlaying
+    ) {
         self.client = client
+        self.localSpeaker = localSpeaker
+        self.makePlayer = makePlayer
         localSpeaker.onFinish = { [weak self] in
             guard let self, self.playingMessageID != nil else { return }
             self.playingMessageID = nil
@@ -138,7 +151,7 @@ public final class SpeechPlaybackModel: SpeechPlayer {
             let stream = try await client.speech.synthesize(messageID: messageID)
             guard !Task.isCancelled else { return }
             configureAudioSession()
-            let player = PCMStreamPlayer()
+            let player = makePlayer()
             self.player = player
             player.onFinished = { [weak self] in
                 Task { @MainActor [weak self] in
@@ -153,8 +166,10 @@ public final class SpeechPlaybackModel: SpeechPlayer {
                 full.append(chunk)
                 player.feed(chunk)
                 if !started {
-                    started = true
+                    // Marked only once the engine is running: a start
+                    // failure is not audio that stopped early.
                     try player.start()
+                    started = true
                     loadingMessageID = nil
                     playingMessageID = messageID
                 }
@@ -187,7 +202,7 @@ public final class SpeechPlaybackModel: SpeechPlayer {
 
     private func playPCM(_ pcm: Data, messageID: String) {
         configureAudioSession()
-        let player = PCMStreamPlayer()
+        let player = makePlayer()
         self.player = player
         player.onFinished = { [weak self] in
             Task { @MainActor [weak self] in
@@ -253,7 +268,23 @@ public final class SpeechPlaybackModel: SpeechPlayer {
 /// Main-actor isolated; the delegate callbacks (which AVFoundation
 /// may deliver off-main) are nonisolated and hop back.
 @MainActor
-private final class LocalSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+protocol LocalSpeaking: AnyObject {
+    var onFinish: (@MainActor () -> Void)? { get set }
+    func speak(_ text: String, voice: String, speed: Double)
+    func stop()
+}
+
+@MainActor
+protocol PCMPlaying: AnyObject {
+    var onFinished: (() -> Void)? { get set }
+    func start() throws
+    func feed(_ data: Data)
+    func finish()
+    func stop()
+}
+
+@MainActor
+final class LocalSpeaker: NSObject, AVSpeechSynthesizerDelegate, LocalSpeaking {
     private let synthesizer = AVSpeechSynthesizer()
     var onFinish: (@MainActor () -> Void)?
 
@@ -268,13 +299,19 @@ private final class LocalSpeaker: NSObject, AVSpeechSynthesizerDelegate {
             utterance.voice = AVSpeechSynthesisVoice(identifier: voice)
                 ?? AVSpeechSynthesisVoice(language: voice)
         }
-        if speed > 0 {
-            // AVSpeech rate is 0…1 around a 0.5 default; treat the
-            // config speed as a multiplier on the default.
-            let rate = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
-            utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        if let rate = Self.utteranceRate(forSpeed: speed) {
+            utterance.rate = rate
         }
         synthesizer.speak(utterance)
+    }
+
+    /// AVSpeech rate is 0…1 around a 0.5 default; the config speed is
+    /// a multiplier on the default, clamped to what AVSpeech accepts.
+    /// Nil (leave the default) for an unset speed.
+    nonisolated static func utteranceRate(forSpeed speed: Double) -> Float? {
+        guard speed > 0 else { return nil }
+        let rate = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
+        return min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
     }
 
     func stop() {
@@ -297,7 +334,7 @@ private final class LocalSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 /// completes. Main-actor isolated: the audio queue's completion
 /// callbacks hop back here, so all bookkeeping stays serialized.
 @MainActor
-final class PCMStreamPlayer {
+final class PCMStreamPlayer: PCMPlaying {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private let format: AVAudioFormat
@@ -321,15 +358,29 @@ final class PCMStreamPlayer {
     /// Convert s16le bytes to a float buffer and schedule it. Safe
     /// to call before start(); buffers queue on the node.
     func feed(_ data: Data) {
+        let samples = Self.decode(data, remainder: &remainder)
+        guard !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))
+        else { return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        let out = buffer.floatChannelData![0]
+        for (i, sample) in samples.enumerated() { out[i] = sample }
+        pendingBuffers += 1
+        node.scheduleBuffer(buffer) { [weak self] in
+            Task { @MainActor [weak self] in self?.bufferDone() }
+        }
+    }
+
+    /// s16le bytes to floats in -1..<1. `remainder` is the odd byte
+    /// left by the previous chunk on the way in and the one left by
+    /// this chunk on the way out.
+    nonisolated static func decode(_ data: Data, remainder: inout Data) -> [Float] {
         var bytes = remainder
         bytes.append(data)
         let sampleCount = bytes.count / 2
         remainder = sampleCount * 2 < bytes.count ? bytes.suffix(bytes.count - sampleCount * 2) : Data()
-        guard sampleCount > 0,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleCount))
-        else { return }
-        buffer.frameLength = AVAudioFrameCount(sampleCount)
-        let out = buffer.floatChannelData![0]
+        guard sampleCount > 0 else { return [] }
+        var out = [Float](repeating: 0, count: sampleCount)
         bytes.prefix(sampleCount * 2).withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             for i in 0..<sampleCount {
                 let lo = UInt16(raw[i * 2])
@@ -338,10 +389,7 @@ final class PCMStreamPlayer {
                 out[i] = Float(sample) / 32768.0
             }
         }
-        pendingBuffers += 1
-        node.scheduleBuffer(buffer) { [weak self] in
-            Task { @MainActor [weak self] in self?.bufferDone() }
-        }
+        return out
     }
 
     /// No more input coming; fire onFinished when the queue drains.

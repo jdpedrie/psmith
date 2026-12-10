@@ -5,34 +5,41 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		usage(os.Stderr)
-		os.Exit(2)
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run dispatches to a subcommand and returns the process exit code.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		usage(stderr)
+		return 2
 	}
 
-	switch os.Args[1] {
+	switch args[0] {
 	case "install":
-		os.Exit(installCmd(os.Args[2:]))
+		return installCmd(args[1:], stdout, stderr)
 	case "useradd":
-		os.Exit(useraddCmd(os.Args[2:]))
+		return useraddCmd(ctx, args[1:], stdout, stderr)
 	case "genkey":
-		os.Exit(genkeyCmd(os.Args[2:]))
+		return genkeyCmd(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
-		usage(os.Stdout)
-		os.Exit(0)
+		usage(stdout)
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "psmith: unknown subcommand %q\n\n", os.Args[1])
-		usage(os.Stderr)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "psmith: unknown subcommand %q\n\n", args[0])
+		usage(stderr)
+		return 2
 	}
 }
 
-func usage(w *os.File) {
+func usage(w io.Writer) {
 	fmt.Fprint(w, `psmith — operator CLI for psmithd
 
 Usage:

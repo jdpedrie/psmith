@@ -34,12 +34,7 @@ public actor PsmithCache {
     /// temp path without dragging the file-system access into init.
     public static func defaultStoreURL() throws -> URL {
         let fm = FileManager.default
-        let support = try fm.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
+        let support = try PsmithStorage.defaultCacheParent()
         let dir = support.appendingPathComponent("Psmith", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("cache.sqlite", isDirectory: false)

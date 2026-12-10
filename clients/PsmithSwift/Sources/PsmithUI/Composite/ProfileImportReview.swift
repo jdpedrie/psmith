@@ -54,7 +54,7 @@ public struct ProfileImportReview: View {
     }
 
     /// Things the user has to act on first; a rename is informational.
-    private var ordered: [PsmithImportWarning] {
+    var ordered: [PsmithImportWarning] {
         warnings.sorted { lhs, rhs in
             if severity(lhs.kind) != severity(rhs.kind) {
                 return severity(lhs.kind) < severity(rhs.kind)
@@ -63,7 +63,7 @@ public struct ProfileImportReview: View {
         }
     }
 
-    private func severity(_ kind: PsmithImportWarning.Kind) -> Int {
+    func severity(_ kind: PsmithImportWarning.Kind) -> Int {
         switch kind {
         case .providerMissing: 0
         case .mcpServerMissing: 1
@@ -74,7 +74,7 @@ public struct ProfileImportReview: View {
     }
 }
 
-private struct WarningRow: View {
+struct WarningRow: View {
     let warning: PsmithImportWarning
 
     var body: some View {
@@ -91,7 +91,7 @@ private struct WarningRow: View {
         }
     }
 
-    private var icon: String {
+    var icon: String {
         switch warning.kind {
         case .providerMissing: "cpu"
         case .mcpServerMissing: "server.rack"
@@ -103,7 +103,7 @@ private struct WarningRow: View {
 
     // A rename is a note, not a problem. Everything else is something the
     // user has to go and fix before the profile behaves as its author meant.
-    private var tint: Color {
+    var tint: Color {
         warning.kind == .renamed ? .secondary : .orange
     }
 }

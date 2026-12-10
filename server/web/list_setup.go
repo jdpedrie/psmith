@@ -45,7 +45,8 @@ func (s setupVM) onCount() int {
 type tplVM struct {
 	ID       string
 	Name     string
-	Mono     string // the letter on its tile
+	Mono     string // the letter on its tile when there is no mark
+	Logo     string // mark slug, "" for none
 	Kind     string // "Native driver", "OpenAI-compatible"
 	Base     string // default API base URL
 	Driver   string
@@ -109,7 +110,7 @@ func (h *Handler) templates(ctx context.Context) []tplVM {
 }
 
 func tplFrom(t *psmithv1.ProviderTemplate) tplVM {
-	v := tplVM{ID: t.GetCatalogProviderId(), Name: t.GetName(), Base: t.GetApiBase(), Driver: t.GetDriverType(), Preset: t.GetPresetId(), Kind: "OpenAI-compatible"}
+	v := tplVM{ID: t.GetCatalogProviderId(), Name: t.GetName(), Logo: t.GetLogoSlug(), Base: t.GetApiBase(), Driver: t.GetDriverType(), Preset: t.GetPresetId(), Kind: "OpenAI-compatible"}
 	if v.Driver != "openai-compatible" {
 		v.Kind = "Native driver"
 	}

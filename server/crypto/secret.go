@@ -1,6 +1,9 @@
 package crypto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Secret wraps a sensitive byte slice (API key, password, token) with
 // formatters that refuse to print it. The underlying bytes are still
@@ -37,9 +40,7 @@ func (Secret) String() string { return "[REDACTED]" }
 // Format implements fmt.Formatter so %v / %+v / %#v / %s / %q all
 // produce "[REDACTED]" instead of dumping the bytes. Without this,
 // %#v on a struct embedding Secret would print the byte slice in full.
-func (s Secret) Format(f interface {
-	Write([]byte) (int, error)
-}, _ rune) {
+func (s Secret) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("[REDACTED]"))
 }
 

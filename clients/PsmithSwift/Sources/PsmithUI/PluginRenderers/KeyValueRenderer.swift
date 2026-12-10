@@ -37,7 +37,7 @@ public struct KeyValueRenderer: View {
 
     /// Ordered (key, value) extracted from either props shape.
     /// `Hashable` for `ForEach` identity by content.
-    private struct Pair: Hashable {
+    struct Pair: Hashable {
         let key: String
         let value: String
     }
@@ -65,7 +65,7 @@ public struct KeyValueRenderer: View {
     /// Try wrapped form first (explicit `pairs` array), then fall
     /// back to the flat-object form. Either may produce an empty
     /// list — the view handles that gracefully.
-    private func parsePairs(from data: Data) -> [Pair] {
+    func parsePairs(from data: Data) -> [Pair] {
         // Wrapped: `{"pairs": [{"key": "...", "value": "..."}, ...]}`.
         struct Wrapped: Decodable {
             struct Entry: Decodable { let key: String; let value: String }

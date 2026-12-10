@@ -314,7 +314,8 @@ struct StreamingReply: View {
                     Text("…").font(.system(size: 16)).foregroundStyle(IK.secondary)
                 }
             } else {
-                StreamingText(text: text, components: model.conversation.streamingComponents)
+                StreamingText(text: text, components: model.conversation.streamingComponents,
+                              inlineExpiringTag: model.conversation.inlineExpiringTag)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -397,10 +398,11 @@ struct StreamingReply: View {
 struct StreamingText: View {
     let text: String
     let components: [PsmithStreamingComponentTag]
+    let inlineExpiringTag: PsmithInlineExpiringTag?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(StreamingSegments.parse(text, components: components).enumerated()), id: \.offset) { _, seg in
+            ForEach(Array(StreamingSegments.parse(text, components: components, inlineExpiringTag: inlineExpiringTag).enumerated()), id: \.offset) { _, seg in
                 switch seg {
                 case .text(let s):
                     if ProseText.isPlain(s) { ProseText(text: s) } else { ChunkedMarkdownText(s) }
@@ -422,7 +424,12 @@ struct StreamingText: View {
 enum StreamingSegments {
     enum Segment { case text(String), fragment(PsmithUIFragment), pending }
 
-    static func parse(_ text: String, components: [PsmithStreamingComponentTag]) -> [Segment] {
+    static func parse(_ text: String, components: [PsmithStreamingComponentTag],
+                      inlineExpiringTag: PsmithInlineExpiringTag?) -> [Segment] {
+        // The server unwraps `<expires>` blocks in a settled message;
+        // doing the same here keeps the tags and hidden text off screen
+        // while the reply arrives.
+        let text = ExpiringBlocks.streamingDisplayText(text, tag: inlineExpiringTag)
         guard !components.isEmpty else { return [.text(text)] }
         var byTag: [String: String] = [:]
         for c in components { byTag[c.tag] = c.component }

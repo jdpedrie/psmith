@@ -9,10 +9,12 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jdpedrie/psmith/server/providers"
 	"github.com/jdpedrie/psmith/server/store"
@@ -22,6 +24,7 @@ import (
 // --- Fixtures --------------------------------------------------------------
 
 type fixture struct {
+	pool   *pgxpool.Pool
 	q      *store.Queries
 	sup    *Supervisor
 	user   store.User
@@ -104,6 +107,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 
 	return &fixture{
+		pool:   pool,
 		q:      q,
 		sup:    sup,
 		user:   user,
@@ -233,8 +237,8 @@ func TestStart_PersistsChunksMonotonically(t *testing.T) {
 	}, 2*time.Second, "run completed")
 
 	rows, err := f.q.ListStreamChunks(context.Background(), store.ListStreamChunksParams{
-		StreamRunID: runID,
-		FromSequence:    0,
+		StreamRunID:  runID,
+		FromSequence: 0,
 		ToSequence:   1 << 62,
 		RowLimit:     10000,
 	})
@@ -863,6 +867,21 @@ func TestStart_Compression_MaterializesSummaryOnly(t *testing.T) {
 	}
 }
 
+// manualIdleTimer is an idleTimer the test fires by hand, so the idle tests
+// don't depend on how fast the machine runs.
+type manualIdleTimer struct {
+	c      chan time.Time
+	resets atomic.Int32
+}
+
+func newManualIdleTimer() *manualIdleTimer {
+	return &manualIdleTimer{c: make(chan time.Time, 1)}
+}
+
+func (m *manualIdleTimer) C() <-chan time.Time { return m.c }
+func (m *manualIdleTimer) Reset()              { m.resets.Add(1) }
+func (m *manualIdleTimer) Stop()               {}
+
 // TestIdleTimeout_FinalizesAsErrored: once the upstream has produced
 // at least one chunk, going silent for IdleTimeout should cancel the
 // run and finalize as errored — NOT cancelled (a wedged provider isn't
@@ -870,11 +889,9 @@ func TestStart_Compression_MaterializesSummaryOnly(t *testing.T) {
 // contain a recognisable "idle" message so the UI can render it.
 func TestIdleTimeout_FinalizesAsErrored(t *testing.T) {
 	t.Parallel()
-	prevIdle := IdleTimeout
-	IdleTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { IdleTimeout = prevIdle })
-
 	f := newFixture(t)
+	idle := newManualIdleTimer()
+	f.sup.newIdleTimer = func() idleTimer { return idle }
 	src := newFakeSource(4)
 
 	runID, err := f.sup.Start(context.Background(), f.startParams(src.recv(), PurposeAssistantResponse))
@@ -884,13 +901,13 @@ func TestIdleTimeout_FinalizesAsErrored(t *testing.T) {
 
 	// Push one chunk so we're past the first-chunk wait, then go silent.
 	src.push(textChunk("partial"))
+	waitFor(t, func() bool { return idle.resets.Load() == 1 }, 10*time.Second, "chunk consumed")
+	idle.c <- time.Now()
 
-	// Wait for idle timeout to fire and finalize as errored. Allow a
-	// generous window so this isn't flaky on slow CI.
 	waitFor(t, func() bool {
 		r, _ := f.sup.Get(context.Background(), runID)
-		return r.Status == statusErrored
-	}, 2*time.Second, "run errored from idle timeout")
+		return r.Status != statusRunning
+	}, 10*time.Second, "run finalized after idle timeout")
 
 	r, err := f.sup.Get(context.Background(), runID)
 	if err != nil {
@@ -899,8 +916,12 @@ func TestIdleTimeout_FinalizesAsErrored(t *testing.T) {
 	if r.Status != statusErrored {
 		t.Fatalf("status = %q, want %q", r.Status, statusErrored)
 	}
-	if len(r.ErrorPayload) == 0 {
-		t.Fatal("expected non-empty error payload")
+	var payload chunkErrorPayload
+	if err := json.Unmarshal(r.ErrorPayload, &payload); err != nil {
+		t.Fatalf("error payload %q: %v", r.ErrorPayload, err)
+	}
+	if !strings.Contains(payload.Message, "idle") {
+		t.Errorf("error message = %q, want it to mention idle", payload.Message)
 	}
 	// Materialised assistant row should carry the partial content + error.
 	if r.ResultMessageID == nil {
@@ -913,51 +934,92 @@ func TestIdleTimeout_FinalizesAsErrored(t *testing.T) {
 	if msg.Content != "partial" {
 		t.Errorf("partial content not preserved: %q", msg.Content)
 	}
+	if len(msg.ErrorPayload) == 0 {
+		t.Error("assistant row carries no error payload")
+	}
 
 	// Drain source so the test cleanup doesn't leak.
 	go src.close()
 }
 
-// TestIdleTimeout_ResetsOnEachChunk: as long as chunks keep arriving
-// faster than IdleTimeout, the run should NOT trip the timeout, even
-// over a window longer than the timeout itself.
+// TestIdleTimeout_ResetsOnEachChunk: every chunk restarts the idle window, so
+// a stream that keeps producing never trips it however long it runs.
 func TestIdleTimeout_ResetsOnEachChunk(t *testing.T) {
 	t.Parallel()
-	prevIdle := IdleTimeout
-	IdleTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { IdleTimeout = prevIdle })
-
 	f := newFixture(t)
-	src := newFakeSource(4)
+	idle := newManualIdleTimer()
+	f.sup.newIdleTimer = func() idleTimer { return idle }
+	src := newFakeSource(8)
 
 	runID, err := f.sup.Start(context.Background(), f.startParams(src.recv(), PurposeAssistantResponse))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
-	// Push 5 chunks at 50ms intervals (half the idle timeout). Total
-	// 250ms — comfortably longer than IdleTimeout. If we're resetting on
-	// each chunk, the run survives; if we were applying a wall-clock
-	// budget the run would error mid-stream.
-	go func() {
-		for i := 0; i < 5; i++ {
-			src.push(textChunk("x"))
-			time.Sleep(50 * time.Millisecond)
-		}
-		src.close()
-	}()
+	for i := 0; i < 5; i++ {
+		src.push(textChunk("x"))
+	}
+	src.close()
 
 	waitFor(t, func() bool {
 		r, _ := f.sup.Get(context.Background(), runID)
-		return r.Status == statusCompleted
-	}, 3*time.Second, "run completed without idle trip")
+		return r.Status != statusRunning
+	}, 10*time.Second, "run finalized")
 
 	r, err := f.sup.Get(context.Background(), runID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 	if r.Status != statusCompleted {
-		t.Fatalf("status = %q, want %q (idle timeout fired during a healthy stream)", r.Status, statusCompleted)
+		t.Fatalf("status = %q, want %q", r.Status, statusCompleted)
+	}
+	if got := idle.resets.Load(); got != 5 {
+		t.Errorf("idle timer reset %d times, want once per chunk (5)", got)
+	}
+}
+
+// The wall-clock timer behind the idle watchdog: it fires after its window,
+// and a reset after it has fired starts a clean window rather than leaving the
+// spent tick behind to trip the next select.
+func TestWallIdleTimer_FiresAndResetsClean(t *testing.T) {
+	t.Parallel()
+	w := &wallIdleTimer{t: time.NewTimer(time.Nanosecond), d: time.Hour}
+	defer w.Stop()
+
+	select {
+	case <-w.C():
+	case <-time.After(10 * time.Second):
+		t.Fatal("timer never fired")
+	}
+
+	// Fired and already received: Stop reports false and there is nothing to drain.
+	w.Reset()
+	select {
+	case <-w.C():
+		t.Fatal("timer fired right after a reset to a one-hour window")
+	default:
+	}
+
+	// Still pending: the ordinary reset path.
+	w.Reset()
+	select {
+	case <-w.C():
+		t.Fatal("timer fired right after a second reset")
+	default:
+	}
+}
+
+func TestStartIdleTimer_DefaultsToWallClock(t *testing.T) {
+	t.Parallel()
+	sup := New(nil, nil)
+	it := sup.startIdleTimer()
+	defer it.Stop()
+	w, ok := it.(*wallIdleTimer)
+	if !ok {
+		t.Fatalf("idle timer is %T, want *wallIdleTimer", it)
+	}
+	if w.d != IdleTimeout {
+		t.Errorf("window = %s, want IdleTimeout (%s)", w.d, IdleTimeout)
 	}
 }
 

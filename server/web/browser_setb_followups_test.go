@@ -83,7 +83,9 @@ func TestBrowser_SetbPluginReorderByKeyboard(t *testing.T) {
 
 	e.setbClick(t, `[data-savebar] button[type=submit]`)
 	e.setbWaitPath(t, "/settings/profiles/"+demo+"/plugins")
-	waitUntil(t, e.browserEnv, "saved", `document.querySelector('[data-savebar]').hidden`, 5*time.Second)
+	// The page reloads onto the same path, so for a moment there is no save
+	// bar to ask.
+	waitUntil(t, e.browserEnv, "saved", `(() => { const b = document.querySelector('[data-savebar]'); return !!b && b.hidden })()`, 5*time.Second)
 	if got := strings.Join(e.setbPluginNames(t, demo), ","); got != "memory,context_packs,brave_search" {
 		t.Fatalf("saved order: %s", got)
 	}

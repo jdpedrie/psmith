@@ -300,6 +300,7 @@ func Build(ctx context.Context, q queries, params Params) ([]providers.WireMessa
 		messageID uuid.UUID
 	}
 	asm := make([]assembled, 0, len(chain))
+	expiringRules := params.Plugins.ExpiringRules()
 	for _, m := range chain {
 		// compression_summary rows are storage-only audit/cost records; the
 		// summary that participates in future turns lives as a role=context
@@ -327,6 +328,12 @@ func Build(ctx context.Context, q queries, params Params) ([]providers.WireMessa
 		wm, err := toWireMessage(m, params.DestProviderType, params.IncludeThinking)
 		if err != nil {
 			return nil, err
+		}
+		// Expired blocks go only where a send recorded the decision to strip
+		// them. Recomputing it here from position would move bytes inside a
+		// cached prefix on every turn. See docs/design/expiring-blocks.md.
+		if m.Role == roleAssistant && m.BlocksStrippedAge != nil {
+			wm.Content = pluginapi.StripExpiringBlocks(wm.Content, expiringRules, int(*m.BlocksStrippedAge))
 		}
 		// Attach pre-loaded inline bytes for this message, if any.
 		// Attachments are kept on the WireMessage rather than spliced

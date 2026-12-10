@@ -20,12 +20,18 @@ import PsmithUI
 final class iOSNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
     private let prefs: AppPreferences
     private let navigator: iOSNavigator
+    private let center: any NotificationCentering
+    private let appIsActive: @MainActor () -> Bool
 
-    init(prefs: AppPreferences, navigator: iOSNavigator) {
+    init(prefs: AppPreferences, navigator: iOSNavigator,
+         center: any NotificationCentering = UNUserNotificationCenter.current(),
+         appIsActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.prefs = prefs
         self.navigator = navigator
+        self.center = center
+        self.appIsActive = appIsActive
         super.init()
-        UNUserNotificationCenter.current().delegate = self
+        center.delegate = self
     }
 
     func generationCompleted(
@@ -37,7 +43,7 @@ final class iOSNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         guard prefs.notifyOnUnfocusedCompletion else { return }
         // Don't fire when the app is currently active — the user is
         // already looking at the result.
-        if UIApplication.shared.applicationState == .active { return }
+        if appIsActive() { return }
 
         ensurePermission { [weak self] granted in
             guard granted, let self else { return }
@@ -51,10 +57,10 @@ final class iOSNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         }
     }
 
-    private func ensurePermission(_ done: @escaping (Bool) -> Void) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
+    private func ensurePermission(_ done: @escaping @Sendable (Bool) -> Void) {
+        let center = center
+        center.authorizationStatus { status in
+            switch status {
             case .authorized, .provisional:
                 done(true)
             case .denied:
@@ -83,7 +89,7 @@ final class iOSNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(req) { error in
+        center.add(req) { error in
             if let error {
                 NSLog("iOSNotifier: add request failed: \(error)")
             }
@@ -117,11 +123,29 @@ final class iOSNotifier: NSObject, UNUserNotificationCenterDelegate, Notifier {
         let userInfo = response.notification.request.content.userInfo
         let convID = userInfo["conversation_id"] as? String
         completionHandler()
-        Task { @MainActor in
-            if let convID {
-                navigator.pendingConversationSelection = convID
-            }
+        Task { @MainActor in opened(conversationID: convID) }
+    }
+
+    func opened(conversationID: String?) {
+        if let conversationID {
+            navigator.pendingConversationSelection = conversationID
         }
+    }
+}
+
+/// What the app needs from `UNUserNotificationCenter`, so the permission
+/// states and the delivered request can be checked without the system
+/// prompt.
+protocol NotificationCentering: AnyObject, Sendable {
+    var delegate: (any UNUserNotificationCenterDelegate)? { get set }
+    func authorizationStatus(_ done: @escaping @Sendable (UNAuthorizationStatus) -> Void)
+    func requestAuthorization(options: UNAuthorizationOptions, completionHandler: @escaping @Sendable (Bool, (any Error)?) -> Void)
+    func add(_ request: UNNotificationRequest, withCompletionHandler: (@Sendable ((any Error)?) -> Void)?)
+}
+
+extension UNUserNotificationCenter: NotificationCentering {
+    func authorizationStatus(_ done: @escaping @Sendable (UNAuthorizationStatus) -> Void) {
+        getNotificationSettings { done($0.authorizationStatus) }
     }
 }
 

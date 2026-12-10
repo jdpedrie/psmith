@@ -15,7 +15,7 @@ import (
 	psmithv1 "github.com/jdpedrie/psmith/gen/psmith/v1"
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/store"
@@ -101,7 +101,7 @@ func TestProfileAdvancedConfig(t *testing.T) {
 
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	prof := profiles.NewService(q, pool, crypto.Nop{})
 	models := modelproviders.NewService(q, cat, crypto.Nop{}, slog.Default())
 	h := New(Deps{Queries: q, Auth: auth.NewService(q), Profiles: prof, Models: models, Logger: slog.Default()})

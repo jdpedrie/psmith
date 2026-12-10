@@ -67,7 +67,7 @@ public struct ThinkingDisclosure: View {
         }
     }
 
-    private var isExpandable: Bool { !renderedText.isEmpty }
+    var isExpandable: Bool { !renderedText.isEmpty }
 
     private func toggle() {
         if isExpandable {
@@ -123,12 +123,12 @@ public struct ThinkingDisclosure: View {
         .opacity(ticking ? 1.0 : 0.95)
     }
 
-    private func settledLabel(_ durationSec: Double?) -> String {
+    func settledLabel(_ durationSec: Double?) -> String {
         guard let s = durationSec, s > 0 else { return "Thought" }
         return "Thought for \(formatSeconds(s))"
     }
 
-    private func formatSeconds(_ s: TimeInterval) -> String {
+    func formatSeconds(_ s: TimeInterval) -> String {
         // `%.1f` gives "0.1s" granularity matching the spec's
         // "Thinking... (0.0s)" example. For very long thinks (>60s) we
         // could switch to "1m 5s"; deferred until anyone actually waits

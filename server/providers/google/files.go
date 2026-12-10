@@ -72,8 +72,8 @@ func (d *Driver) UploadFile(ctx context.Context, mimeType, filename string, data
 	// The simple (non-resumable) upload: metadata and bytes in one multipart
 	// request. Resumable would matter for very large files; Psmith's
 	// attachments are bounded well below the threshold where it pays.
-	url := fmt.Sprintf("%s/upload/v1beta/files?key=%s&uploadType=multipart",
-		strings.TrimSuffix(d.baseURL, "/v1beta"), d.cfg.APIKey)
+	url := fmt.Sprintf("%s/upload/v1beta/files?uploadType=multipart",
+		strings.TrimSuffix(d.baseURL, "/v1beta"))
 
 	var body bytes.Buffer
 	const boundary = "psmith-file-upload-boundary"
@@ -90,6 +90,9 @@ func (d *Driver) UploadFile(ctx context.Context, mimeType, filename string, data
 		return "", time.Time{}, err
 	}
 	req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
+	// Header, not ?key=: a transport error wraps the URL verbatim, so a
+	// query-string key ends up in every log line that reports the failure.
+	req.Header.Set("x-goog-api-key", d.cfg.APIKey)
 
 	resp, err := d.httpClient.Do(req)
 	if err != nil {

@@ -39,7 +39,7 @@ func FindCLI() (string, error) {
 	}
 
 	// 2. Check platform-specific common locations
-	locations := getCommonCLILocations()
+	locations := commonCLILocations()
 
 	for _, location := range locations {
 		if info, err := os.Stat(location); err == nil && !info.IsDir() {
@@ -70,6 +70,10 @@ func FindCLI() (string, error) {
 			`  export PATH="$HOME/node_modules/.bin:$PATH"`+"\n\n"+
 			"Or specify the path when creating client")
 }
+
+// commonCLILocations is a variable so tests can search a temp directory
+// instead of the machine's real install locations.
+var commonCLILocations = getCommonCLILocations
 
 // getCommonCLILocations returns platform-specific CLI search locations
 func getCommonCLILocations() []string {
@@ -340,6 +344,11 @@ func addSandboxFlags(cmd []string, options *shared.Options) []string {
 			settingsMap = make(map[string]interface{})
 		}
 	} else {
+		settingsMap = make(map[string]interface{})
+	}
+
+	// Settings of JSON null unmarshal without error and leave the map nil.
+	if settingsMap == nil {
 		settingsMap = make(map[string]interface{})
 	}
 

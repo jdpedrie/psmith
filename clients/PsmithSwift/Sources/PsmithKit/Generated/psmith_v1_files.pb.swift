@@ -264,7 +264,7 @@ nonisolated extension Psmith_V1_UploadFileRequest: SwiftProtobuf.Message, SwiftP
         var hadOneofValue = false
         if let current = self.body {
           hadOneofValue = true
-          if case .header(let m) = current {v = m}
+          if case .header(let m) = current {v = m; self.body = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {

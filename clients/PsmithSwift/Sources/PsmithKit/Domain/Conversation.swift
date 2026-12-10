@@ -23,6 +23,9 @@ public struct PsmithConversation: Sendable, Hashable, Identifiable, Codable {
     /// (most profiles before component_builder / lettered_choices in
     /// component mode are attached).
     public let streamingComponents: [PsmithStreamingComponentTag]
+    /// Present when the pipeline turns on the inline `<expires>` tag.
+    /// Nil means the tag is ordinary text in this conversation.
+    public let inlineExpiringTag: PsmithInlineExpiringTag?
     /// Set while the conversation is archived: hidden from the default
     /// list and read-only on the server until unarchived.
     public let archivedAt: Date?
@@ -48,6 +51,7 @@ public struct PsmithConversation: Sendable, Hashable, Identifiable, Codable {
         lastActivityAt: Date? = nil,
         settings: PsmithConversationSettings? = nil,
         streamingComponents: [PsmithStreamingComponentTag] = [],
+        inlineExpiringTag: PsmithInlineExpiringTag? = nil,
         archivedAt: Date? = nil,
         pinnedAt: Date? = nil,
         harness: PsmithHarnessBinding? = nil
@@ -62,6 +66,7 @@ public struct PsmithConversation: Sendable, Hashable, Identifiable, Codable {
         self.lastActivityAt = lastActivityAt ?? createdAt
         self.settings = settings
         self.streamingComponents = streamingComponents
+        self.inlineExpiringTag = inlineExpiringTag
         self.archivedAt = archivedAt
         self.pinnedAt = pinnedAt
         self.harness = harness
@@ -85,6 +90,26 @@ public struct PsmithStreamingComponentTag: Sendable, Hashable, Codable {
     }
 }
 
+/// What the inline `<expires after="N" [hidden]>` tag falls back to when
+/// a block leaves an attribute out.
+public struct PsmithInlineExpiringTag: Sendable, Hashable, Codable {
+    /// The lifetime of a tag with no `after`. Nil means there is none,
+    /// and such a tag is plain text.
+    public let defaultAfter: Int?
+    /// Whether a tag with no `hidden` attribute is hidden.
+    public let hiddenByDefault: Bool
+
+    public init(defaultAfter: Int? = nil, hiddenByDefault: Bool = false) {
+        self.defaultAfter = defaultAfter
+        self.hiddenByDefault = hiddenByDefault
+    }
+
+    init(from p: Psmith_V1_InlineExpiringTag) {
+        self.defaultAfter = p.hasDefaultAfter ? Int(p.defaultAfter) : nil
+        self.hiddenByDefault = p.hiddenByDefault
+    }
+}
+
 extension PsmithConversation {
     init(from p: Psmith_V1_Conversation) {
         self.init(
@@ -98,6 +123,7 @@ extension PsmithConversation {
             lastActivityAt: p.hasLastActivityAt ? p.lastActivityAt.date : nil,
             settings: p.hasSettings ? PsmithConversationSettings(from: p.settings) : nil,
             streamingComponents: p.streamingComponents.map(PsmithStreamingComponentTag.init(from:)),
+            inlineExpiringTag: p.hasInlineExpiringTag ? PsmithInlineExpiringTag(from: p.inlineExpiringTag) : nil,
             archivedAt: p.hasArchivedAt ? p.archivedAt.date : nil,
             pinnedAt: p.hasPinnedAt ? p.pinnedAt.date : nil,
             harness: p.hasHarness ? PsmithHarnessBinding(from: p.harness) : nil

@@ -30,8 +30,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -196,16 +198,43 @@ func (b *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func main() {
-	addr := flag.String("addr", "http://localhost:8080", "psmithd base URL")
-	user := flag.String("u", "john", "username")
-	pass := flag.String("p", "password", "password")
-	out := flag.String("out", "", "output JSON path; empty = stdout, 'auto' = server/modelmeta/constraint_probes/<timestamp>.json")
-	only := flag.String("only", "", "comma-separated probe names to run (default: all)")
-	models := flag.String("models", "", "comma-separated provider_id:model_id pairs to limit the run")
-	timeout := flag.Duration("timeout", 30*time.Second, "per-probe RPC timeout")
-	flag.Parse()
+	os.Exit(exitCode(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr), os.Stderr))
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+// errUsage marks a flag error the FlagSet has already reported.
+var errUsage = errors.New("usage")
+
+// exitCode reports err the way the flag package's ExitOnError does: 0 for
+// -h, 2 for a bad flag, and 1 with the error printed for anything else.
+func exitCode(err error, stderr io.Writer) int {
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.Is(err, errUsage):
+		return 2
+	}
+	fmt.Fprintf(stderr, "discover-constraints: %v\n", err)
+	return 1
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("discover-constraints", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	addr := fs.String("addr", "http://localhost:8080", "psmithd base URL")
+	user := fs.String("u", "john", "username")
+	pass := fs.String("p", "password", "password")
+	out := fs.String("out", "", "output JSON path; empty = stdout, 'auto' = server/modelmeta/constraint_probes/<timestamp>.json")
+	only := fs.String("only", "", "comma-separated probe names to run (default: all)")
+	models := fs.String("models", "", "comma-separated provider_id:model_id pairs to limit the run")
+	timeout := fs.Duration("timeout", 30*time.Second, "per-probe RPC timeout")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return errUsage
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 
 	// Login.
@@ -216,7 +245,7 @@ func main() {
 		Password: *pass,
 	}))
 	if err != nil {
-		fatal("login: %v", err)
+		return fmt.Errorf("login: %v", err)
 	}
 	token := loginResp.Msg.SessionToken
 	authedHTTP := &http.Client{Transport: &bearerTransport{token: token}}
@@ -251,7 +280,7 @@ func main() {
 	// Enumerate enabled (provider, model) pairs via the API.
 	provResp, err := mpClient.ListUserModelProviders(ctx, connect.NewRequest(&psmithv1.ListUserModelProvidersRequest{}))
 	if err != nil {
-		fatal("ListUserModelProviders: %v", err)
+		return fmt.Errorf("ListUserModelProviders: %v", err)
 	}
 
 	report := runReport{
@@ -265,7 +294,7 @@ func main() {
 			UserModelProviderId: prov.Id,
 		}))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "ListUserModels(%s) failed: %v — skipping provider\n", prov.Label, err)
+			fmt.Fprintf(stderr, "ListUserModels(%s) failed: %v — skipping provider\n", prov.Label, err)
 			continue
 		}
 		for _, m := range modelsResp.Msg.Models {
@@ -290,7 +319,7 @@ func main() {
 				}
 				res := runProbe(ctx, mpClient, prov.Id, m.ModelId, p, *timeout)
 				tr.Results = append(tr.Results, res)
-				fmt.Fprintf(os.Stderr, "[%s/%s] %s → %s\n", prov.Label, m.ModelId, p.Name, res.Status)
+				fmt.Fprintf(stderr, "[%s/%s] %s → %s\n", prov.Label, m.ModelId, p.Name, res.Status)
 			}
 			report.Targets = append(report.Targets, tr)
 		}
@@ -307,29 +336,30 @@ func main() {
 
 	encoded, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		fatal("marshal report: %v", err)
+		return fmt.Errorf("marshal report: %v", err)
 	}
 
 	switch *out {
 	case "":
-		os.Stdout.Write(encoded)
-		os.Stdout.WriteString("\n")
+		stdout.Write(encoded)
+		io.WriteString(stdout, "\n")
 	case "auto":
 		ts := report.StartedAt.Format("20060102-150405")
 		path := filepath.Join("server/modelmeta/constraint_probes", ts+".json")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			fatal("mkdir: %v", err)
+			return fmt.Errorf("mkdir: %v", err)
 		}
 		if err := os.WriteFile(path, encoded, 0o644); err != nil {
-			fatal("write: %v", err)
+			return fmt.Errorf("write: %v", err)
 		}
-		fmt.Printf("wrote %s\n", path)
+		fmt.Fprintf(stdout, "wrote %s\n", path)
 	default:
 		if err := os.WriteFile(*out, encoded, 0o644); err != nil {
-			fatal("write: %v", err)
+			return fmt.Errorf("write: %v", err)
 		}
-		fmt.Printf("wrote %s\n", *out)
+		fmt.Fprintf(stdout, "wrote %s\n", *out)
 	}
+	return nil
 }
 
 // runProbe issues one TestUserModel call with the probe's settings
@@ -404,8 +434,3 @@ func redactURLSecrets(s string) string {
 // alternation covers the param names; capture-group 1 preserves the
 // original name so we can write it back.
 var secretQueryParamRE = regexp.MustCompile(`(?i)\b(key|api_key|access_token|token)=[^&\s"']+`)
-
-func fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "discover-constraints: "+format+"\n", args...)
-	os.Exit(1)
-}

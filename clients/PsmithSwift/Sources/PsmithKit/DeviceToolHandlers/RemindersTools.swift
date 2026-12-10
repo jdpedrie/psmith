@@ -7,7 +7,7 @@ import EventKit
 /// permission check lives separately.
 public enum RemindersTools {
 
-    nonisolated(unsafe) private static let store = EKEventStore()
+    nonisolated(unsafe) static var store: EventStoring = EKEventStore()
 
     public static func register() {
         let r = DeviceToolRegistry.shared
@@ -44,7 +44,7 @@ public enum RemindersTools {
         let input = try decode(CreateInput.self, from: inputJSON)
         try await ensureRemindersAccess()
 
-        let reminder = EKReminder(eventStore: store)
+        let reminder = store.newReminder()
         reminder.title = input.title
         if let notes = input.notes { reminder.notes = notes }
         if let due = input.dueDate {
@@ -78,7 +78,7 @@ public enum RemindersTools {
     // MARK: - Permission
 
     private static func ensureRemindersAccess() async throws {
-        let status = EKEventStore.authorizationStatus(for: .reminder)
+        let status = store.authorizationStatus(for: .reminder)
         switch status {
         case .fullAccess:
             return
@@ -120,7 +120,7 @@ public enum RemindersTools {
     /// boundary with the non-Sendable EKReminder type.
     private static func fetchReminderDTOs(matching predicate: NSPredicate) async throws -> [ReminderDTO] {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[ReminderDTO], Error>) in
-            store.fetchReminders(matching: predicate) { reminders in
+            store.reminders(matching: predicate) { reminders in
                 let dtos = (reminders ?? []).map(ReminderDTO.init(from:))
                 cont.resume(returning: dtos)
             }

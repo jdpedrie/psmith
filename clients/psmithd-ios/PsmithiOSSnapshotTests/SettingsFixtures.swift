@@ -171,6 +171,13 @@ enum SettingsBoard {
         PsmithProviderCost(providerID: "l", providerLabel: "LM Studio", providerType: "openai-compatible", totalCostUsd: 0, eventCount: 0),
     ]
 
+    static let costProviders: [PsmithUserModelProvider] = [
+        PsmithUserModelProvider(id: "o", type: "openai-compatible", label: "OpenAI", createdAt: .distantPast, updatedAt: .distantPast,
+                                baseURL: "https://api.openai.com/v1"),
+        PsmithUserModelProvider(id: "l", type: "openai-compatible", label: "LM Studio", createdAt: .distantPast, updatedAt: .distantPast,
+                                baseURL: "http://localhost:1234/v1"),
+    ]
+
     static var now: Date { Board.now }
     static func today(_ h: Int, _ m: Int) -> Date { Board.today(h, m) }
 

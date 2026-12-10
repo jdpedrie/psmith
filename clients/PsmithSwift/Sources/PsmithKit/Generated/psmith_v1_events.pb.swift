@@ -401,7 +401,7 @@ nonisolated extension Psmith_V1_AccountEvent: SwiftProtobuf.Message, SwiftProtob
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .profileChanged(let m) = current {v = m}
+          if case .profileChanged(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -414,7 +414,7 @@ nonisolated extension Psmith_V1_AccountEvent: SwiftProtobuf.Message, SwiftProtob
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .conversationChanged(let m) = current {v = m}
+          if case .conversationChanged(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -427,7 +427,7 @@ nonisolated extension Psmith_V1_AccountEvent: SwiftProtobuf.Message, SwiftProtob
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .providerChanged(let m) = current {v = m}
+          if case .providerChanged(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -440,7 +440,7 @@ nonisolated extension Psmith_V1_AccountEvent: SwiftProtobuf.Message, SwiftProtob
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .heartbeat(let m) = current {v = m}
+          if case .heartbeat(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {

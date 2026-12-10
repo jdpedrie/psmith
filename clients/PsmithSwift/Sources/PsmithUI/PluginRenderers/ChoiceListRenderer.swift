@@ -28,7 +28,7 @@ public struct ChoiceListRenderer: View {
         self.onAction = onAction
     }
 
-    private struct Props: Decodable {
+    struct Props: Decodable {
         struct Item: Decodable, Hashable {
             let label: String
             let value: String?

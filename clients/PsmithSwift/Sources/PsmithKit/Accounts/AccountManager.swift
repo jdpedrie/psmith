@@ -40,9 +40,17 @@ public final class AccountManager {
     private var appModelByAccount: [UUID: AppModel] = [:]
 
     private let store: AccountStore
+    private let tokenStoreFactory: ((Account) -> TokenStore)?
 
-    public init(store: AccountStore = .shared) {
+    public convenience init(store: AccountStore = .shared) {
+        self.init(store: store, tokenStoreFactory: nil)
+    }
+
+    /// `tokenStoreFactory` replaces the per-account token files, so
+    /// tests keep session tokens out of Application Support.
+    init(store: AccountStore, tokenStoreFactory: ((Account) -> TokenStore)?) {
         self.store = store
+        self.tokenStoreFactory = tokenStoreFactory
         self.accounts = store.loadAccounts()
         self.activeAccountID = store.loadActiveID()
         // Legacy single-account migration: if no accounts exist
@@ -311,6 +319,7 @@ public final class AccountManager {
     /// account id so two accounts (even on the same host) get
     /// distinct token files.
     private func perAccountTokenStore(account: Account) -> TokenStore {
+        if let tokenStoreFactory { return tokenStoreFactory(account) }
         do {
             return try FileTokenStore(
                 directoryName: "PsmithAccounts",

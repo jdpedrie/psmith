@@ -149,29 +149,7 @@ struct AccountFooter: View {
 
     var body: some View {
         Menu {
-            Section("Accounts") {
-                ForEach(accountManager.accounts) { account in
-                    Button {
-                        accountManager.switchAccount(to: account.id)
-                    } label: {
-                        let label = "\(account.username) · \(account.host.host ?? account.host.absoluteString)"
-                        if account.id == accountManager.activeAccountID {
-                            Label(label, systemImage: "checkmark")
-                        } else {
-                            Text(label)
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button("Add Account…") { navigator.showAddAccount() }
-            Button("Manage Accounts…") { navigator.showSettings(.accounts) }
-            Divider()
-            SettingsLink { Text("Settings…") }
-            Divider()
-            Button("Sign Out of \(user.username)") {
-                Task { await accountManager.signOutActive() }
-            }
+            AccountMenuItems(user: user)
         } label: {
             HStack(spacing: 8) {
                 MKAvatar(name: user.username)
@@ -193,6 +171,39 @@ struct AccountFooter: View {
         .menuIndicator(.hidden)
         .overlay(alignment: .top) { Rectangle().fill(SK.line).frame(height: 1) }
         .padding(.top, 1)
+    }
+}
+
+/// The account row's menu: the accounts, the ways into Settings, sign out.
+struct AccountMenuItems: View {
+    let user: PsmithUser
+    @Environment(AccountManager.self) private var accountManager
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        Section("Accounts") {
+            ForEach(accountManager.accounts) { account in
+                Button {
+                    accountManager.switchAccount(to: account.id)
+                } label: {
+                    let label = "\(account.username) · \(account.host.host ?? account.host.absoluteString)"
+                    if account.id == accountManager.activeAccountID {
+                        Label(label, systemImage: "checkmark")
+                    } else {
+                        Text(label)
+                    }
+                }
+            }
+        }
+        Divider()
+        Button("Add Account…") { navigator.showAddAccount() }
+        Button("Manage Accounts…") { navigator.showSettings(.accounts) }
+        Divider()
+        SettingsLink { Text("Settings…") }
+        Divider()
+        Button("Sign Out of \(user.username)") {
+            Task { await accountManager.signOutActive() }
+        }
     }
 }
 

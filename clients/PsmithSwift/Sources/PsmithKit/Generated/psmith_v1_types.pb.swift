@@ -2421,11 +2421,53 @@ public nonisolated struct Psmith_V1_Conversation: @unchecked Sendable {
   /// Clears the value of `harness`. Subsequent reads from it will return its default value.
   public mutating func clearHarness() {_uniqueStorage()._harness = nil}
 
+  /// Present when this conversation's plugin pipeline turns on the inline
+  /// `<expires>` tag (the expiring_blocks plugin). Clients use it to unwrap
+  /// the tag while a reply streams. Absent means the tag is ordinary text
+  /// and must be shown as typed. Server-side derived, like
+  /// streaming_components. See docs/design/expiring-blocks.md.
+  public var inlineExpiringTag: Psmith_V1_InlineExpiringTag {
+    get {_storage._inlineExpiringTag ?? Psmith_V1_InlineExpiringTag()}
+    set {_uniqueStorage()._inlineExpiringTag = newValue}
+  }
+  /// Returns true if `inlineExpiringTag` has been explicitly set.
+  public var hasInlineExpiringTag: Bool {_storage._inlineExpiringTag != nil}
+  /// Clears the value of `inlineExpiringTag`. Subsequent reads from it will return its default value.
+  public mutating func clearInlineExpiringTag() {_uniqueStorage()._inlineExpiringTag = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// How the inline `<expires after="N" [hidden]>` tag reads in one
+/// conversation.
+public nonisolated struct Psmith_V1_InlineExpiringTag: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Lifetime a tag with no `after` attribute gets. Absent means such a tag
+  /// is not a block and is shown as text.
+  public var defaultAfter: Int32 {
+    get {_defaultAfter ?? 0}
+    set {_defaultAfter = newValue}
+  }
+  /// Returns true if `defaultAfter` has been explicitly set.
+  public var hasDefaultAfter: Bool {self._defaultAfter != nil}
+  /// Clears the value of `defaultAfter`. Subsequent reads from it will return its default value.
+  public mutating func clearDefaultAfter() {self._defaultAfter = nil}
+
+  /// Whether a tag with no `hidden` attribute is hidden.
+  public var hiddenByDefault: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _defaultAfter: Int32? = nil
 }
 
 /// A conversation's commitment to one stateful harness provider.
@@ -4681,7 +4723,7 @@ nonisolated extension Psmith_V1_ResponseFormat: SwiftProtobuf.Message, SwiftProt
         var hadOneofValue = false
         if let current = self.kind {
           hadOneofValue = true
-          if case .jsonSchema(let m) = current {v = m}
+          if case .jsonSchema(let m) = current {v = m; self.kind = nil}
         }
         try decoder.decodeSingularMessageField(value: &v)
         if let v = v {
@@ -5195,7 +5237,7 @@ nonisolated extension Psmith_V1_ConversationSettings: SwiftProtobuf.Message, Swi
 
 nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Conversation"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}profile_id\0\u{1}title\0\u{1}settings\0\u{3}active_context_id\0\u{3}created_at\0\u{3}updated_at\0\u{3}owner_user_id\0\u{3}last_activity_at\0\u{3}streaming_components\0\u{3}archived_at\0\u{3}pinned_at\0\u{1}harness\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}profile_id\0\u{1}title\0\u{1}settings\0\u{3}active_context_id\0\u{3}created_at\0\u{3}updated_at\0\u{3}owner_user_id\0\u{3}last_activity_at\0\u{3}streaming_components\0\u{3}archived_at\0\u{3}pinned_at\0\u{1}harness\0\u{3}inline_expiring_tag\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -5211,6 +5253,7 @@ nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtob
     var _archivedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
     var _pinnedAt: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
     var _harness: Psmith_V1_HarnessBinding? = nil
+    var _inlineExpiringTag: Psmith_V1_InlineExpiringTag? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5234,6 +5277,7 @@ nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtob
       _archivedAt = source._archivedAt
       _pinnedAt = source._pinnedAt
       _harness = source._harness
+      _inlineExpiringTag = source._inlineExpiringTag
     }
   }
 
@@ -5265,6 +5309,7 @@ nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtob
         case 11: try { try decoder.decodeSingularMessageField(value: &_storage._archivedAt) }()
         case 12: try { try decoder.decodeSingularMessageField(value: &_storage._pinnedAt) }()
         case 13: try { try decoder.decodeSingularMessageField(value: &_storage._harness) }()
+        case 14: try { try decoder.decodeSingularMessageField(value: &_storage._inlineExpiringTag) }()
         default: break
         }
       }
@@ -5316,6 +5361,9 @@ nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtob
       try { if let v = _storage._harness {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
       } }()
+      try { if let v = _storage._inlineExpiringTag {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5338,10 +5386,50 @@ nonisolated extension Psmith_V1_Conversation: SwiftProtobuf.Message, SwiftProtob
         if _storage._archivedAt != rhs_storage._archivedAt {return false}
         if _storage._pinnedAt != rhs_storage._pinnedAt {return false}
         if _storage._harness != rhs_storage._harness {return false}
+        if _storage._inlineExpiringTag != rhs_storage._inlineExpiringTag {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Psmith_V1_InlineExpiringTag: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InlineExpiringTag"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}default_after\0\u{3}hidden_by_default\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt32Field(value: &self._defaultAfter) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.hiddenByDefault) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._defaultAfter {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 1)
+    } }()
+    if self.hiddenByDefault != false {
+      try visitor.visitSingularBoolField(value: self.hiddenByDefault, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Psmith_V1_InlineExpiringTag, rhs: Psmith_V1_InlineExpiringTag) -> Bool {
+    if lhs._defaultAfter != rhs._defaultAfter {return false}
+    if lhs.hiddenByDefault != rhs.hiddenByDefault {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

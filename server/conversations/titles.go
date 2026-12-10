@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jdpedrie/psmith/pluginapi"
 	"strings"
 	"time"
 
@@ -154,7 +155,7 @@ func (s *Service) MaybeGenerateTitle(ctx context.Context, params stream.StartPar
 	if asst.ParentID != nil {
 		userMsg, _ = s.queries.GetMessageByID(ctx, *asst.ParentID)
 	}
-	transcript := s.renderTitleTranscript(userMsg, asst)
+	transcript := s.renderTitleTranscript(userMsg, asst, s.expiringRulesFor(ctx, conv))
 	if transcript == "" {
 		s.persistFallbacks(ctx, params, conv, cx, derivedConvTitle, derivedCtxTitle, needConvTitle, needCtxTitle)
 		return
@@ -295,7 +296,7 @@ func (s *Service) GenerateConversationTitle(ctx context.Context, req *connect.Re
 	if asst.ParentID != nil {
 		userMsg, _ = s.queries.GetMessageByID(ctx, *asst.ParentID)
 	}
-	transcript := s.renderTitleTranscript(userMsg, asst)
+	transcript := s.renderTitleTranscript(userMsg, asst, s.expiringRulesFor(ctx, conv))
 	if transcript == "" {
 		if perr := persist(derivedConvTitle); perr != nil {
 			return nil, perr
@@ -343,13 +344,15 @@ func (s *Service) isFirstAssistantInContext(ctx context.Context, contextID uuid.
 
 // renderTitleTranscript stitches the user → assistant pair into a tiny
 // prompt body. Falls back to assistant-only when there's no parent (rare).
-func (s *Service) renderTitleTranscript(user, asst store.Message) string {
+func (s *Service) renderTitleTranscript(user, asst store.Message, rules []pluginapi.ExpiringRule) string {
 	var b strings.Builder
 	if user.ID != uuid.Nil && user.Content != "" {
 		fmt.Fprintf(&b, "[user]: %s\n\n", user.Content)
 	}
-	if asst.Content != "" {
-		fmt.Fprintf(&b, "[assistant]: %s", asst.Content)
+	// A hidden block is the model's own scratch text; a title built from it
+	// would show the user something the chat never did.
+	if reply := pluginapi.UnwrapExpiringBlocks(asst.Content, rules); reply != "" {
+		fmt.Fprintf(&b, "[assistant]: %s", reply)
 	}
 	return strings.TrimSpace(b.String())
 }

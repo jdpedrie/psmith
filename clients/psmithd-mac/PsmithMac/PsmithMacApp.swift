@@ -20,7 +20,7 @@ final class WindowState {
     enum Mode { case normal, zoomed, fullscreen }
     var mode: Mode = .normal
 
-    fileprivate func update(from window: NSWindow) {
+    func update(from window: NSWindow) {
         let newMode: Mode
         if window.styleMask.contains(.fullScreen) {
             newMode = .fullscreen
@@ -55,7 +55,7 @@ let sharedWindowState = WindowState()
 /// lights stay clickable. Uses `viewDidMoveToWindow` because at the time
 /// SwiftUI calls `makeNSView` the view isn't yet in a window — a one-shot
 /// `DispatchQueue.main.async` is unreliable.
-private final class WindowChromeView: NSView {
+final class WindowChromeView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window = self.window else { return }
@@ -64,7 +64,7 @@ private final class WindowChromeView: NSView {
     }
 }
 
-private struct WindowChrome: NSViewRepresentable {
+struct WindowChrome: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { WindowChromeView() }
     func updateNSView(_ nsView: NSView, context: Context) {
         if let window = nsView.window {
@@ -92,6 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// solely to override state-restored frames that come back below the
     /// minimum.
     @MainActor static var snappedWindows: Set<ObjectIdentifier> = []
+    /// The window observers `applicationDidFinishLaunching` adds, kept so
+    /// they can be removed.
+    @MainActor static var windowObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DockIconSync.apply(themeID: sharedThemeStore.current.id)
@@ -106,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWindow.didDeminiaturizeNotification,
         ]
         for name in names {
-            NotificationCenter.default.addObserver(
+            let observer = NotificationCenter.default.addObserver(
                 forName: name,
                 object: nil,
                 queue: .main
@@ -125,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+            Self.windowObservers.append(observer)
         }
     }
 
@@ -302,47 +306,12 @@ struct PsmithMacApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Conversation") {
-                    sharedNavigator.startNewConversation()
-                }
-                .keyboardShortcut("n", modifiers: .command)
+                NewItemCommands()
             }
-            // Text-size zoom under the View menu. ⌘= is what the
-            // "⌘+" keystroke produces unshifted; ⌘0 resets — the
-            // browser convention.
             // Replaces the system's Show Sidebar: in our split view that
             // command revealed the empty first column instead of the list.
             CommandGroup(replacing: .sidebar) {
-                Button(sharedNavigator.listShown ? "Hide Conversation List" : "Show Conversation List") {
-                    withAnimation { sharedNavigator.listShown.toggle() }
-                }
-                .keyboardShortcut("s", modifiers: [.control, .command])
-                Divider()
-                // Manual reconcile-with-server: refreshes the sidebar
-                // list and runs the open conversation's staleness
-                // check. The server-push events + window-focus pull
-                // make this rarely necessary; the command is the
-                // always-available backstop. Routed via notification
-                // because the ConversationsModel is scene-scoped
-                // (RootView owns it), not app-scoped.
-                Button("Reload From Server") {
-                    NotificationCenter.default.post(name: .psmithReloadRequested, object: nil)
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                Divider()
-                Button("Increase Text Size") {
-                    sharedAppPreferences.fontScale += AppPreferences.fontScaleStep
-                }
-                .keyboardShortcut("=", modifiers: .command)
-                Button("Decrease Text Size") {
-                    sharedAppPreferences.fontScale -= AppPreferences.fontScaleStep
-                }
-                .keyboardShortcut("-", modifiers: .command)
-                Button("Actual Text Size") {
-                    sharedAppPreferences.fontScale = 1.0
-                }
-                .keyboardShortcut("0", modifiers: .command)
-                Divider()
+                ViewMenuCommands()
             }
         }
 
@@ -365,9 +334,62 @@ struct PsmithMacApp: App {
     }
 }
 
+/// File ▸ New Conversation.
+struct NewItemCommands: View {
+    var navigator: Navigator = sharedNavigator
+
+    var body: some View {
+        Button("New Conversation") {
+            navigator.startNewConversation()
+        }
+        .keyboardShortcut("n", modifiers: .command)
+    }
+}
+
+/// The View menu's own items: the conversation list, reload, and
+/// text-size zoom. ⌘= is what the "⌘+" keystroke produces unshifted;
+/// ⌘0 resets — the browser convention.
+struct ViewMenuCommands: View {
+    var navigator: Navigator = sharedNavigator
+    var prefs: AppPreferences = sharedAppPreferences
+
+    var body: some View {
+        Button(navigator.listShown ? "Hide Conversation List" : "Show Conversation List") {
+            withAnimation { navigator.listShown.toggle() }
+        }
+        .keyboardShortcut("s", modifiers: [.control, .command])
+        Divider()
+        // Manual reconcile-with-server: refreshes the sidebar
+        // list and runs the open conversation's staleness
+        // check. The server-push events + window-focus pull
+        // make this rarely necessary; the command is the
+        // always-available backstop. Routed via notification
+        // because the ConversationsModel is scene-scoped
+        // (RootView owns it), not app-scoped.
+        Button("Reload From Server") {
+            NotificationCenter.default.post(name: .psmithReloadRequested, object: nil)
+        }
+        .keyboardShortcut("r", modifiers: .command)
+        Divider()
+        Button("Increase Text Size") {
+            prefs.fontScale += AppPreferences.fontScaleStep
+        }
+        .keyboardShortcut("=", modifiers: .command)
+        Button("Decrease Text Size") {
+            prefs.fontScale -= AppPreferences.fontScaleStep
+        }
+        .keyboardShortcut("-", modifiers: .command)
+        Button("Actual Text Size") {
+            prefs.fontScale = 1.0
+        }
+        .keyboardShortcut("0", modifiers: .command)
+        Divider()
+    }
+}
+
 /// The Settings window's content: the active account's settings, or a
 /// note when nobody is signed in.
-private struct SettingsWindowRoot: View {
+struct SettingsWindowRoot: View {
     @Environment(AccountManager.self) private var accountManager
 
     var body: some View {

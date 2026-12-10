@@ -21,8 +21,8 @@ import (
 const (
 	// channelBufferSize is the buffer size for message and error channels.
 	channelBufferSize = 10
-	// terminationTimeoutSeconds is the timeout for graceful process termination.
-	terminationTimeoutSeconds = 5
+	// defaultTerminationTimeout is the timeout for graceful process termination.
+	defaultTerminationTimeout = 5 * time.Second
 	// windowsOS is the GOOS value for Windows platform.
 	windowsOS = "windows"
 )
@@ -68,6 +68,10 @@ type Transport struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// terminationTimeout bounds both the wait for the I/O goroutines and the
+	// wait between SIGTERM and SIGKILL.
+	terminationTimeout time.Duration
 }
 
 // New creates a new subprocess transport.
@@ -79,6 +83,8 @@ func New(cliPath string, options *shared.Options, closeStdin bool, entrypoint st
 		entrypoint: entrypoint,
 		parser:     parser.New(),
 		validator:  shared.NewStreamValidator(),
+
+		terminationTimeout: defaultTerminationTimeout,
 	}
 }
 
@@ -92,6 +98,8 @@ func NewWithPrompt(cliPath string, options *shared.Options, prompt string) *Tran
 		parser:     parser.New(),
 		validator:  shared.NewStreamValidator(),
 		promptArg:  &prompt,
+
+		terminationTimeout: defaultTerminationTimeout,
 	}
 }
 
@@ -344,7 +352,7 @@ func (t *Transport) Close() error {
 	select {
 	case <-done:
 		// Goroutines finished gracefully
-	case <-time.After(terminationTimeoutSeconds * time.Second):
+	case <-time.After(t.terminationTimeout):
 		// Timeout: proceed with cleanup anyway
 		// Goroutines should terminate when process is killed
 	}

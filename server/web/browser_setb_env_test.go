@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/google/uuid"
@@ -28,7 +28,7 @@ import (
 	"github.com/jdpedrie/psmith/server/events"
 	"github.com/jdpedrie/psmith/server/langfuse"
 	"github.com/jdpedrie/psmith/server/langfusesvc"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/preferencessvc"
 	"github.com/jdpedrie/psmith/server/profiles"
@@ -65,7 +65,7 @@ func newSetbBrowser(t *testing.T) *setbBrowser {
 	fake := fakellm.NewServer(t, fakellm.FlavorAnthropic)
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	bus := events.New(slog.Default())
 	sup := stream.New(q, slog.Default())
 	authSvc := auth.NewService(q)

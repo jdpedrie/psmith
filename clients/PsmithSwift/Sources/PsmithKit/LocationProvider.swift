@@ -48,18 +48,27 @@ public final class LocationProvider: NSObject {
     /// running session reflects approximate-current-location.
     private let cacheTTL: TimeInterval = 15 * 60   // 15 min
 
-    private let manager: CLLocationManager
-    private let geocoder = CLGeocoder()
+    private let manager: LocationManaging
+    private let geocoder: ReverseGeocoding
+    private let defaults: UserDefaults
 
-    override private init() {
-        self.manager = CLLocationManager()
+    override private convenience init() {
+        self.init(manager: CLLocationManager(), geocoder: CLGeocoder(), defaults: .standard)
+    }
+
+    /// The location manager, geocoder and store are injected so tests
+    /// run without a permission prompt or a geocoding request.
+    init(manager: LocationManaging, geocoder: ReverseGeocoding, defaults: UserDefaults) {
+        self.manager = manager
+        self.geocoder = geocoder
+        self.defaults = defaults
         self.authorization = manager.authorizationStatus
         // Restore the last fix from UserDefaults so a cold launch
         // within the TTL can answer `freshFact()` immediately, before
         // the warmup's async requestLocation() round-trip lands.
         // freshFact()'s TTL check still applies on read, so stale
         // disk values are silently ignored.
-        if let cached = Self.loadCachedFix() {
+        if let cached = Self.loadCachedFix(from: defaults) {
             self.lastCoords = cached.coords
             self.lastCity = cached.city
             self.lastFixAt = cached.at
@@ -129,18 +138,21 @@ public final class LocationProvider: NSObject {
 
 extension LocationProvider: CLLocationManagerDelegate {
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
         // CLLocationManager.requestLocation() is callable from any
         // queue per its docs — fire it directly rather than
         // hopping through Task @MainActor (which would `send` the
         // non-Sendable manager into the closure).
+        authorizationChanged(to: manager.authorizationStatus, requestLocation: { manager.requestLocation() })
+    }
+
+    nonisolated func authorizationChanged(to status: CLAuthorizationStatus, requestLocation: () -> Void) {
         #if os(iOS) || os(watchOS) || os(tvOS) || os(visionOS)
         if status == .authorizedAlways || status == .authorizedWhenInUse {
-            manager.requestLocation()
+            requestLocation()
         }
         #else
         if status == .authorizedAlways {
-            manager.requestLocation()
+            requestLocation()
         }
         #endif
         Task { @MainActor in
@@ -155,13 +167,13 @@ extension LocationProvider: CLLocationManagerDelegate {
             let at = Date()
             self.lastCoords = coords
             self.lastFixAt = at
-            Self.saveCachedFix(coords: coords, city: self.lastCity, at: at)
+            Self.saveCachedFix(coords: coords, city: self.lastCity, at: at, to: self.defaults)
             self.geocoder.reverseGeocodeLocation(loc) { placemarks, _ in
                 let city = Self.formatPlace(placemarks?.first)
                 Task { @MainActor in
                     if let city, !city.isEmpty {
                         self.lastCity = city
-                        Self.saveCachedFix(coords: coords, city: city, at: at)
+                        Self.saveCachedFix(coords: coords, city: city, at: at, to: self.defaults)
                     }
                 }
             }
@@ -183,8 +195,7 @@ extension LocationProvider: CLLocationManagerDelegate {
     // single key as a small dict — no Codable types needed.
     private static let cacheKey = "psmith.location.lastFix"
 
-    private static func loadCachedFix() -> (coords: String, city: String?, at: Date)? {
-        let d = UserDefaults.standard
+    private static func loadCachedFix(from d: UserDefaults) -> (coords: String, city: String?, at: Date)? {
         guard
             let dict = d.dictionary(forKey: cacheKey),
             let coords = dict["coords"] as? String,
@@ -194,13 +205,13 @@ extension LocationProvider: CLLocationManagerDelegate {
         return (coords, city, Date(timeIntervalSince1970: ts))
     }
 
-    private static func saveCachedFix(coords: String, city: String?, at: Date) {
+    private static func saveCachedFix(coords: String, city: String?, at: Date, to defaults: UserDefaults) {
         var dict: [String: Any] = [
             "coords": coords,
             "at": at.timeIntervalSince1970,
         ]
         if let city, !city.isEmpty { dict["city"] = city }
-        UserDefaults.standard.set(dict, forKey: cacheKey)
+        defaults.set(dict, forKey: cacheKey)
     }
 
     // Pure: no actor-isolated state touched. Marked nonisolated so the
@@ -208,16 +219,46 @@ extension LocationProvider: CLLocationManagerDelegate {
     // call it without warnings.
     nonisolated private static func formatPlace(_ p: CLPlacemark?) -> String? {
         guard let p else { return nil }
+        return formatPlace(
+            locality: p.locality, subAdministrativeArea: p.subAdministrativeArea,
+            administrativeArea: p.administrativeArea, country: p.country)
+    }
+
+    nonisolated static func formatPlace(
+        locality: String?, subAdministrativeArea: String?,
+        administrativeArea: String?, country: String?
+    ) -> String? {
         // Prefer "City, ST" (US-style) when both halves are
         // present. Falls back to country + locality in
         // international cases.
-        let city = p.locality ?? p.subAdministrativeArea
-        let region = p.administrativeArea ?? p.country
+        let city = locality ?? subAdministrativeArea
+        let region = administrativeArea ?? country
         if let city, let region {
             return "\(city), \(region)"
         }
         return city ?? region
     }
 }
+
+/// The slice of CLLocationManager the provider uses.
+@MainActor
+protocol LocationManaging: AnyObject {
+    var authorizationStatus: CLAuthorizationStatus { get }
+    var delegate: CLLocationManagerDelegate? { get set }
+    var desiredAccuracy: CLLocationAccuracy { get set }
+    #if os(iOS) || os(watchOS) || os(tvOS) || os(visionOS)
+    func requestWhenInUseAuthorization()
+    #endif
+    func requestAlwaysAuthorization()
+    func requestLocation()
+}
+
+extension CLLocationManager: LocationManaging {}
+
+protocol ReverseGeocoding {
+    func reverseGeocodeLocation(_ location: CLLocation, completionHandler: @escaping @Sendable ([CLPlacemark]?, (any Error)?) -> Void)
+}
+
+extension CLGeocoder: ReverseGeocoding {}
 
 #endif

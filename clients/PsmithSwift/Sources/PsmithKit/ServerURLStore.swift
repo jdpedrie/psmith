@@ -47,13 +47,15 @@ public final class ServerURLStore {
     /// the resolution chain (env → default). Used by "Change server"
     /// flows that want to start from a clean slate.
     public func reset() {
-        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
-        // Reload from the resolution chain.
         if let env = ProcessInfo.processInfo.environment["PSMITH_HOST"],
            let url = URL(string: env) {
             self.current = url
         } else {
             self.current = URL(string: "http://127.0.0.1:8080")!
         }
+        // After the assignment: `current`'s didSet persists whatever it
+        // is given, and a persisted fallback would outrank the
+        // environment on every later launch.
+        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
     }
 }

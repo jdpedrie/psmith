@@ -163,7 +163,7 @@ public extension EnvironmentValues {
 public final class MarkdownCache {
     public static let shared = MarkdownCache()
 
-    private var store: [String: MarkdownContent] = [:]
+    private(set) var store: [String: MarkdownContent] = [:]
 
     private init() {}
 

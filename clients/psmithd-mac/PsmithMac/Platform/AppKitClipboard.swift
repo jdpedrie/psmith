@@ -7,13 +7,15 @@ import PsmithKit
 /// might otherwise survive when the next paste resolves type
 /// preference order.
 struct AppKitClipboard: Clipboard {
+    var pasteboardName: NSPasteboard.Name = .general
+
     func write(_ text: String) {
-        let pb = NSPasteboard.general
+        let pb = NSPasteboard(name: pasteboardName)
         pb.clearContents()
         pb.setString(text, forType: .string)
     }
 
     func read() -> String? {
-        NSPasteboard.general.string(forType: .string)
+        NSPasteboard(name: pasteboardName).string(forType: .string)
     }
 }

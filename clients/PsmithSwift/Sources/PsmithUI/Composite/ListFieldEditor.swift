@@ -27,7 +27,7 @@ struct ListFieldEditor: View {
     @State private var pasteText = ""
     @State private var pasteError: String?
 
-    private var rows: [[String: Any]] {
+    var rows: [[String: Any]] {
         (config[field.name] as? [[String: Any]]) ?? []
     }
 
@@ -110,9 +110,25 @@ struct ListFieldEditor: View {
     /// blob, the second is what they copy out of a whole plugin config.
     /// Nothing is applied unless parsing fully succeeds.
     private func applyPaste() {
-        guard let data = pasteText.data(using: .utf8) else {
-            pasteError = "Could not read that text."
-            return
+        switch Self.parsePaste(pasteText, field: field) {
+        case .failure(let message):
+            pasteError = message
+        case .rows(let array):
+            config[field.name] = array
+            showingPaste = false
+            pasteText = ""
+            pasteError = nil
+        }
+    }
+
+    enum PasteOutcome {
+        case rows([[String: Any]])
+        case failure(String)
+    }
+
+    static func parsePaste(_ text: String, field: PsmithConfigField) -> PasteOutcome {
+        guard let data = text.data(using: .utf8) else {
+            return .failure("Could not read that text.")
         }
         do {
             let parsed = try JSONSerialization.jsonObject(with: data)
@@ -123,8 +139,7 @@ struct ListFieldEditor: View {
                       let inner = wrapper[field.name] as? [[String: Any]] {
                 array = inner
             } else {
-                pasteError = "Expected a JSON array of objects."
-                return
+                return .failure("Expected a JSON array of objects.")
             }
             // Backfill identity for rows that arrived without one, so pasted
             // content is indistinguishable from content added through the form.
@@ -135,12 +150,9 @@ struct ListFieldEditor: View {
                     }
                 }
             }
-            config[field.name] = array
-            showingPaste = false
-            pasteText = ""
-            pasteError = nil
+            return .rows(array)
         } catch {
-            pasteError = "Not valid JSON: \(error.localizedDescription)"
+            return .failure("Not valid JSON: \(error.localizedDescription)")
         }
     }
 
@@ -248,7 +260,7 @@ struct ListFieldEditor: View {
     /// Prefers the auto id, so expanding a row survives edits to its visible
     /// fields. Falls back to the index for rows written before the schema had
     /// one.
-    private func rowKey(_ row: [String: Any], index: Int) -> String {
+    func rowKey(_ row: [String: Any], index: Int) -> String {
         if let idField = field.itemFields.first(where: { $0.type == .autoID }),
            let id = row[idField.name] as? String, !id.isEmpty {
             return id
@@ -257,7 +269,7 @@ struct ListFieldEditor: View {
     }
 
     /// First non-empty visible text value, so a collapsed row is recognisable.
-    private func summary(_ row: [String: Any]) -> String {
+    func summary(_ row: [String: Any]) -> String {
         for item in field.itemFields where item.type != .autoID {
             if let v = row[item.name] as? String, !v.trimmingCharacters(in: .whitespaces).isEmpty {
                 return v
@@ -268,7 +280,7 @@ struct ListFieldEditor: View {
 
     // MARK: - Mutation
 
-    private func addRow() {
+    static func newRow(for field: PsmithConfigField) -> [String: Any] {
         var row: [String: Any] = [:]
         for item in field.itemFields {
             switch item.type {
@@ -282,20 +294,25 @@ struct ListFieldEditor: View {
                 row[item.name] = ""
             }
         }
+        return row
+    }
+
+    func addRow() {
+        let row = Self.newRow(for: field)
         var next = rows
         next.append(row)
         config[field.name] = next
         expanded = rowKey(row, index: next.count - 1)
     }
 
-    private func removeRow(at index: Int) {
+    func removeRow(at index: Int) {
         var next = rows
         guard next.indices.contains(index) else { return }
         next.remove(at: index)
         config[field.name] = next
     }
 
-    private func stringBinding(_ item: PsmithConfigField, index: Int) -> Binding<String> {
+    func stringBinding(_ item: PsmithConfigField, index: Int) -> Binding<String> {
         Binding(
             get: {
                 guard rows.indices.contains(index) else { return "" }
@@ -313,7 +330,7 @@ struct ListFieldEditor: View {
         )
     }
 
-    private func boolBinding(_ item: PsmithConfigField, index: Int) -> Binding<Bool> {
+    func boolBinding(_ item: PsmithConfigField, index: Int) -> Binding<Bool> {
         Binding(
             get: {
                 guard rows.indices.contains(index) else { return false }

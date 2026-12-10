@@ -22,7 +22,7 @@ import (
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/crypto"
 	"github.com/jdpedrie/psmith/server/files"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/storage"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/jdpedrie/psmith/server/stream"
@@ -46,7 +46,7 @@ func newConvFixture(t *testing.T) convFixture {
 	pool := testutil.Pool(t)
 	q := store.New(pool)
 	sup := stream.New(q, slog.Default())
-	convos := conversations.NewService(q, pool, modelmeta.NewLiveCatalog(nil), sup, crypto.Nop{}, nil, slog.Default())
+	convos := conversations.NewService(q, pool, modelmetatest.Offline(), sup, crypto.Nop{}, nil, slog.Default())
 	st, err := storage.NewFS(t.TempDir())
 	if err != nil {
 		t.Fatalf("storage: %v", err)

@@ -140,13 +140,13 @@ public struct ToolCallLivePill: View {
         .frame(maxHeight: 260)
     }
 
-    private var liveInputText: String {
+    var liveInputText: String {
         if call.input.isEmpty { return "(streaming…)" }
         if let data = call.input.data(using: .utf8) { return prettyJSON(data) }
         return call.input
     }
 
-    private var liveOutputText: String {
+    var liveOutputText: String {
         guard let out = call.output else {
             switch call.phase {
             case .done: return "(empty)"
@@ -299,21 +299,21 @@ private struct ToolPillChip: View {
 
 // MARK: - Formatting helpers
 
-private func doneLabel(name: String, durationSec: Double, hasError: Bool) -> String {
+func doneLabel(name: String, durationSec: Double, hasError: Bool) -> String {
     if hasError {
         return "\(name) failed (\(formatSeconds(durationSec)))"
     }
     return "Used \(name) (\(formatSeconds(durationSec)))"
 }
 
-private func formatSeconds(_ s: TimeInterval) -> String {
+func formatSeconds(_ s: TimeInterval) -> String {
     String(format: "%.1fs", max(0, s))
 }
 
 /// Pretty-prints raw JSON bytes for the disclosure body. Falls back to a
 /// UTF-8 decode (or "(empty)") so the user sees *something* even when the
 /// payload isn't well-formed JSON — never crash, never throw.
-private func prettyJSON(_ data: Data) -> String {
+func prettyJSON(_ data: Data) -> String {
     if data.isEmpty { return "(empty)" }
     if let obj = try? JSONSerialization.jsonObject(with: data),
        let pretty = try? JSONSerialization.data(

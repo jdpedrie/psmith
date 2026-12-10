@@ -38,7 +38,10 @@ LIMIT sqlc.arg('page_limit');
 -- transactions each clear the old default, then each mark their own, and
 -- the second trips profiles_one_default_per_user: under READ COMMITTED
 -- the second clear never sees the row the first one marked.
-SELECT id FROM profiles WHERE user_id = $1 FOR UPDATE;
+--
+-- ORDER BY fixes the order the row locks are taken in. Without it two
+-- callers can lock the same rows in different orders and deadlock.
+SELECT id FROM profiles WHERE user_id = $1 ORDER BY id FOR UPDATE;
 
 -- name: ClearDefaultProfile :exec
 -- Half of the set-default transaction. Clear must land before Mark: the

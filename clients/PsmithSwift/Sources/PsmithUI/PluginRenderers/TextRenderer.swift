@@ -14,7 +14,7 @@ public struct TextRenderer: View {
         self.fragment = fragment
     }
 
-    private struct Props: Decodable {
+    struct Props: Decodable {
         let text: String
     }
 

@@ -545,19 +545,27 @@ func (ci *clientIterator) Next(ctx context.Context) (Message, error) {
 		return nil, ErrNoMoreMessages
 	}
 
-	select {
-	case msg, ok := <-ci.msgChan:
-		if !ok {
+	for {
+		select {
+		case msg, ok := <-ci.msgChan:
+			if !ok {
+				ci.closed = true
+				return nil, ErrNoMoreMessages
+			}
+			return msg, nil
+		case err, ok := <-ci.errChan:
+			if !ok || err == nil {
+				// The transport closes the error channel when the process
+				// ends. That is not an error; keep draining messages.
+				ci.errChan = nil
+				continue
+			}
 			ci.closed = true
-			return nil, ErrNoMoreMessages
+			return nil, err
+		case <-ctx.Done():
+			ci.closed = true
+			return nil, ctx.Err()
 		}
-		return msg, nil
-	case err := <-ci.errChan:
-		ci.closed = true
-		return nil, err
-	case <-ctx.Done():
-		ci.closed = true
-		return nil, ctx.Err()
 	}
 }
 

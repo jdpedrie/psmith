@@ -113,16 +113,16 @@ public struct ModelMetaStrip: View {
         }
     }
 
-    private var pricing: PsmithModelPricing? { snapshot.pricing }
+    var pricing: PsmithModelPricing? { snapshot.pricing }
 
-    private func ctxLabel(_ n: Int32) -> String {
+    func ctxLabel(_ n: Int32) -> String {
         n >= 1_000_000 ? "\(n / 1_000_000)M"
             : n >= 1_000 ? "\(n / 1_000)K"
             : "\(n)"
     }
 
     /// Builds a multi-line tooltip with input/output (and cache) per-million prices.
-    private var pricingTooltip: String {
+    var pricingTooltip: String {
         guard let p = pricing else { return "" }
         var lines: [String] = []
         if let inp = p.inputPerMillion, inp > 0 {
@@ -140,7 +140,7 @@ public struct ModelMetaStrip: View {
         return lines.joined(separator: "\n")
     }
 
-    private func formatPrice(_ v: Double) -> String {
+    func formatPrice(_ v: Double) -> String {
         if v >= 100 { return String(format: "$%.0f", v) }
         if v >= 1   { return String(format: "$%.2f", v) }
         return String(format: "$%.3f", v)

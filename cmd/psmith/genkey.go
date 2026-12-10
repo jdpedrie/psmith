@@ -3,7 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"os"
+	"io"
 
 	"github.com/jdpedrie/psmith/server/crypto"
 )
@@ -18,9 +18,9 @@ import (
 // piece of crypto plumbing in the codebase — every operator has to
 // run it exactly once during install, so any complexity (key
 // rotation, KMS escrow, …) lives elsewhere.
-func genkeyCmd(args []string) int {
+func genkeyCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("genkey", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), `Usage: psmith genkey
 
@@ -39,9 +39,9 @@ provider/plugin config rows written under it.`)
 
 	key, err := crypto.GenerateKeyB64()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "psmith genkey: %v\n", err)
+		fmt.Fprintf(stderr, "psmith genkey: %v\n", err)
 		return 1
 	}
-	fmt.Println(key)
+	fmt.Fprintln(stdout, key)
 	return 0
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	_ "github.com/jdpedrie/psmith/server/providers/anthropic"
 	"github.com/jdpedrie/psmith/server/store"
@@ -52,7 +52,7 @@ func newModelHandler(t *testing.T) (*Handler, *store.Queries, *conversations.Ser
 	t.Helper()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	sup := stream.New(q, slog.Default())
 	convos := conversations.NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default())
 	models := modelproviders.NewService(q, cat, crypto.Nop{}, slog.Default())

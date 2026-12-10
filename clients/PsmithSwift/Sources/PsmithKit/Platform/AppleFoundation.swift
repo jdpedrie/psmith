@@ -62,6 +62,10 @@ public enum AppleFoundation {
     /// available — Apple Intelligence is downloading" / etc. Returns
     /// nil when available (no message needed).
     public static var unavailabilityMessage: String? {
+        unavailabilityMessage(for: availability)
+    }
+
+    static func unavailabilityMessage(for availability: Availability) -> String? {
         switch availability {
         case .available:
             return nil

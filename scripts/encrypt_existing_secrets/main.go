@@ -16,7 +16,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 
@@ -36,30 +38,35 @@ type tableSpec struct {
 }
 
 func main() {
+	if err := run(context.Background(), os.Stdout); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, stdout io.Writer) error {
 	dsn := os.Getenv("PSMITH_DSN")
 	if dsn == "" {
-		log.Fatal("PSMITH_DSN is required")
+		return errors.New("PSMITH_DSN is required")
 	}
 
 	keyBytes, ephemeral, err := crypto.LoadKey()
 	if err != nil {
-		log.Fatalf("load master key: %v", err)
+		return fmt.Errorf("load master key: %v", err)
 	}
 	if keyBytes == nil {
-		log.Fatalf("PSMITH_MASTER_KEY is required (set to a base64-encoded 32-byte key — `psmith genkey` mints one)")
+		return errors.New("PSMITH_MASTER_KEY is required (set to a base64-encoded 32-byte key — `psmith genkey` mints one)")
 	}
 	if ephemeral {
-		log.Fatal("refusing to encrypt under an ephemeral dev-auto key — set PSMITH_MASTER_KEY explicitly")
+		return errors.New("refusing to encrypt under an ephemeral dev-auto key — set PSMITH_MASTER_KEY explicitly")
 	}
 	cipher, err := crypto.NewAESGCM(keyBytes)
 	if err != nil {
-		log.Fatalf("init cipher: %v", err)
+		return fmt.Errorf("init cipher: %v", err)
 	}
 
-	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
-		log.Fatalf("connect: %v", err)
+		return fmt.Errorf("connect: %v", err)
 	}
 	defer pool.Close()
 
@@ -71,10 +78,11 @@ func main() {
 	for _, t := range tables {
 		n, err := encryptTable(ctx, pool, cipher, t)
 		if err != nil {
-			log.Fatalf("encrypt %s: %v", t.name, err)
+			return fmt.Errorf("encrypt %s: %v", t.name, err)
 		}
-		fmt.Printf("%s: encrypted %d rows\n", t.name, n)
+		fmt.Fprintf(stdout, "%s: encrypted %d rows\n", t.name, n)
 	}
+	return nil
 }
 
 // encryptTable walks every row of `t.name` whose config is plaintext

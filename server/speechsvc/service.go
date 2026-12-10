@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -157,7 +158,8 @@ func (s *Service) UpdateSpeechConfig(ctx context.Context, req *connect.Request[p
 		ns.Model = strings.TrimSpace(*req.Msg.Model)
 	}
 	if req.Msg.Speed != nil {
-		if *req.Msg.Speed < 0 || *req.Msg.Speed > 4 {
+		// NaN compares false against both bounds, so it needs its own check.
+		if math.IsNaN(*req.Msg.Speed) || *req.Msg.Speed < 0 || *req.Msg.Speed > 4 {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("speed out of range"))
 		}
 		ns.Speed = *req.Msg.Speed

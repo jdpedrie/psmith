@@ -446,3 +446,21 @@ func TestWorker_RejectsVectorsOfTheWrongDimension(t *testing.T) {
 		t.Errorf("the mismatched embedder was called %d times, want 1: every row fails the same way", calls)
 	}
 }
+
+// A hidden expiring block is the model's scratch text. It never reaches the
+// chat, so it must not be what a search finds.
+func TestWorker_HiddenExpiringBlocksAreNotEmbedded(t *testing.T) {
+	t.Parallel()
+	_, w, stub := newWorkerFixture(t, []string{
+		"<expires after=\"2\">Status: day 3.</expires>\n\n<expires after=\"2\" hidden>SECRET plan</expires>\n\nThe door opens.",
+	})
+	if _, err := w.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if len(stub.calls) != 1 || len(stub.calls[0]) != 1 {
+		t.Fatalf("calls = %v", stub.calls)
+	}
+	if got, want := stub.calls[0][0], "Status: day 3.\n\nThe door opens."; got != want {
+		t.Errorf("embedded %q, want %q", got, want)
+	}
+}

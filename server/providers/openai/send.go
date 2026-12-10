@@ -281,8 +281,10 @@ func (d *Driver) pumpChatStream(ctx context.Context, stream chatStreamLike, out 
 func extractReasoningDelta(d openai.ChatCompletionChunkChoiceDelta) string {
 	var out string
 	for _, key := range []string{"reasoning", "reasoning_content"} {
+		// Not gated on f.Valid(): the SDK marks every field it has no
+		// typed slot for as invalid, so that check rejects all of them.
 		f, ok := d.JSON.ExtraFields[key]
-		if !ok || !f.Valid() {
+		if !ok {
 			continue
 		}
 		raw := f.Raw()

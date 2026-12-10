@@ -85,10 +85,7 @@ public final class FileTokenStore: TokenStore {
     private let url: URL
 
     public init(directoryName: String = "PsmithMac", filename: String = "session.token") throws {
-        let support = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask,
-            appropriateFor: nil, create: true
-        )
+        let support = try PsmithStorage.supportRoot()
         let dir = support.appendingPathComponent(directoryName, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.url = dir.appendingPathComponent(filename, isDirectory: false)

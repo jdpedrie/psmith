@@ -240,6 +240,10 @@ type Supervisor struct {
 	// is currently active. Keyed by run ID. Entries are removed in the
 	// goroutine's defer after subscribers are closed.
 	runs sync.Map // uuid.UUID -> *runState
+
+	// newIdleTimer overrides the per-run idle watchdog. Nil means a wall
+	// clock timer of IdleTimeout. Tests set it to fire the watchdog by hand.
+	newIdleTimer func() idleTimer
 }
 
 // New constructs a Supervisor.
@@ -497,7 +501,6 @@ func (s *Supervisor) subscribe(ctx context.Context, runID uuid.UUID, fromSequenc
 	// from the broker.
 	safeClose(out)
 }
-
 
 // chunkPageSize bounds how many chunks one query materializes.
 //

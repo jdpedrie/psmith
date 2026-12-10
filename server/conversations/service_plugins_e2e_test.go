@@ -124,12 +124,11 @@ func TestPlugins_E2E_LetteredChoicesAppliesEverywhere(t *testing.T) {
 	}
 
 	// (2) The MORE RECENT assistant turn (a2) keeps its choices intact.
-	// (3) The OLDER assistant turn (a1) ALSO keeps its choices intact —
-	// this provider is Anthropic, and stripping a message inside the
-	// cached prefix would bust the prompt cache every turn. The strip is
-	// suppressed on Anthropic (see lettered_choices.TransformHistoryMessage);
-	// the openai-compatible strip path is covered by the plugin unit tests.
-	var sawRecentWithTags, sawOlderWithTags bool
+	// (3) The OLDER assistant turn (a1) has lost its choices. They expired
+	// when a2 landed, and this fixture's model has no price, so there is no
+	// cache bill to protect and the block goes at once. A priced model on a
+	// warm cache keeps it; expiring_test.go covers that.
+	var sawRecentWithTags, sawOlder bool
 	for _, c := range contentByOrder {
 		if strings.Contains(c, "X) other") {
 			if !strings.Contains(c, "<choices>") {
@@ -139,16 +138,16 @@ func TestPlugins_E2E_LetteredChoicesAppliesEverywhere(t *testing.T) {
 			}
 		}
 		if strings.HasPrefix(c, "a1 body") {
-			if !strings.Contains(c, "<choices>") || !strings.Contains(c, "A) one") {
-				t.Errorf("older assistant choices should be PRESERVED on Anthropic (cache); got %q", c)
+			if c != "a1 body" {
+				t.Errorf("older assistant choices should be stripped; got %q", c)
 			}
-			sawOlderWithTags = true
+			sawOlder = true
 		}
 	}
 	if !sawRecentWithTags {
 		t.Errorf("did not find the recent-assistant message with intact tags; messages=%v", contentByOrder)
 	}
-	if !sawOlderWithTags {
+	if !sawOlder {
 		t.Errorf("did not find the older-assistant message; messages=%v", contentByOrder)
 	}
 

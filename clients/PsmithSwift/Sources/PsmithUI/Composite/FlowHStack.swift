@@ -50,17 +50,23 @@ public struct FlowHStack: Layout {
         }
     }
 
-    private struct RowLayout {
+    struct RowLayout {
         var entries: [(index: Int, size: CGSize)]
         var width: CGFloat
         var height: CGFloat
     }
 
     private func layoutRows(maxWidth: CGFloat, subviews: Subviews) -> [RowLayout] {
+        Self.rows(sizes: subviews.map { $0.sizeThatFits(.unspecified) }, maxWidth: maxWidth, spacing: spacing)
+    }
+
+    /// Greedy wrap: an item joins the current row unless it would push
+    /// the row past `maxWidth`. A row always takes at least one item,
+    /// however wide.
+    static func rows(sizes: [CGSize], maxWidth: CGFloat, spacing: CGFloat) -> [RowLayout] {
         var rows: [RowLayout] = []
         var current = RowLayout(entries: [], width: 0, height: 0)
-        for (i, sv) in subviews.enumerated() {
-            let size = sv.sizeThatFits(.unspecified)
+        for (i, size) in sizes.enumerated() {
             let needed = current.entries.isEmpty ? size.width : current.width + spacing + size.width
             if !current.entries.isEmpty && needed > maxWidth {
                 rows.append(current)

@@ -145,7 +145,7 @@ func TestCompute(t *testing.T) {
 		{
 			name: "one-hour tier: writes at twice the input rate",
 			in: Input{Now: t0, Pricing: opusish, Threshold: share, Last: last(t0.Add(-30*time.Minute), true),
-				Cache: CachePolicy{Lifetime: time.Hour, WriteInputMultiple: 2}},
+				Cache: CachePolicy{Lifetime: time.Hour, WriteInputMultiple: 2, MarkerOnly: true}},
 			want: want{available: true, warm: 0.075 + 1_000*10.0/1e6, cold: 1.51, expires: tp(t0.Add(30 * time.Minute)),
 				reason: ColdReasonExpired, input: 151_000, cached: 150_000, inRate: 5, read: f(0.5), write: f(10)},
 		},
@@ -262,15 +262,15 @@ func TestPolicyFor(t *testing.T) {
 		f    CacheFacts
 		want CachePolicy
 	}{
-		{"anthropic default", CacheFacts{ProviderType: "anthropic"}, CachePolicy{Lifetime: 5 * time.Minute}},
-		{"anthropic one hour", CacheFacts{ProviderType: "anthropic", AnthropicOneHour: true}, CachePolicy{Lifetime: time.Hour, WriteInputMultiple: 2}},
+		{"anthropic default", CacheFacts{ProviderType: "anthropic"}, CachePolicy{Lifetime: 5 * time.Minute, MarkerOnly: true}},
+		{"anthropic one hour", CacheFacts{ProviderType: "anthropic", AnthropicOneHour: true}, CachePolicy{Lifetime: time.Hour, WriteInputMultiple: 2, MarkerOnly: true}},
 		{"anthropic off", CacheFacts{ProviderType: "anthropic", AnthropicCacheDisabled: true, AnthropicOneHour: true, LastCacheTokens: 500}, CachePolicy{}},
 		{"openai, cacheable prompt", CacheFacts{ProviderType: "openai-compatible", OfficialOpenAI: true, LastPromptTokens: 1024}, CachePolicy{Lifetime: 5 * time.Minute}},
 		{"openai, short prompt", CacheFacts{ProviderType: "openai-compatible", OfficialOpenAI: true, LastPromptTokens: 1023}, CachePolicy{}},
 		{"compatible endpoint, no cache activity", CacheFacts{ProviderType: "openai-compatible", LastPromptTokens: 50_000}, CachePolicy{}},
 		{"compatible endpoint, cache activity", CacheFacts{ProviderType: "openai-compatible", LastPromptTokens: 50_000, LastCacheTokens: 40_000}, CachePolicy{Lifetime: 5 * time.Minute}},
-		{"google explicit cache", CacheFacts{ProviderType: "google", ExplicitCacheExpiresAt: &exp, LastCacheTokens: 10}, CachePolicy{FixedExpiry: &exp}},
-		{"google implicit, cache activity", CacheFacts{ProviderType: "google", LastCacheTokens: 10}, CachePolicy{Lifetime: 5 * time.Minute}},
+		{"google explicit cache", CacheFacts{ProviderType: "google", ExplicitCacheExpiresAt: &exp, LastCacheTokens: 10}, CachePolicy{FixedExpiry: &exp, MarkerOnly: true}},
+		{"google implicit, cache activity", CacheFacts{ProviderType: "google", LastCacheTokens: 10}, CachePolicy{Lifetime: 5 * time.Minute, FreeTailTokens: 2000}},
 		{"google, no cache activity", CacheFacts{ProviderType: "google"}, CachePolicy{}},
 		{"unknown driver, cache activity", CacheFacts{ProviderType: "codex-app-server", LastCacheTokens: 1}, CachePolicy{Lifetime: 5 * time.Minute}},
 		{"unknown driver, none", CacheFacts{ProviderType: "codex-app-server"}, CachePolicy{}},
@@ -278,7 +278,8 @@ func TestPolicyFor(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := PolicyFor(c.f)
-			if got.Lifetime != c.want.Lifetime || got.WriteInputMultiple != c.want.WriteInputMultiple || !sameTime(got.FixedExpiry, c.want.FixedExpiry) {
+			if got.Lifetime != c.want.Lifetime || got.WriteInputMultiple != c.want.WriteInputMultiple ||
+				got.MarkerOnly != c.want.MarkerOnly || got.FreeTailTokens != c.want.FreeTailTokens || !sameTime(got.FixedExpiry, c.want.FixedExpiry) {
 				t.Errorf("got %+v, want %+v", got, c.want)
 			}
 			if got.Caches() != (c.want.Lifetime > 0 || c.want.FixedExpiry != nil) {

@@ -536,7 +536,7 @@ func TestSend_AllSettings(t *testing.T) {
 			TopK:            &topK,
 			MaxOutputTokens: &maxOut,
 			StopSequences:   []string{"END"},
-			Thinking: &providers.ThinkingSettings{Effort: providers.ThinkingEffortMedium},
+			Thinking:        &providers.ThinkingSettings{Effort: providers.ThinkingEffortMedium},
 			Google: &providers.GoogleExtras{
 				ResponseMimeType: &respMime,
 				ResponseSchema:   []byte(`{"type":"object","properties":{"x":{"type":"integer"}}}`),

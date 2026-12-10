@@ -16,9 +16,12 @@ overridable via config. The tag mechanics half is appended at runtime, so a user
 can rewrite the prose without restating the format, and a change to the format
 does not silently drift away from their override.
 
-**History transform.** Choice blocks older than `keep_last_n` assistant messages
-get spliced out of the wire prefix, delimiters included. Old menus are dead
-weight: the user already picked.
+**Expiring rule.** Choice blocks are registered as an expiring block with a
+lifetime of `keep_last_n` replies. Old menus are dead weight: the user already
+picked. When an expired block actually leaves the wire is the core's decision,
+made per send from what the cache would cost to break. On Gemini a menu near
+the end of the prompt leaves as soon as it expires. On Anthropic it waits for
+the cache to lapse. See `docs/design/expiring-blocks.md`.
 
 **Per-turn reminder.** A `[system_reminder ...]` tail is injected onto the head
 user message at wire-build time only. Never persisted, never shown on older
@@ -62,7 +65,7 @@ taught.
 
 | Field | Default | Notes |
 |---|---|---|
-| `keep_last_n` | 1 | Trailing assistant messages whose choices survive into the prefix. 0 strips all. Negative rejected. |
+| `keep_last_n` | 1 | Trailing assistant messages whose choices are still worth sending. Older ones expire and leave the prefix when that is cheap. 0 expires all. Negative rejected. |
 | `output_mode` | `text` | Or `component`. |
 | `system_instruction_override` | empty | Replaces the prose half only. |
 

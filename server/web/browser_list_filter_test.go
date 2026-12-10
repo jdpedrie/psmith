@@ -19,8 +19,10 @@ func TestBrowser_ListFilterKeepsConversationOpen(t *testing.T) {
 	waitUntil(t, e, "archived chip keeps the conversation", `new URLSearchParams(location.search).get('f') === 'archived' && `+open, 5*time.Second)
 
 	e.open(t, "/c/"+e.convID)
-	e.keys(t, chromedp.SetValue(`#list select[name="sort"]`, "created", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector('#list select[name="sort"]').dispatchEvent(new Event('change', {bubbles: true}))`, nil))
+	// One script, one element: a list refresh between two steps would swap
+	// the select out from under the second.
+	e.keys(t, chromedp.WaitVisible(`#list select[name="sort"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => { const s = document.querySelector('#list select[name="sort"]'); s.value = 'created'; s.dispatchEvent(new Event('change', {bubbles: true})); return true })()`, nil))
 	waitUntil(t, e, "sorting keeps the conversation", `new URLSearchParams(location.search).get('sort') === 'created' && `+open, 5*time.Second)
 
 	e.open(t, "/c/"+e.convID)

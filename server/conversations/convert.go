@@ -181,7 +181,8 @@ func (s *Service) attachHarnessBinding(ctx context.Context, conv store.Conversat
 }
 
 // attachStreamingComponents resolves the conversation's plugin pipeline
-// and copies any StreamingTagProvider contributions onto the proto.
+// and copies onto the proto what a client needs to render a streaming
+// reply: StreamingTagProvider contributions and the inline expiring tag.
 // Best-effort: a failed pipeline build is logged but doesn't fail the
 // caller — the client just loses inline streaming-render for this
 // conversation (terminal render still works fine).
@@ -195,6 +196,13 @@ func (s *Service) attachStreamingComponents(ctx context.Context, conv store.Conv
 			"err", err,
 			"conversation_id", conv.ID)
 		return
+	}
+	if r, ok := pluginapi.InlineExpiringRule(pipeline.ExpiringRules()); ok {
+		out.InlineExpiringTag = &psmithv1.InlineExpiringTag{HiddenByDefault: r.Hidden}
+		if r.After >= 0 {
+			after := int32(r.After)
+			out.InlineExpiringTag.DefaultAfter = &after
+		}
 	}
 	tags := pipeline.StreamingTags()
 	if len(tags) == 0 {
@@ -568,11 +576,19 @@ func applyDisplay(m *psmithv1.Message, pipeline pluginapi.Pipeline) {
 	if m == nil {
 		return
 	}
+	// Expiring blocks are unwrapped first, so everything below sees the
+	// message as the chat shows it: hidden blocks gone, the inline tag's
+	// delimiters gone. Only a reply can carry one; a user who types the tag
+	// sees what they typed.
+	src := m.Content
+	if m.Role == psmithv1.MessageRole_MESSAGE_ROLE_ASSISTANT {
+		src = pluginapi.UnwrapExpiringBlocks(src, pipeline.ExpiringRules())
+	}
 	if pipeline.Empty() {
-		m.DisplayContent = m.Content
+		m.DisplayContent = src
 		return
 	}
-	m.DisplayContent = pipeline.TransformForDisplay(m.Content)
+	m.DisplayContent = pipeline.TransformForDisplay(src)
 
 	// Renderers get the ORIGINAL content, not the display-transformed text.
 	//
@@ -588,7 +604,7 @@ func applyDisplay(m *psmithv1.Message, pipeline pluginapi.Pipeline) {
 	//
 	// Renderers still chain with each other; RenderContent threads parts
 	// through every renderer in pipeline order.
-	parts := pipeline.RenderContent(m.Content, roleProtoToString(m.Role))
+	parts := pipeline.RenderContent(src, roleProtoToString(m.Role))
 	if parts == nil {
 		return
 	}

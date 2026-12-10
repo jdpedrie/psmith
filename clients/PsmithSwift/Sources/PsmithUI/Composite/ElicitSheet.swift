@@ -32,7 +32,7 @@ public struct ElicitSheet: View {
     }
 
     public var body: some View {
-        let schema = parseSchema(pending.schemaJSON)
+        let schema = Self.parseSchema(pending.schemaJSON)
         return VStack(alignment: .leading, spacing: 16) {
             header
             VStack(alignment: .leading, spacing: 12) {
@@ -140,6 +140,10 @@ public struct ElicitSheet: View {
     }
 
     private func requiredsFilled(schema: Schema) -> Bool {
+        Self.requiredsFilled(schema: schema, fields: fields)
+    }
+
+    static func requiredsFilled(schema: Schema, fields: [String: String]) -> Bool {
         for name in schema.required {
             if let f = schema.fields.first(where: { $0.name == name }) {
                 switch f.kind {
@@ -162,18 +166,7 @@ public struct ElicitSheet: View {
 
         var content: Data?
         if action == .accept {
-            var payload: [String: Any] = [:]
-            for f in schema.fields {
-                switch f.kind {
-                case .password, .string:
-                    payload[f.name] = fields[f.name] ?? ""
-                case .integer:
-                    payload[f.name] = Int(fields[f.name] ?? "") ?? 0
-                case .boolean:
-                    payload[f.name] = bools[f.name] ?? false
-                }
-            }
-            content = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+            content = Self.acceptContent(schema: schema, fields: fields, bools: bools)
         }
 
         do {
@@ -196,13 +189,29 @@ public struct ElicitSheet: View {
         }
     }
 
+    /// The JSON body of an accept: every schema field, typed by its kind.
+    static func acceptContent(schema: Schema, fields: [String: String], bools: [String: Bool]) -> Data? {
+        var payload: [String: Any] = [:]
+        for f in schema.fields {
+            switch f.kind {
+            case .password, .string:
+                payload[f.name] = fields[f.name] ?? ""
+            case .integer:
+                payload[f.name] = Int(fields[f.name] ?? "") ?? 0
+            case .boolean:
+                payload[f.name] = bools[f.name] ?? false
+            }
+        }
+        return try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+    }
+
     // MARK: - Schema parsing
 
-    private struct Schema {
+    struct Schema {
         let fields: [SchemaField]
         let required: Set<String>
     }
-    private struct SchemaField {
+    struct SchemaField {
         let name: String
         let kind: Kind
         let description: String?
@@ -215,7 +224,7 @@ public struct ElicitSheet: View {
         }
     }
 
-    private func parseSchema(_ data: Data) -> Schema {
+    static func parseSchema(_ data: Data) -> Schema {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return Schema(fields: [], required: [])
         }

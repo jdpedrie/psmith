@@ -19,6 +19,7 @@ import (
 	"github.com/jdpedrie/psmith/server/conversations"
 	"github.com/jdpedrie/psmith/server/crypto"
 	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/profiles"
 	"github.com/jdpedrie/psmith/server/store"
@@ -37,6 +38,7 @@ type listEnv struct {
 	ctx    context.Context
 	fx     sendFixture
 	fake   *fakellm.Server
+	cat    *modelmeta.LiveCatalog
 }
 
 func newListEnv(t *testing.T) listEnv {
@@ -44,7 +46,7 @@ func newListEnv(t *testing.T) listEnv {
 	fake := fakellm.NewServer(t, fakellm.FlavorAnthropic)
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	sup := stream.New(q, slog.Default())
 	convos := conversations.NewService(q, pool, cat, sup, crypto.Nop{}, nil, slog.Default())
 	models := modelproviders.NewService(q, cat, crypto.Nop{}, slog.Default())
@@ -52,7 +54,7 @@ func newListEnv(t *testing.T) listEnv {
 	h := New(Deps{Queries: q, Auth: auth.NewService(q), Conversations: convos, Models: models, Profiles: prof, Supervisor: sup, Logger: slog.Default()})
 	fx := seedSendable(t, q, fake.URL())
 	ctx := auth.ContextWithUser(context.Background(), auth.User{ID: fx.userID, Username: "john"})
-	return listEnv{h: h, convos: convos, models: models, q: q, ctx: ctx, fx: fx, fake: fake}
+	return listEnv{h: h, convos: convos, models: models, q: q, ctx: ctx, fx: fx, fake: fake, cat: cat}
 }
 
 func (e listEnv) get(fn http.HandlerFunc, target string, path map[string]string) *httptest.ResponseRecorder {
@@ -127,7 +129,7 @@ func TestChats_NoProviderGoesToSetup(t *testing.T) {
 	t.Parallel()
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	models := modelproviders.NewService(q, modelmeta.NewLiveCatalog(nil), crypto.Nop{}, slog.Default())
+	models := modelproviders.NewService(q, modelmetatest.Offline(), crypto.Nop{}, slog.Default())
 	h := New(Deps{Queries: q, Models: models, Logger: slog.Default()})
 	uid, _ := uuid.NewV7()
 	if _, err := q.CreateUser(context.Background(), store.CreateUserParams{ID: uid, Username: t.Name(), PasswordHash: "x"}); err != nil {
@@ -469,6 +471,14 @@ func TestSignInPage(t *testing.T) {
 func TestSetup_Flow(t *testing.T) {
 	t.Parallel()
 	e := newListEnv(t)
+	// The fake endpoint lists no models, so the one the flow turns on comes
+	// from the catalog.
+	e.cat.LoadSnapshot(modelmeta.Snapshot{Providers: []modelmeta.ProviderSnapshot{{
+		Provider: modelmeta.Provider{ID: "anthropic", Name: "Anthropic"},
+		Models: []modelmeta.ModelSnapshot{{Model: modelmeta.Model{
+			ProviderID: "anthropic", ID: "claude-opus-4-7", DisplayName: "Claude Opus 4.7", ContextWindow: 200_000,
+		}}},
+	}}})
 
 	body := e.get(e.h.handleSetup, "/setup", nil).Body.String()
 	mustContain(t, body, "Welcome to Psmith", `value="anthropic" checked`, "Google Gemini", "Any OpenAI-compatible URL", "Step 1 of 3")

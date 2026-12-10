@@ -228,3 +228,105 @@ func TestReadCache_ConcurrentReadsAreSafe(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestReadCache_MissOnAbsentBlobIsNotCached(t *testing.T) {
+	t.Parallel()
+	inner := newCountingStore()
+	cache := NewReadCache(inner, 1<<20)
+	u := uuid.New()
+	ctx := context.Background()
+
+	if _, err := cache.Get(ctx, u, "late"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get on absent blob: err = %v, want ErrNotFound", err)
+	}
+	// The blob arriving afterwards must be visible: a cached miss would hide it.
+	if err := cache.Put(ctx, u, "late", "text/plain", strings.NewReader("arrived")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if got := mustRead(t, cache, u, "late"); got != "arrived" {
+		t.Errorf("read %q after the blob was written", got)
+	}
+}
+
+func TestReadCache_PutWritesThroughWithoutCaching(t *testing.T) {
+	t.Parallel()
+	inner := newCountingStore()
+	cache := NewReadCache(inner, 1<<20)
+	u := uuid.New()
+	ctx := context.Background()
+
+	if err := cache.Put(ctx, u, "sha", "text/plain", strings.NewReader("payload")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if got := mustRead(t, inner, u, "sha"); got != "payload" {
+		t.Fatalf("inner store holds %q, Put did not write through", got)
+	}
+	before := inner.readCount(u, "sha")
+	mustRead(t, cache, u, "sha")
+	if got := inner.readCount(u, "sha") - before; got != 1 {
+		t.Errorf("first Get after Put hit the backend %d times, want 1 (Put must not pre-populate)", got)
+	}
+}
+
+type errReadCloser struct{ err error }
+
+func (e errReadCloser) Read([]byte) (int, error) { return 0, e.err }
+func (e errReadCloser) Close() error             { return nil }
+
+type brokenReadStore struct {
+	*countingStore
+	err error
+}
+
+func (b brokenReadStore) Get(context.Context, uuid.UUID, string) (io.ReadCloser, error) {
+	return errReadCloser{err: b.err}, nil
+}
+
+func TestReadCache_FailedReadIsReturnedAndNotCached(t *testing.T) {
+	t.Parallel()
+	inner := newCountingStore()
+	u := uuid.New()
+	ctx := context.Background()
+	if err := inner.Put(ctx, u, "sha", "text/plain", strings.NewReader("good bytes")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	boom := errors.New("short read")
+	cache := NewReadCache(brokenReadStore{countingStore: inner, err: boom}, 1<<20).(*ReadCache)
+
+	if _, err := cache.Get(ctx, u, "sha"); !errors.Is(err, boom) {
+		t.Fatalf("Get: err = %v, want the read failure", err)
+	}
+	// Swap in the healthy backend: a truncated entry cached by the failed
+	// read would be served here instead of the real bytes.
+	cache.inner = inner
+	if got := mustRead(t, cache, u, "sha"); got != "good bytes" {
+		t.Errorf("read %q after a failed read, want the real bytes", got)
+	}
+}
+
+// Two concurrent misses on one key both read the backend and both call store.
+// The second must not be counted against the budget again, or every such race
+// would permanently shrink the cache.
+func TestReadCache_DuplicateStoreCountsBytesOnce(t *testing.T) {
+	t.Parallel()
+	inner := newCountingStore()
+	cache := NewReadCache(inner, 16).(*ReadCache)
+	u := uuid.New()
+	ctx := context.Background()
+	if err := inner.Put(ctx, u, "other", "text/plain", strings.NewReader("0123456789")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	k := cacheKey(u, "racy")
+	cache.store(k, []byte("666666"))
+	cache.store(k, []byte("666666"))
+	if cache.bytes != 6 || cache.lru.Len() != 1 {
+		t.Fatalf("after a duplicate store: bytes=%d entries=%d, want 6 and 1", cache.bytes, cache.lru.Len())
+	}
+
+	// 6 + 10 fits the budget of 16 exactly, so nothing should be evicted.
+	mustRead(t, cache, u, "other")
+	if _, ok := cache.entries[k]; !ok {
+		t.Error("the duplicate store inflated the byte count and evicted an entry that fits")
+	}
+}

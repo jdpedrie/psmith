@@ -1,6 +1,7 @@
 package letteredchoices
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -114,86 +115,43 @@ func TestLetteredChoices_PrependSystemMessageEmpty(t *testing.T) {
 
 // --- HistoryTransformer ---
 
-func TestLetteredChoices_HistoryTransformer_KeepRecent(t *testing.T) {
+func TestLetteredChoices_HistoryTransformer_LeavesAssistantChoicesAlone(t *testing.T) {
 	t.Parallel()
 	lc := buildLetteredChoices(t, `{"keep_last_n": 1}`)
-
 	msg := providers.WireMessage{
 		Role:    "assistant",
 		Content: "Body text.\n\n<choices>\nA) Yes\nB) No\n</choices>",
 	}
-	// FromHeadSameRole=0 = most recent assistant; KeepLastN=1 keeps it.
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 1, FromHeadSameRole: 0}))
-	if got.Content != msg.Content {
-		t.Errorf("most-recent assistant should be untouched; got %q", got.Content)
-	}
-}
-
-func TestLetteredChoices_HistoryTransformer_StripOlder(t *testing.T) {
-	t.Parallel()
-	lc := buildLetteredChoices(t, `{"keep_last_n": 1}`)
-
-	msg := providers.WireMessage{
-		Role:    "assistant",
-		Content: "Body text.\n\n<choices>\nA) Yes\nB) No\n</choices>",
-	}
-	// FromHeadSameRole=1 = the assistant turn before the most recent;
-	// KeepLastN=1 strips it.
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 3, FromHeadSameRole: 1}))
-	want := "Body text."
-	if got.Content != want {
-		t.Errorf("older assistant strip = %q want %q", got.Content, want)
-	}
-}
-
-func TestLetteredChoices_HistoryTransformer_AnthropicNeverStrips(t *testing.T) {
-	t.Parallel()
-	lc := buildLetteredChoices(t, `{"keep_last_n": 1}`)
-
-	msg := providers.WireMessage{
-		Role:    "assistant",
-		Content: "Body text.\n\n<choices>\nA) Yes\nB) No\n</choices>",
-	}
-	// An older assistant turn that would normally be stripped — but on
-	// Anthropic the choice block is kept intact so the prompt-cache
-	// prefix stays byte-stable.
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{
-		FromHead:         3,
-		FromHeadSameRole: 1,
-		DestProviderType: "anthropic",
-	}))
-	if got.Content != msg.Content {
-		t.Errorf("Anthropic should never strip; got %q want unchanged", got.Content)
-	}
-
-	// Same position on a non-Anthropic provider still strips.
-	got = onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{
-		FromHead:         3,
-		FromHeadSameRole: 1,
-		DestProviderType: "openai-compatible",
-	}))
-	if got.Content != "Body text." {
-		t.Errorf("non-Anthropic strip = %q want %q", got.Content, "Body text.")
-	}
-}
-
-func TestLetteredChoices_HistoryTransformer_KeepLastN_2KeepsTwo(t *testing.T) {
-	t.Parallel()
-	lc := buildLetteredChoices(t, `{"keep_last_n": 2}`)
-	msg := providers.WireMessage{
-		Role:    "assistant",
-		Content: "Body.\n\n<choices>A) X</choices>",
-	}
-	// FromHeadSameRole 0 and 1 are kept; 2 is stripped.
-	for _, sr := range []int{0, 1} {
-		got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 99, FromHeadSameRole: sr}))
+	// Old choice blocks leave the wire through the expiring-block rule, on
+	// every provider, never through this transform: a positional strip here
+	// would move bytes inside the cached prefix on every turn.
+	for _, provider := range []string{"anthropic", "openai-compatible", "google"} {
+		got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 9, FromHeadSameRole: 4, DestProviderType: provider}))
 		if got.Content != msg.Content {
-			t.Errorf("FromHeadSameRole=%d should be kept; got %q", sr, got.Content)
+			t.Errorf("%s: transform changed an old reply: %q", provider, got.Content)
 		}
 	}
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 99, FromHeadSameRole: 2}))
-	if got.Content != "Body." {
-		t.Errorf("FromHeadSameRole=2 strip = %q want %q", got.Content, "Body.")
+}
+
+func TestLetteredChoices_ExpiringRuleFollowsKeepLastN(t *testing.T) {
+	t.Parallel()
+	for keep, after := range map[int]int{0: -1, 1: 0, 3: 2} {
+		lc := buildLetteredChoices(t, fmt.Sprintf(`{"keep_last_n": %d}`, keep))
+		rules := lc.ExpiringBlockRules()
+		if len(rules) != 1 || rules[0].Open != "<choices>" || rules[0].Close != "</choices>" || rules[0].After != after || rules[0].Hidden {
+			t.Errorf("keep_last_n %d: rules %+v, want one shown <choices> rule with After %d", keep, rules, after)
+		}
+	}
+	// The rule strips what the transform used to: the block and the blank
+	// lines around it, and nothing when the tag never closes.
+	rules := buildLetteredChoices(t, "").ExpiringBlockRules()
+	in := "Intro.\n\n<choices>A) one\nB) two</choices>\n\nMore body.\n\n<choices>X) alt</choices>"
+	if got := pluginapi.StripExpiringBlocks(in, rules, 1); got != "Intro.\n\nMore body." {
+		t.Errorf("strip = %q", got)
+	}
+	open := "Body. <choices>A) X (no close tag)"
+	if got := pluginapi.StripExpiringBlocks(open, rules, 1); got != open {
+		t.Errorf("unmatched open should be left alone; got %q", got)
 	}
 }
 
@@ -243,36 +201,6 @@ func TestLetteredChoices_HistoryTransformer_NoTagsIsNoOp(t *testing.T) {
 	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 5, FromHeadSameRole: 5}))
 	if got.Content != msg.Content {
 		t.Errorf("no-tags message should be unchanged; got %q", got.Content)
-	}
-}
-
-func TestLetteredChoices_HistoryTransformer_UnmatchedOpenLeftAlone(t *testing.T) {
-	t.Parallel()
-	// If the model emitted an open tag but never closed it, strip nothing
-	// rather than truncating to the end of the message.
-	lc := buildLetteredChoices(t, `{"keep_last_n": 0}`)
-	msg := providers.WireMessage{
-		Role:    "assistant",
-		Content: "Body. <choices>A) X (no close tag)",
-	}
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 5, FromHeadSameRole: 5}))
-	if got.Content != msg.Content {
-		t.Errorf("unmatched open should be left alone; got %q", got.Content)
-	}
-}
-
-func TestLetteredChoices_HistoryTransformer_MultipleBlocksAllStripped(t *testing.T) {
-	t.Parallel()
-	lc := buildLetteredChoices(t, `{"keep_last_n": 0}`)
-	msg := providers.WireMessage{
-		Role: "assistant",
-		Content: "Intro.\n\n<choices>A) one\nB) two</choices>\n\n" +
-			"More body.\n\n<choices>X) alt\nY) other</choices>",
-	}
-	got := onlyMsg(t, lc.TransformHistoryMessage(msg, pluginapi.HistoryPos{FromHead: 5, FromHeadSameRole: 5}))
-	want := "Intro.\n\nMore body."
-	if got.Content != want {
-		t.Errorf("multi-block strip = %q want %q", got.Content, want)
 	}
 }
 

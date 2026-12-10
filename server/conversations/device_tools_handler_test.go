@@ -177,7 +177,10 @@ func TestDeviceToolsHandler_CrossUserReturns404(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"output":{}}`))
 	req.Header.Set("Authorization", "Bearer "+otherRaw)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("status=%d want 404", resp.StatusCode)
@@ -194,7 +197,10 @@ func TestDeviceToolsHandler_UnknownCallReturns404(t *testing.T) {
 		strings.NewReader(`{"output":{"x":1}}`))
 	req.Header.Set("Authorization", "Bearer "+f.bearer)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("status=%d want 404", resp.StatusCode)
@@ -210,7 +216,10 @@ func TestDeviceToolsHandler_EmptyResponseRejected(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader([]byte(`{}`)))
 	req.Header.Set("Authorization", "Bearer "+f.bearer)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("status=%d want 400", resp.StatusCode)
@@ -227,7 +236,10 @@ func TestDeviceToolsHandler_BadMethodReturns405(t *testing.T) {
 	// defence-in-depth in case it's mounted differently.)
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("Authorization", "Bearer "+f.bearer)
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("status=%d want 405", resp.StatusCode)

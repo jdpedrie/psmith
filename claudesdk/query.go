@@ -201,5 +201,8 @@ func resolveCLIPath(options *Options) (string, error) {
 	if options != nil && options.CLIPath != nil && *options.CLIPath != "" {
 		return *options.CLIPath, nil
 	}
-	return cli.FindCLI()
+	return findCLI()
 }
+
+// findCLI is a variable so tests can simulate a machine without the CLI.
+var findCLI = cli.FindCLI

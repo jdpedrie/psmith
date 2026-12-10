@@ -360,7 +360,7 @@ func (s *Server) toolCreateProviderWithElicit(ctx context.Context, args json.Raw
 		return errorResult("elicitation failed: " + err.Error()), nil
 	}
 	if resp.Action != elicit.ActionAccept {
-		return errorResult("user " + string(resp.Action) + "ed the secret prompt — provider not created"), nil
+		return errorResult("user " + refusalVerb(resp.Action) + " the secret prompt — provider not created"), nil
 	}
 
 	var content struct {

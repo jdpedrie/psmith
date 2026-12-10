@@ -149,12 +149,15 @@ func streamRunToProto(r store.StreamRun) *psmithv1.StreamRun {
 		Id:             r.ID.String(),
 		ConversationId: r.ConversationID.String(),
 		ContextId:      r.ContextID.String(),
-		ProviderId:     r.ProviderID.String(),
 		ModelId:        r.ModelID,
 		Status:         statusToProto(r.Status),
 		Purpose:        purposeToProto(r.Purpose),
 		StartedAt:      timestamppb.New(r.StartedAt),
 		ErrorPayload:   r.ErrorPayload,
+	}
+	// NULL once the provider has been deleted: the run row outlives it.
+	if r.ProviderID != nil {
+		out.ProviderId = r.ProviderID.String()
 	}
 	if r.ParentMessageID != nil {
 		s := r.ParentMessageID.String()

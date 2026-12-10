@@ -568,6 +568,22 @@ message Conversation {
   // leaves it unset rather than paying a query per row, so absence means
   // "unbound OR not asked" everywhere except a conversation you opened.
   optional HarnessBinding harness = 13;
+  // Present when this conversation's plugin pipeline turns on the inline
+  // `<expires>` tag (the expiring_blocks plugin). Clients use it to unwrap
+  // the tag while a reply streams. Absent means the tag is ordinary text
+  // and must be shown as typed. Server-side derived, like
+  // streaming_components. See docs/design/expiring-blocks.md.
+  optional InlineExpiringTag inline_expiring_tag = 14;
+}
+
+// How the inline `<expires after="N" [hidden]>` tag reads in one
+// conversation.
+message InlineExpiringTag {
+  // Lifetime a tag with no `after` attribute gets. Absent means such a tag
+  // is not a block and is shown as text.
+  optional int32 default_after = 1;
+  // Whether a tag with no `hidden` attribute is hidden.
+  bool hidden_by_default = 2;
 }
 
 // A conversation's commitment to one stateful harness provider.

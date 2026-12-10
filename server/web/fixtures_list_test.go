@@ -126,10 +126,10 @@ func boardOfflineConv() convVM {
 
 func boardTemplates() []tplVM {
 	n := func(id, name, mono string) tplVM {
-		return tplVM{ID: id, Name: name, Mono: mono, Kind: "Native driver", Driver: id}
+		return tplVM{ID: id, Name: name, Mono: mono, Logo: id, Kind: "Native driver", Driver: id}
 	}
 	o := func(id, name, mono string) tplVM {
-		return tplVM{ID: id, Name: name, Mono: mono, Kind: "OpenAI-compatible", Driver: "openai-compatible", Preset: id}
+		return tplVM{ID: id, Name: name, Mono: mono, Logo: id, Kind: "OpenAI-compatible", Driver: "openai-compatible", Preset: id}
 	}
 	t := []tplVM{
 		n("anthropic", "Anthropic", "A"), n("google", "Google Gemini", "G"),

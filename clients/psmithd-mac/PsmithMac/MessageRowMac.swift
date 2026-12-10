@@ -32,6 +32,7 @@ struct MessageRow: View {
     @Environment(\.theme) private var theme
     @Environment(\.clipboard) private var clipboard
     @Environment(\.chatPaneWidth) private var paneWidth
+    @Environment(\.openURL) private var openURL
 
     @State private var confirmingDelete = false
     /// The delete asked for takes everything under the message too.
@@ -619,7 +620,7 @@ struct MessageRow: View {
                 Task { await model.send() }
             }
         case .external(let url):
-            NSWorkspace.shared.open(url)
+            openURL(url)
         case .plugin:
             // A plugin action only means something inside the panel that
             // rendered it; a transcript fragment has no owner to route to.

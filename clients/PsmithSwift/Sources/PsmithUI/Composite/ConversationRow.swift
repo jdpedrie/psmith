@@ -75,7 +75,7 @@ public struct ConversationRow: View {
         }
     }
 
-    private var displayTitle: String {
+    var displayTitle: String {
         // The server pre-seeds CreateConversation + MaybeGenerateTitle
         // failure paths with a derived "ProfileName (YYYY-MM-DD)"
         // fallback, so a truly nil title is the rare race window

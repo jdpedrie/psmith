@@ -574,7 +574,7 @@ struct LiveProbe {
             rig.snap(String(format: "off-%02.0fs", t))
             print("PROBE t=\(t) phase=\(dead.authState.phase) providersLoaded=\(dead.providers.hasLoadedOnce) onboarding=\(dead.providers.needsOnboarding) connectivity=\(dead.connectivity.state)")
         }
-        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        let support = try PsmithStorage.supportRoot()
         try? FileManager.default.removeItem(at: support.appendingPathComponent("Psmith/Accounts/\(account.uuidString)"))
     }
 }

@@ -94,7 +94,9 @@ func TestBrowser_JMovesToTheNextConversation(t *testing.T) {
 	// The newest conversation is first in the list; ours is the older one.
 	e.open(t, "/c/"+second)
 	e.keys(t, chromedp.Evaluate(`document.activeElement && document.activeElement.blur()`, nil), shortcut("j", "KeyJ"))
-	waitUntil(t, e, "j", `location.pathname === "/c/`+e.convID+`"`, 5*time.Second)
+	// The path flips before the new page has loaded its key handler, so a
+	// key sent on the path alone can land on a page that isn't listening.
+	waitUntil(t, e, "j", `location.pathname === "/c/`+e.convID+`" && document.readyState === "complete"`, 5*time.Second)
 	e.keys(t, shortcut("k", "KeyK"))
 	waitUntil(t, e, "k", `location.pathname === "/c/`+second+`"`, 5*time.Second)
 

@@ -55,7 +55,7 @@ func TestDisagreements_ReportOnlyClaimedAndRefused(t *testing.T) {
 	got := disagreements(
 		modelmeta.Capabilities{Vision: true, Thinking: true},
 		map[string]probeOutcome{
-			"vision":   outcomeUnsupported, // claimed + refused → report
+			"vision":   outcomeUnsupported,  // claimed + refused → report
 			"thinking": outcomeInconclusive, // claimed but unclear → silent
 			"tool_use": outcomeUnsupported,  // refused but never claimed → silent
 		})

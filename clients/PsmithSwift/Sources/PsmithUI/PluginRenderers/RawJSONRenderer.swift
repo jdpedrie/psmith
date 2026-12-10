@@ -25,7 +25,7 @@ public struct RawJSONRenderer: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func prettyJSON(_ data: Data) -> String? {
+    func prettyJSON(_ data: Data) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted]) else {
             return nil

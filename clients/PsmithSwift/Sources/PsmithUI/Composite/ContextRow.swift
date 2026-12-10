@@ -120,16 +120,16 @@ public struct ContextRow: View {
     /// the system's `.shortened` style appends. The chips already
     /// communicate "this is a date" via the icon and label prefix;
     /// the time-of-day adds noise without paying for itself.
-    private func shortDate(_ d: Date) -> String {
+    func shortDate(_ d: Date) -> String {
         d.formatted(.dateTime.month(.abbreviated).day().year(.twoDigits))
     }
 
-    private var title: String {
+    var title: String {
         if let t = context.title, !t.isEmpty { return t }
         return "Untitled"
     }
 
-    private func formatted(_ d: Date) -> String {
+    func formatted(_ d: Date) -> String {
         d.formatted(date: .abbreviated, time: .shortened)
     }
 }

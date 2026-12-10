@@ -156,10 +156,19 @@ func (t *Thread) Send(ctx context.Context, text string, opts ThreadOptions) (<-c
 	t.client.subs[t.id] = out
 	t.client.mu.Unlock()
 
-	unsub := func() {
+	// The subscriber map owns the channel: whoever removes the entry closes
+	// it, under the client lock. The read loop does the same when the turn
+	// ends or the process exits, so each path closes it at most once and
+	// nothing sends on it after it is closed.
+	live := func() bool {
+		cur, ok := t.client.subs[t.id]
+		return ok && cur == (chan<- Event)(out)
+	}
+	release := func() {
 		t.client.mu.Lock()
-		if cur, ok := t.client.subs[t.id]; ok && cur == (chan<- Event)(out) {
+		if live() {
 			delete(t.client.subs, t.id)
+			close(out)
 		}
 		t.client.mu.Unlock()
 	}
@@ -170,8 +179,7 @@ func (t *Thread) Send(ctx context.Context, text string, opts ThreadOptions) (<-c
 		Model:    opts.Model,
 	})
 	if err != nil {
-		unsub()
-		close(out)
+		release()
 		return nil, err
 	}
 	var res turnStartResult
@@ -183,9 +191,9 @@ func (t *Thread) Send(ctx context.Context, text string, opts ThreadOptions) (<-c
 	go func() {
 		<-ctx.Done()
 		t.client.mu.Lock()
-		_, live := t.client.subs[t.id]
+		stillOurs := live()
 		t.client.mu.Unlock()
-		if !live {
+		if !stillOurs {
 			return
 		}
 		ictx, cancel := context.WithTimeout(context.Background(), interruptTimeout)
@@ -193,8 +201,7 @@ func (t *Thread) Send(ctx context.Context, text string, opts ThreadOptions) (<-c
 		_, _ = t.client.call(ictx, "turn/interrupt", turnInterruptParams{
 			ThreadID: t.id, TurnID: res.Turn.ID,
 		})
-		unsub()
-		close(out)
+		release()
 	}()
 
 	return out, nil
@@ -263,12 +270,11 @@ func (c *Client) deliverNotification(msg response) {
 		return
 	}
 
+	// Send and close happen under the lock so they cannot interleave with
+	// Send's cancellation path closing the same channel.
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	sub, ok := c.subs[threadID]
-	if ok && terminal {
-		delete(c.subs, threadID)
-	}
-	c.mu.Unlock()
 	if !ok {
 		return
 	}
@@ -281,6 +287,7 @@ func (c *Client) deliverNotification(msg response) {
 		// process.
 	}
 	if terminal {
+		delete(c.subs, threadID)
 		close(sub)
 	}
 }

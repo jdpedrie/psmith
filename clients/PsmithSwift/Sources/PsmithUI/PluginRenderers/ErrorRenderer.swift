@@ -21,7 +21,7 @@ public struct ErrorRenderer: View {
         self.fragment = fragment
     }
 
-    private struct Props: Decodable {
+    struct Props: Decodable {
         let message: String
         let code: String?
         let retry: String?

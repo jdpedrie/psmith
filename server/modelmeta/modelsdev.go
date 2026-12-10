@@ -14,13 +14,15 @@ import (
 const ModelsDevURL = "https://models.dev/api.json"
 
 type modelsDevProvider struct {
-	ID     string                       `json:"id"`
-	Name   string                       `json:"name"`
-	API    string                       `json:"api,omitempty"`
-	Env    []string                     `json:"env,omitempty"`
-	Doc    string                       `json:"doc,omitempty"`
-	NPM    string                       `json:"npm,omitempty"`
-	Models map[string]modelsDevModelDoc `json:"models,omitempty"`
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	API  string   `json:"api,omitempty"`
+	Env  []string `json:"env,omitempty"`
+	Doc  string   `json:"doc,omitempty"`
+	NPM  string   `json:"npm,omitempty"`
+	// Models stay raw here and are decoded one at a time in ParseSnapshot.
+	// Typed, a single malformed model fails the whole provider's decode.
+	Models map[string]json.RawMessage `json:"models,omitempty"`
 }
 
 type modelsDevModelDoc struct {

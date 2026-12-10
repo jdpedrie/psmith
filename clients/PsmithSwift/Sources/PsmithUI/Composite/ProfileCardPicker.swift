@@ -203,7 +203,15 @@ public struct ProfilePickerRow: View {
     }
 
     private var filtered: [PsmithProfile] {
-        let base = model.sortedForPicker
+        Self.pickable(
+            model.sortedForPicker, allowParentOnly: allowParentOnly,
+            excludeID: excludeID, filterText: filterText)
+    }
+
+    static func pickable(
+        _ profiles: [PsmithProfile], allowParentOnly: Bool, excludeID: String?, filterText: String
+    ) -> [PsmithProfile] {
+        let base = profiles
             .filter { allowParentOnly || !$0.parentOnly }
             .filter { excludeID == nil || $0.id != excludeID }
         guard !filterText.isEmpty else { return base }
@@ -216,7 +224,7 @@ public struct ProfilePickerRow: View {
 
     /// Filter input shows up once the list is big enough that scanning
     /// becomes work. Cheaper to leave hidden when there are only a few.
-    private var showsFilter: Bool {
+    var showsFilter: Bool {
         let pickable = model.profiles
             .filter { allowParentOnly || !$0.parentOnly }
             .filter { excludeID == nil || $0.id != excludeID }

@@ -85,7 +85,7 @@ func TestMigration_ThinkingEffort_RewritesStoredBudgets(t *testing.T) {
 		}
 		var got struct {
 			CallSettings struct {
-				Temperature float64                `json:"temperature"`
+				Temperature float64                    `json:"temperature"`
 				Thinking    map[string]json.RawMessage `json:"thinking"`
 			} `json:"call_settings"`
 			DefaultModelID string `json:"default_model_id"`

@@ -258,6 +258,7 @@ form.contents{display:contents}
 .tpl:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
 .tpl input{position:absolute;width:1px;height:1px;opacity:0;margin:0}
 .tpl-mono{flex:none;width:30px;height:30px;border-radius:8px;background:var(--fill2);color:var(--strong);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.tpl-mono.has-logo{font-size:17px}
 .tpl-text{flex:1;min-width:0;line-height:1.3}
 .tpl-text b{display:block;font-weight:600}
 .tpl-text span{display:block;font-size:12.5px;color:var(--t2)}

@@ -222,6 +222,60 @@ struct IntegrationFlowTests {
         #expect(!bodyStr.contains("</choices>"))
     }
 
+    @Test("Plugin pipeline: expiring_blocks turns the tag on for the conversation and off the wire")
+    func pluginPipelineExpiringBlocks() async throws {
+        let (client, _) = try await TestSession.freshUser(server: server, usernamePrefix: "if-exp")
+        let seeded = try await Fixtures.seedReadyToChat(
+            client: client,
+            replyText: "Header\n\n<expires>\nSTATUS-LINE\n</expires>\n\nBody"
+        )
+
+        // No plugin: the conversation says nothing about the tag.
+        let plain = try await client.conversations.create(profileID: seeded.profile.id)
+        #expect(plain.inlineExpiringTag == nil)
+
+        _ = try await client.profiles.setProfilePlugins(
+            profileID: seeded.profile.id,
+            plugins: [
+                PsmithProfilePlugin(
+                    pluginName: "expiring_blocks",
+                    ordinal: 0,
+                    config: Data("{\"default_lifetime\":0,\"hidden_by_default\":true}".utf8)
+                )
+            ]
+        )
+        let conv = try await client.conversations.create(profileID: seeded.profile.id)
+        #expect(conv.inlineExpiringTag == PsmithInlineExpiringTag(defaultAfter: 0, hiddenByDefault: true))
+        // The same field survives a plain fetch, which is what a reopened
+        // conversation gets.
+        let (fetched, _) = try await client.conversations.get(id: conv.id)
+        #expect(fetched.inlineExpiringTag == conv.inlineExpiringTag)
+
+        let vm = ConversationViewModel(conversation: conv, client: client, hub: StreamHub(subscriber: client.streams), onTerminal: { }, localTitler: nil)
+        await vm.load()
+        await sendAndAwait(vm, text: "one")
+        await vm.load()
+        await sendAndAwait(vm, text: "two")
+        await vm.load()
+
+        // The settled replies show without the hidden block.
+        let shown = vm.messages.filter { $0.role == .assistant }.map { $0.displayContent ?? $0.content }
+        #expect(!shown.isEmpty)
+        #expect(shown.allSatisfy { !$0.contains("STATUS-LINE") && !$0.contains("expires") && $0.contains("Body") })
+
+        // Third turn: the first reply's block is two replies old, past its
+        // lifetime of 0. The fake provider has no price, so it is stripped
+        // at once. The latest reply's block is still live.
+        seeded.fake.resetRecording()
+        await sendAndAwait(vm, text: "three")
+        guard let body = seeded.fake.lastChatRequest() else {
+            Issue.record("FakeProvider didn't record the third turn body")
+            return
+        }
+        let bodyStr = String(data: body, encoding: .utf8) ?? ""
+        #expect(bodyStr.components(separatedBy: "STATUS-LINE").count - 1 == 1)
+    }
+
     // MARK: - 4. Compact replace
 
     @Test("Compact replace: 5 sends → compact → compression_summary materializes in source context")

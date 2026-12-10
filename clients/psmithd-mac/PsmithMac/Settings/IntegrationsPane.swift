@@ -806,7 +806,7 @@ private struct DeviceToolsDetail: View {
     }
 }
 
-private struct ActivityRow: View {
+struct ActivityRow: View {
     let call: PsmithDeviceToolCall
     let expanded: Bool
     let toggle: () -> Void

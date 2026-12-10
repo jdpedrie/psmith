@@ -233,7 +233,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private var temperatureDescription: String {
+    var temperatureDescription: String {
         // Constraint-aware first: if the server published a locked-at
         // value or a tighter range than the driver-type default, the
         // description should reflect that exact rule rather than the
@@ -258,7 +258,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private var temperatureRange: ClosedRange<Double> {
+    var temperatureRange: ClosedRange<Double> {
         // If the server published a constraint, honour its tighter
         // bounds. lockedAt collapses the range to a single value so
         // the slider clamps; the row also disables interaction below.
@@ -275,7 +275,7 @@ public struct CallSettingsForm: View {
 
     /// True when the model's temperature is fixed at a single value
     /// — collapses the slider to a static read-out.
-    private var temperatureLocked: Bool {
+    var temperatureLocked: Bool {
         modelConstraints?.temperature?.lockedAt != nil
     }
 
@@ -372,7 +372,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private var thinkingEffortBinding: Binding<PsmithThinkingEffort?> {
+    var thinkingEffortBinding: Binding<PsmithThinkingEffort?> {
         Binding(
             get: { settings.thinking?.effort },
             set: { newValue in
@@ -451,11 +451,11 @@ public struct CallSettingsForm: View {
     /// caching is explicitly off at this layer — when inheriting, the user
     /// could still override the parent's "off" by picking a TTL here, so we
     /// leave it interactive.
-    private var cacheTTLDisabled: Bool {
+    var cacheTTLDisabled: Bool {
         settings.anthropic?.cacheEnabled == false
     }
 
-    private var cacheEnabledBinding: Binding<Bool?> {
+    var cacheEnabledBinding: Binding<Bool?> {
         Binding(
             get: { settings.anthropic?.cacheEnabled },
             set: { newValue in
@@ -466,7 +466,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private var cacheTTLBinding: Binding<PsmithCacheTTL?> {
+    var cacheTTLBinding: Binding<PsmithCacheTTL?> {
         Binding(
             get: { settings.anthropic?.cacheTTL },
             set: { newValue in
@@ -477,7 +477,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private func cacheTTLShort(_ v: PsmithCacheTTL) -> String {
+    func cacheTTLShort(_ v: PsmithCacheTTL) -> String {
         switch v {
         case .fiveMinutes: return "5 min"
         case .oneHour:     return "1 hour"
@@ -489,7 +489,7 @@ public struct CallSettingsForm: View {
     /// collapsed control shows the effective value instead of a bare
     /// "Inherit". A nil inherited value (nothing set below) → plain
     /// "Inherit", since there's nothing concrete to preview.
-    private func inheritPickerLabel<T>(_ inherited: T?, _ format: (T) -> String) -> String {
+    func inheritPickerLabel<T>(_ inherited: T?, _ format: (T) -> String) -> String {
         inherited.map { "Inherit (\(format($0)))" } ?? "Inherit"
     }
 
@@ -585,7 +585,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private func openaiBinding<T>(_ keyPath: WritableKeyPath<PsmithOpenAIExtras, T>) -> Binding<T> where T: Sendable {
+    func openaiBinding<T>(_ keyPath: WritableKeyPath<PsmithOpenAIExtras, T>) -> Binding<T> where T: Sendable {
         Binding(
             get: { (settings.openai ?? PsmithOpenAIExtras())[keyPath: keyPath] },
             set: { newValue in
@@ -596,7 +596,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private var serviceTierBinding: Binding<PsmithServiceTier?> {
+    var serviceTierBinding: Binding<PsmithServiceTier?> {
         Binding(
             get: { settings.openai?.serviceTier },
             set: { newValue in
@@ -607,7 +607,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private func serviceTierLabel(_ t: PsmithServiceTier) -> String {
+    func serviceTierLabel(_ t: PsmithServiceTier) -> String {
         switch t {
         case .auto:     return "Auto"
         case .standard: return "Standard"
@@ -638,11 +638,11 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private enum ResponseFormatKind: String, Hashable {
+    enum ResponseFormatKind: String, Hashable {
         case inherit, text, jsonObject, jsonSchema
     }
 
-    private var responseFormatKindBinding: Binding<ResponseFormatKind> {
+    var responseFormatKindBinding: Binding<ResponseFormatKind> {
         Binding(
             get: {
                 switch settings.openai?.responseFormat {
@@ -672,7 +672,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private func responseFormatLabel(_ rf: PsmithResponseFormat) -> String {
+    func responseFormatLabel(_ rf: PsmithResponseFormat) -> String {
         switch rf {
         case .text:        return "Text"
         case .jsonObject:  return "JSON object"
@@ -725,7 +725,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private func updateOpenAIResponseFormat(_ rf: PsmithResponseFormat) {
+    func updateOpenAIResponseFormat(_ rf: PsmithResponseFormat) {
         var o = settings.openai ?? PsmithOpenAIExtras()
         o.responseFormat = rf
         settings.openai = o.isEmpty ? nil : o
@@ -765,7 +765,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private var logitBiasJSONString: String {
+    var logitBiasJSONString: String {
         guard let map = settings.openai?.logitBias, !map.isEmpty else { return "" }
         let stringKeyed: [String: Double] = Dictionary(uniqueKeysWithValues: map.map { (String($0.key), $0.value) })
         guard let data = try? JSONSerialization.data(withJSONObject: stringKeyed, options: [.prettyPrinted, .sortedKeys]),
@@ -773,7 +773,7 @@ public struct CallSettingsForm: View {
         return str
     }
 
-    private func parseLogitBiasJSON(_ s: String) -> [Int32: Double] {
+    func parseLogitBiasJSON(_ s: String) -> [Int32: Double] {
         let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let data = trimmed.data(using: .utf8),
@@ -904,7 +904,7 @@ public struct CallSettingsForm: View {
     /// inheriting field surfaces the resolved value with an "(Inherited)"
     /// marker ("Enabled (Inherited)") so the effective value is visible,
     /// not hidden behind a bare "Inherit".
-    private func boolToggleLabel(value: Bool?, inherited: Bool?) -> String {
+    func boolToggleLabel(value: Bool?, inherited: Bool?) -> String {
         if let v = value { return v ? "Enabled" : "Disabled" }
         if let i = inherited { return i ? "Enabled (Inherited)" : "Disabled (Inherited)" }
         return "Inherit"
@@ -912,27 +912,27 @@ public struct CallSettingsForm: View {
 
     /// Binding for a top-level Bool? setting — used by the
     /// cross-cutting cachingSection (and any future similar surfaces).
-    private func optBoolBinding(_ keyPath: WritableKeyPath<PsmithCallSettings, Bool?>) -> Binding<Bool?> {
+    func optBoolBinding(_ keyPath: WritableKeyPath<PsmithCallSettings, Bool?>) -> Binding<Bool?> {
         Binding(
             get: { settings[keyPath: keyPath] },
             set: { settings[keyPath: keyPath] = $0 }
         )
     }
 
-    private func updateGoogle<T>(_ keyPath: WritableKeyPath<PsmithGoogleExtras, T>, _ value: T) {
+    func updateGoogle<T>(_ keyPath: WritableKeyPath<PsmithGoogleExtras, T>, _ value: T) {
         var g = settings.google ?? PsmithGoogleExtras()
         g[keyPath: keyPath] = value
         settings.google = g.isEmpty ? nil : g
     }
 
-    private func googleBinding<T>(_ keyPath: WritableKeyPath<PsmithGoogleExtras, T>) -> Binding<T> where T: Sendable {
+    func googleBinding<T>(_ keyPath: WritableKeyPath<PsmithGoogleExtras, T>) -> Binding<T> where T: Sendable {
         Binding(
             get: { (settings.google ?? PsmithGoogleExtras())[keyPath: keyPath] },
             set: { updateGoogle(keyPath, $0) }
         )
     }
 
-    private func googleStringBinding(_ keyPath: WritableKeyPath<PsmithGoogleExtras, String?>) -> Binding<String> {
+    func googleStringBinding(_ keyPath: WritableKeyPath<PsmithGoogleExtras, String?>) -> Binding<String> {
         Binding(
             get: { settings.google?[keyPath: keyPath] ?? "" },
             set: { newValue in
@@ -942,7 +942,7 @@ public struct CallSettingsForm: View {
         )
     }
 
-    private func googleSafetyBinding(_ keyPath: WritableKeyPath<PsmithSafetySettings, PsmithHarmThreshold?>) -> Binding<PsmithHarmThreshold?> {
+    func googleSafetyBinding(_ keyPath: WritableKeyPath<PsmithSafetySettings, PsmithHarmThreshold?>) -> Binding<PsmithHarmThreshold?> {
         Binding(
             get: { settings.google?.safetySettings?[keyPath: keyPath] },
             set: { newValue in
@@ -978,7 +978,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private func harmLabel(_ t: PsmithHarmThreshold) -> String {
+    func harmLabel(_ t: PsmithHarmThreshold) -> String {
         switch t {
         case .blockNone:           return "None"
         case .blockLowAndAbove:    return "Low+"
@@ -1169,7 +1169,7 @@ public struct CallSettingsForm: View {
         }
     }
 
-    private func inheritedListSummary(_ list: [String]?) -> String {
+    func inheritedListSummary(_ list: [String]?) -> String {
         guard let list, !list.isEmpty else { return "(none)" }
         return "(\(list.count))"
     }
@@ -1197,7 +1197,7 @@ public struct CallSettingsForm: View {
 /// Internal text editor used for JSON blobs. Lives as a separate `@State`
 /// container so typing doesn't fight the parent's binding round-trip; we
 /// only push the text upward on every keystroke through `onChange`.
-private struct JSONTextEditor: View {
+struct JSONTextEditor: View {
     let title: String
     let initial: String
     let onChange: (String) -> Void
@@ -1217,7 +1217,7 @@ private struct JSONTextEditor: View {
                 .frame(minHeight: 80, maxHeight: 240)
                 .focused($focused)
                 .onChange(of: text) { _, newValue in onChange(newValue) }
-            if !text.isEmpty, !isValidJSON(text) {
+            if !text.isEmpty, !Self.isValidJSON(text) {
                 Label("Doesn't parse as JSON.", systemImage: "exclamationmark.triangle")
                     .scaledFont(.caption2)
                     .foregroundStyle(.red)
@@ -1232,7 +1232,7 @@ private struct JSONTextEditor: View {
         }
     }
 
-    private func isValidJSON(_ s: String) -> Bool {
+    static func isValidJSON(_ s: String) -> Bool {
         let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let data = trimmed.data(using: .utf8) else { return false }

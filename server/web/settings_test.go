@@ -13,7 +13,7 @@ import (
 
 	"github.com/jdpedrie/psmith/server/auth"
 	"github.com/jdpedrie/psmith/server/crypto"
-	"github.com/jdpedrie/psmith/server/modelmeta"
+	"github.com/jdpedrie/psmith/server/modelmeta/modelmetatest"
 	"github.com/jdpedrie/psmith/server/modelproviders"
 	"github.com/jdpedrie/psmith/server/store"
 	"github.com/jdpedrie/psmith/server/testutil"
@@ -27,7 +27,7 @@ func TestProvidersSettings(t *testing.T) {
 
 	pool := testutil.Pool(t)
 	q := store.New(pool)
-	cat := modelmeta.NewLiveCatalog(nil)
+	cat := modelmetatest.Offline()
 	models := modelproviders.NewService(q, cat, crypto.Nop{}, slog.Default())
 	h := New(Deps{Queries: q, Auth: auth.NewService(q), Models: models, Logger: slog.Default()})
 
