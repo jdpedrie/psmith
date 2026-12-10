@@ -224,6 +224,10 @@ extension MarkdownUI.Theme {
             }
     }
 
+    /// The widest a table column's text runs before it wraps: about 38
+    /// characters of body type.
+    static let tableColumnMaxWidth: CGFloat = 260
+
     /// Tighter spacing than the default `.basic` so chat bubbles don't feel
     /// airy. Code blocks get a subtle background tint to read against the
     /// bubble's own background.
@@ -302,6 +306,17 @@ extension MarkdownUI.Theme {
                     Rectangle().fill(Color.secondary).frame(width: 3)
                 }
         }
+        // A list keeps the rhythm of the text around it. The transcript
+        // sets extra line spacing on its rows (16pt type on 23pt lines on
+        // iOS), which only acts between the lines of one paragraph. With
+        // no margin between items, a bullet that wrapped had its lines
+        // 23pt apart while one-line bullets sat 19pt apart, and a list
+        // with both read as unevenly spaced. A quarter em is that
+        // spacing, and what SelectableMessageText uses between items.
+        .listItem { configuration in
+            configuration.label
+                .markdownMargin(top: .em(0.25))
+        }
         .table { configuration in
             // Same containment strategy as codeBlock: tables are the
             // other block class whose minimum width is content-driven
@@ -314,7 +329,61 @@ extension MarkdownUI.Theme {
             // pane can never be dragged sideways.
             ScrollView(.horizontal, showsIndicators: false) {
                 configuration.label
+                    .markdownTableBorderStyle(.init(color: .secondary.opacity(0.3)))
             }
             .markdownMargin(top: .em(0.5), bottom: .em(0.5))
         }
+        // A column is as wide as its longest cell up to a readable
+        // measure, and a longer cell wraps inside it. Uncapped, a cell
+        // holding a sentence made its column one endless line and the
+        // table several screens wide. A table of several such columns is
+        // still wider than the pane and scrolls sideways in the strip
+        // above. The header row is semibold.
+        .tableCell { configuration in
+            configuration.label
+                .markdownTextStyle {
+                    if configuration.row == 0 {
+                        FontWeight(.semibold)
+                    }
+                }
+                .cappedWidth(tableColumnMaxWidth)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+        }
+}
+
+/// Sizes its one child to its natural width up to `maxWidth`, and to the
+/// height it needs at that width.
+///
+/// `frame(maxWidth:)` can't do this for text in a table: asked for its
+/// ideal size, the frame reports the capped width with the height of the
+/// text laid out on one line, so a long cell is clipped, or the grid
+/// takes the uncapped width and never wraps it.
+struct CappedWidthLayout: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = self.width(for: child, proposal: proposal)
+        let size = child.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(size.width, width), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+
+    private func width(for child: LayoutSubview, proposal: ProposedViewSize) -> CGFloat {
+        let natural = child.sizeThatFits(.unspecified).width
+        var width = min(natural, maxWidth)
+        if let proposed = proposal.width, proposed.isFinite, proposed > 0 { width = min(width, max(proposed, 1)) }
+        return width
+    }
+}
+
+extension View {
+    func cappedWidth(_ maxWidth: CGFloat) -> some View {
+        CappedWidthLayout(maxWidth: maxWidth) { self }
+    }
 }

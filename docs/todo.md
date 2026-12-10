@@ -659,3 +659,11 @@ Not fixed:
 - An Anthropic conversation with no Max output tokens set now asks for the model's full ceiling. A runaway reply can cost up to that many output tokens where it used to stop at 4,096. The cost forecast doesn't know about the change.
 - The cut-off message names the limit only when a setting carries one. When the driver fell back to the model's ceiling the number isn't in the message.
 
+## Found by the markdown layout fixes (2026-12-10)
+
+Fixed, each with a test in `MarkdownLayoutTests` (iOS): a wrapped bullet's lines sat further apart than separate bullets, and a table column holding a sentence was one endless line. Both are in the shared theme (`MarkdownText.swift`): a quarter-em margin between list items, and table cells capped at 260pt with padding, a border and a semibold header row.
+
+- iOS `ProseText` (the fast path for plain prose and flat lists) has its own list spacing, 8pt between items on 23pt lines. It wasn't reported and wasn't changed.
+- The Mac draws messages with `SelectableMessageText`, which lays tables out itself. It hasn't been checked against a wide table.
+- The web client's table styling wasn't looked at.
+
