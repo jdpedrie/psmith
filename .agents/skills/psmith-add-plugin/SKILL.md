@@ -55,6 +55,7 @@ else is opt-in, detected by type assertion.
 | `SystemPrompter` | Add text to the system slot | `lettered_choices`, `text_injector` |
 | `MessageEnvelope` | Persisted header/trailer beside an outgoing user message | `basic_grounding` |
 | `HistoryTransformer` | Rewrite messages in the wire prefix (never persisted) | `lettered_choices`, `text_injector` |
+| `ExpiringBlockProvider` | Declare delimited output that is only worth sending for a few turns; the core strips it when that is cheap. Use this, never a positional strip in a `HistoryTransformer` | `lettered_choices`, `expiring_blocks` |
 | `TurnContextInjector` | Contribute a per-turn context block | `game_master` |
 | `ChunkTransformer` | Mutate provider chunks before fan-out | none in tree |
 | `InboundProcessor` | Observe chunks without mutating | none in tree |

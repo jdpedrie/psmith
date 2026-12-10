@@ -1,0 +1,44 @@
+# Code held at 100% line coverage.
+#
+# These are the places where a wrong answer is silent and expensive: a token
+# that decodes to another tenant's row, a middleware that lets an unauthorized
+# call through, a query predicate that omits its tenant clause, money split
+# the wrong way, a lease handed to two workers at once. Everywhere else the
+# TDD policy's ordinary rules apply and the number is reported, not gated.
+#
+# One entry per line: a package directory, or a single source file inside
+# one. A file entry exists because the dangerous code and the code that needs
+# a database often share a package; listing the package would force the pure
+# part into a package of its own for no reason but this list. Text after the
+# path is a note.
+#
+# `make coverage` (scripts/check-coverage.sh) enforces this file and runs in
+# `make ci`. It measures UNIT tests only, with no live dependencies, which
+# constrains what may be listed: the logic that would be silently wrong has
+# to be reachable without its database, broker or bucket. That is design
+# pressure and it is meant to be.
+#
+# An entry whose path does not exist yet is reported as pending, so the list
+# can name a destination before the work reaches it. An entry that exists
+# must be at 100% or the build fails. Lowering the bar for one entry is not
+# available; cover it, or argue it off the list in a reviewed commit.
+#
+# What is listed, and why a wrong answer there is silent:
+#
+#   the auth interceptor: a path it misses is served to anyone
+#   secret redaction: a format verb that prints the bytes leaks a key into a log
+#   the cost forecast: the warning the user trusts before a paid send
+#   the history builder: what the model is actually sent, on every turn
+#   expiring blocks: code that deletes text from the prompt
+#   page tokens: a cursor that decodes to the wrong position skips rows
+#
+# Chosen by the agent that adopted this system on 2026-12-09, from where the
+# coverage pass found real bugs, and agreed by the owner the same day
+# (docs/plan/planner-decisions.md, row 6).
+
+server/auth/interceptor.go     the authentication chokepoint every RPC goes through
+server/crypto/secret.go        the type that refuses to print a secret
+server/costforecast            the cost forecast, the warning threshold and the strip rule
+server/history                 the wire prefix builder
+pluginapi/expiring.go          finding, stripping and unwrapping expiring blocks
+server/pagetoken               list cursors

@@ -1,0 +1,15 @@
+# gitleaks configuration.
+#
+# The repository's rule is absolute: no secrets in the tree. A local
+# development stack still needs credentials, so `.env.example` and compose
+# files may carry deliberately weak, local-only test values. Allowlist those
+# by path and by value shape, never by turning a rule off: a disabled rule
+# stops protecting the rest of the repository too.
+#
+# Add a rule for each credential format this project issues (its own API
+# keys, its own tokens), so a real one pasted into a test is caught by shape
+# and not only by entropy.
+title = "repository secrets policy"
+
+[extend]
+useDefault = true

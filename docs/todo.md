@@ -21,6 +21,28 @@ Design: [design/provider-sign-in.md](design/provider-sign-in.md). Server, web, P
 - iOS: onboarding hides sign-in-only presets, because its key step can't add them. No board for sign-in during onboarding.
 - Mac: a ChatGPT provider's Connection tab drops the model catalog row. The template's catalog id is `chatgpt` and the row stores `openai`.
 
+## Expiring blocks (shipped 2026-12-09)
+
+Design: [design/expiring-blocks.md](design/expiring-blocks.md).
+
+- The Anthropic driver sets one cache marker. Any mid-prefix change (a strip, an edit, a branch) on a chain longer than about 20 blocks loses the cached system prompt as well. A second marker on the system prompt would keep it. Measured in the probe: strip-every-turn read 0 cached tokens from turn 12 on.
+- The probe's simulated cache holds every point inside a prefix. Real caches don't. Its test ratios (49% and 35% over never) understate the real ones (7.7x and 2.3x).
+- Gemini's free tail is one cache step (2,000 tokens, `geminiImplicitStepTokens`). The recap shape changed bytes about 1,750 Gemini tokens back and was also free, so the real limit may be higher. Measure a lifetime long enough to push the change 4,000 and 8,000 tokens back.
+- The free tail compares against our 4-characters-a-token estimate, not the provider's count. Gemini counted about 25% fewer tokens than the estimate on the probe's text, so the window is a little tighter than 2,000 real tokens.
+- The OpenAI probe result is not trustworthy (timeouts, a 400). Rerun both shapes there. If it matches longest-prefix in 128-token steps as documented, the plain comparison it gets today is already right. Other openai-compatible endpoints (some route to Anthropic) also get the plain comparison, which undercounts on a marker cache.
+- The embeddings worker has no pipeline, so it unwraps the inline tag as written whether or not the conversation has `expiring_blocks` on, and it knows none of the plugin's defaults. A bare `<expires>` hidden by default is embedded. Give the worker the conversation's rules.
+- Turning `expiring_blocks` off mid-conversation puts stripped blocks back on the wire. One cache miss, no warning.
+- Tool results are not covered. They are where the larger savings are. An expired result has to be replaced with a stub, never removed, because providers require the result to stay in the transcript.
+- User messages can't carry a block.
+- The 20-turn horizon is a constant (`costforecast.StripHorizonTurns`). No setting.
+- A model with a price but no resolvable cost-warning threshold reads as "no price" to the strip rule (the forecast comes back unavailable), so it strips at once even on a warm cache. Only reachable with the fixed threshold set to zero.
+- The cost forecast doesn't predict a strip, so it reads slightly high on the send that makes one.
+- A reply that is nothing but hidden blocks has an empty `display_content`, and web (and likely the apps) fall back to raw `content` when that is empty, so the tags show. Needs a way to say "empty on purpose".
+- A plugin rule marked `Hidden` is hidden once the reply settles but not while it streams. Clients only know the inline tag; plugin rules would have to travel on the conversation, as streaming component tags do.
+- Search results and message export return raw `content`, tags included.
+- `Capabilities` (and its proto) has no flag for `ExpiringBlockProvider`, so plugin listings don't show it.
+- Nothing in the UI shows what was stripped or what it saved. The decision is in the server log only (`expiring blocks`).
+
 ## Web redesign
 
 The web client is rebuilt to the "Psmith web design" canvas ([clients/web-redesign/plan.md](clients/web-redesign/plan.md), [clients/web.md](clients/web.md)). What's left:
@@ -379,7 +401,7 @@ Deferred:
 - **`server/stream` tests flake under concurrent load.** Passes reliably on its own (3/3), but running the full suite — or even just alongside `server/conversations` — fails a *different* test each time (`TestIdleTimeout_FinalizesAsErrored`, `TestCancel_InFlight_MaterializesPartial`, ...), with `closed pool` and `context canceled` errors in the log. These are wall-clock-sensitive stream tests racing pgtestdb pool teardown when many packages share the database concurrently. Pre-existing and unrelated to any one change; it makes `go test ./...` untrustworthy as a green/red signal, which is the real cost. Likely fixes: give the timing tests injectable clocks rather than real sleeps, or serialize the package with `-p 1`.
 - **Game master — remaining durability.** Landed: compaction/manual-context state carry, optimistic concurrency via `expected_state_version`, a one-commit-per-send guard, and ephemeral turn-context injection. Still open: prepared-then-committed transitions with an idempotency key `(plugin_name, conversation_id, tool_call_id)` — needs the tool-call id threaded into dispatch (`server/conversations/tool_loop.go:221` has `c.ID` but does not pass it) — and a transitions ledger for replay/debugging. Today a tool that mutates state followed by a generation failure leaves the turn bound to no message; the next turn's ancestor walk absorbs it by replaying from the previous snapshot, which is safe but silently loses a turn.
 - **Game master — remaining depth.** Landed: concurrent clocks and off-menu actions with priced confirmation. Still open: multi-stage situations that branch within themselves, delayed/conditional effects keyed to a state predicate rather than a countdown, policies and projects, factions and characters with loyalty separate from power, turn capacity forcing triage, and soft-failure endings. Presentation still reuses `key_value`/`choice_list`, so odds and clocks ride in label strings; bespoke `game_status`/`game_choices` components would give odds a two-column layout and clocks a progress treatment (one new `*Renderer.swift` plus a case in `FragmentView.bodyFor` — no proto change).
-- **Web model picker has no provider logos.** iOS shows a `ProviderLogo` per group header; the web picker uses the provider label text. Add logo assets if/when we vendor them.
+- **Web model picker has no provider logos.** iOS shows a `ProviderLogo` per group header; the web picker uses the provider label text. The marks are in the web client now (`server/web/assets/logos`, drawn by `provMark` on the provider list, the Add provider tiles and first-run setup). The model picker, the composer's model label, the inspector and the profile model fields have no tile to swap, so a mark there is a new element and needs a board. Same for the Mac Usage pane, whose provider rows are text only.
 
 - **Anthropic SDK upgrade for native `ttl` field.** The `AnthropicExtras.cache_ttl` follow-up shipped the 1-hour TTL via the SDK's `metadata.SetExtraFields` escape hatch (anthropic-sdk-go v1.4 doesn't expose `ttl` on the non-beta `CacheControlEphemeralParam` directly — the beta path does). The escape hatch produces the correct wire payload (`"cache_control":{"type":"ephemeral","ttl":"1h"}`), but it's brittle: if the SDK adds a typed `TTL` field in a later release, the marshalling could double-emit or conflict. Drop the `SetExtraFields` call in `server/providers/anthropic/send.go::applyAutoCacheControl` once the SDK exposes a typed `TTL` field, or alternatively switch the driver to the `betamessage` API (which already has `BetaCacheControlEphemeralTTL`).
 
@@ -469,3 +491,171 @@ Companion to the [design docs](README.md#design): strategic threads are discusse
 ## Test flakes
 
 - **`server/stream` times out intermittently under package-level parallelism.** `TestStart_PersistsAcrossFlushBoundaries` and `TestIdleTimeout_FinalizesAsErrored` each fail roughly one run in four with `waitFor timeout`, and only when the whole package runs together. Confirmed pre-existing against a clean tree (2026-08-20), so it is fixture contention rather than a bug in what they cover. Both use a 5s `waitFor` against a pgtestdb instance shared with every other parallel test in the package.
+- **The idle-timeout tests no longer race.** `TestIdleTimeout_FinalizesAsErrored` and `TestIdleTimeout_ResetsOnEachChunk` used to set the package global `IdleTimeout` to 100ms while running in parallel. The supervisor's idle timer is now injectable and both tests fire it by hand (2026-12-09). `TestStart_PersistsAcrossFlushBoundaries` was not touched.
+- **`TestMultiTurn_ConcurrentSendsSerialize` (`server/conversations`) fails about one run in fifteen on its own.** It fires concurrent sends and expects all of them to succeed. `requireNoActiveStream` refuses any send that arrives after another's run has started. Either the test is wrong or the contract is. Decide which.
+- **`TestService_SetDefaultProfile_Concurrent` deadlocked about one run in fifteen.** `LockProfilesForDefault` took its row locks in no fixed order. It now has `ORDER BY id` and passed 60 runs in a row (2026-12-09).
+- **Two browser tests raced the page load.** `TestBrowser_JMovesToTheNextConversation` and `TestBrowser_SetbPluginReorderByKeyboard` now wait for the page they act on. The remaining `TestBrowser*` tests are still sensitive to load. Run `server/web` alone when it matters.
+
+## Found by the coverage pass (2026-12-09)
+
+Bugs the tests turned up and we did not fix, because each needs a decision or changes a contract. The ones we did fix are in the git history.
+
+Secrets and safety:
+
+- `get_user_plugin_settings` in `server/mcpserver` returns the stored config to the model, `api_key` included. `upsert_user_plugin_settings` promises the model never sees secret values. Decide which fields to redact (the `Global` ones, the `Secret` ones, or both).
+- `server/modelproviders/signin.go`: when sign-in succeeds upstream and encrypting the config then fails, the new refresh token is not revoked.
+- `server/auth`: `AdminResetPassword` reports success for a user id that does not exist. The UPDATE matches no rows and nothing checks. The web page then redirects as if the password was set.
+- `server/profiles/sharing_export.go`: the flattened export walks the parent chain without the ownership check. Not reachable today, because create, update and import all enforce parent ownership.
+
+Wrong error codes. Each returns `Internal` where the caller made the mistake:
+
+- `server/auth`: a duplicate username (should be `AlreadyExists`), a password over 72 bytes (`InvalidArgument`), `UpdateUser` on a missing id (`NotFound`).
+- `server/modelproviders`: a duplicate (user, type, label) (`AlreadyExists`), a config patch that is JSON but not an object (`InvalidArgument`). `probe.go` reports any `GetUserModel` error as `NotFound`.
+- `server/profiles/sharing_import.go`: two plugins on one ordinal (`InvalidArgument`).
+- `server/conversations/device_tools_service.go`: `ListDeviceToolCalls` with an unknown conversation (`NotFound`).
+
+Writes that are not atomic:
+
+- `profiles.Service.UpdateProfile` writes field by field and validates the parent last. A save with a bad parent returns an error after the rename is stored. The web page then says "refused" with the save bar still up.
+- `modelproviders.UpdateUserModel` does its upsert and its cost-warning write without a transaction.
+
+Streaming and providers:
+
+- `server/providers/openai`: `pumpChatStream` and `pumpAttempt` send on the output channel without selecting on `ctx.Done()`. A consumer that stops reading leaks the goroutine once the 16-slot buffer fills. The Anthropic, Codex and Claude Code drivers select.
+- `server/providers/openai`: the Responses path emits `ChunkDone` after `ChunkError`.
+- `server/providers/anthropic`: a tool with an empty `InputSchema` is sent with no `input_schema` key. The API requires one. The OpenAI Responses path defaults to an empty object schema.
+- `server/stream/tool_calls.go`: tool arguments that are not valid JSON make `serialise()` fail, and the message loses its whole `tool_calls` record, the valid calls too.
+- A failed tool call is stored with `"output": null` next to `error`. The proto says exactly one is set.
+- `server/events`: `SubscribeAccountEvents` sends its headers with the first frame. On a quiet account the client's call takes up to 20 seconds to open. One heartbeat on subscribe would fix it.
+- `server/langfuse`: `FlushBatchSize` is stored and never read. Flushes happen on the ticker and on `Stop` only.
+- `server/speech/openaicompat` passes speed through unclamped. Only reachable by calling the driver directly.
+
+`claudesdk` and `codexsdk`:
+
+- A failed control-protocol handshake leaks the child process until the caller's context ends.
+- `Close` cancels the context before it terminates the process, so SIGKILL follows SIGTERM at once and the grace period never applies. `Close`'s return value for a child that exited non-zero is not deterministic.
+- One stray non-JSON line on stdout stays in the parser's buffer and poisons every later message until the 1 MiB overflow resets it.
+- A `Settings` file path is dropped when `Sandbox` is also set. Only inline JSON is merged. `TestBuildCommand_Sandbox` pins this and has to change with the fix.
+- Content blocks marshal with `"type":""`, and `ToolUseBlock` writes `tool_use_id` where the API wants `id`. Nothing marshals blocks today.
+- An unknown incoming control-request subtype gets no reply, and a permission callback that returns `(nil, nil)` sends nothing. In both cases the CLI waits forever.
+- `SendControlRequest` on a closed protocol still writes and waits out the full timeout.
+- `codexsdk`: a slow consumer can lose the terminal Done and usage event, not only deltas. The non-blocking send drops whatever does not fit in the 64-slot buffer.
+- `--max-budget-usd` is formatted `%.2f`, so a sub-cent budget rounds to 0.00.
+
+Swift clients:
+
+- On-device titling never fires for a normally created conversation. `ConversationViewModel.maybeGenerateLocalTitle` returns when the conversation has any title. The server seeds every new one with "Profile (YYYY-MM-DD)" and skips its own titling for `apple_foundation` profiles, so those conversations keep the fallback forever. The server treats that fallback as untitled (`titleIsDerivedFallback`). The client has no such check. Fixing it turns a dormant feature on, so it waits for a decision.
+- `StreamHub.applyChunk` attaches a live tool result to the last call without one and ignores `tool_use_id`. Two parallel calls show each other's results in the streaming row. The settled message is right. The correct rule depends on the Gemini id-collision case.
+- Tests that build an `AppModel` with an account id leave a cache folder under `~/Library/Application Support/Psmith/Accounts/`. About 1,500 have piled up. `AccountManagerTests` is one source. Point those tests at a temp directory and clear the pile.
+
+Dead code, safe to delete: `mergeConversationOverrides` and `deviceFactKeyFromString` in `server/conversations`, `discussion.lastMember` in `plugins/council`, `ptrBool` in `cmd/discover-constraints`, and the `activeRunID` comparison at `server/web/compact.go:74` (it never returns a compression run).
+
+Naming: `server/auth/interceptor.go` uses the identifier `allowlist`. Our word is whitelist.
+
+## Docs stale against the code (found 2026-12-09)
+
+Found while reconstructing the decision records. None is fixed. Each is a doc that says something the code no longer does, unless marked as a code comment. [Decision 34](plan/open-decisions.md) is whether to fix them in one pass.
+
+`design/overview.md`:
+
+- Lines 83 to 86 list the stateful providers and a web client as not yet built, and say `harness_sessions` exists. Both ship. The table was dropped in migration 00052.
+- The topology diagram shows only the iOS and Mac clients and four stateless upstreams.
+- Line 51 says the Google driver uses `go-genai`. It has used plain HTTP since 2026-04-30.
+
+`design/providers.md`, `streaming.md`, `data-model.md`, `history-builder.md`:
+
+- `providers.md:43` says all three shipped drivers are stateless. Five ship and two are stateful.
+- `streaming.md:18`, `:44` and `:66` describe a write per chunk. The code batches (50ms or 16 chunks).
+- `streaming.md:56` says a retry continues without restarting the visible stream. Retry ends at the first chunk.
+- `data-model.md:27` and `:29` say history is append-only and editing creates a new message. `EditMessage` rewrites in place.
+- `data-model.md:39` says any unset field resolves from the parent. `welcome_message` does not ([decision 29](plan/open-decisions.md)).
+- `history-builder.md:29` says `compression_summary` is handled as context seeding. The builder skips those rows.
+
+`design/plugins.md`, `compression.md`, `encryption.md`, `tools.md`, `auth-and-users.md`:
+
+- `plugins.md:15` says eleven plugins are linked. Fourteen are. The shipped catalog omits `context_packs` and `council`.
+- `plugins.md:28` and `:64` describe `ChunkTransformer` as running in the supervisor. It has no call site.
+- `compression.md:37` says promote is deliberately not idempotent. A second promote is refused, and line 24 of the same doc says so.
+- `encryption.md` omits three encrypted columns (`user_tts_config.api_key_encrypted`, `user_mcp_servers.config_encrypted`, `conversation_plugins.config_encrypted`) and `PSMITH_DEV_AUTOKEY`.
+- `tools.md:60` says adding a device tool is a server release only. The client needs a handler too.
+- `auth-and-users.md:27` says `psmith useradd` calls `AuthService.CreateUser`. It inserts the row directly.
+- `auth-and-users.md:23` omits that the server starts with a warning when there are no users and no bootstrap credentials.
+- `auth-and-users.md:17` says "allowlist".
+
+`schema/`, `api/`, `operations/`, `clients/`, `testing-plan.md`:
+
+- `schema/database.md:3` says migrations run to 00047. There are 60. `:114` says `stream_chunks.payload` is JSONB; migration 00050 made it JSON.
+- `api/overview.md:65` says eleven proto files and ten services. There are 13 and 12. `:46` says account events are profile mutations only.
+- `operations/building-and-codegen.md:81` describes Layer 2 as Mac only. iOS has 38 test files.
+- `clients/ios-reference.md:13` calls PsmithUI "shared SwiftUI atoms"; it holds 32 composite views. `:3` says the Mac is knowingly behind on parity.
+- `testing-plan.md:7` to `:9` say the Swift side has no automated coverage, and `:28` that no iOS app exists.
+- `plugins/lettered_choices/README.md:59` says the `HistoryTransformer` prunes stale menus. It only adds the reminder now.
+
+Code comments:
+
+- `server/conversations/stateful.go:24` says `history.Build` is not called. It is called with `LatestOnly`.
+- `server/profiles/system_profiles.go:43` says a deleted system profile is never resurrected. The code reseeds it ([decision 30](plan/open-decisions.md)).
+- `server/stream/stream.go:134` and `:139` say the per-attempt timeout is 60 seconds. It is five minutes.
+- `server/streamsvc/service.go:2` and `cmd/psmithd/main.go:128` still say `internal/stream`.
+- `pluginapi/prompt.go:102` to `:111` present `FromHeadSameRole` and `DestProviderType` as the way to strip by position and skip Anthropic. Both describe the retired pattern.
+
+Other findings from the same pass:
+
+- A second `psmithd` on the same database would mark the first one's live runs `interrupted` at boot. `MarkRunningAsInterrupted` has no owner scope.
+- `sqlc`, `goose` and `buf` come from `PATH` with a version floor and no pin.
+- Nothing tests the frozen system prompt on a harness conversation, or what happens when every message carrying a harness handle is deleted.
+
+## Test runs wrote into the real app folder (found 2026-12-10)
+
+Fixed going forward: a test process now keeps its caches and token files in a temporary directory ([planner decisions, row 10](plan/planner-decisions.md)). What is left is on the owner's disk, and we did not touch it:
+
+- `~/Library/Application Support/Psmith/Accounts/` holds about 1,580 folders. All but the real accounts' are left over from test runs since November. The real ones are the ids with a matching `session-<id>.token` in `~/Library/Application Support/PsmithAccounts/`.
+- `~/Library/Application Support/Psmith/cache.sqlite` (the cache used when no account is signed in) holds test fixtures. The running app uses the per-account caches, so it likely never read them.
+- Cleaning both up is the owner's call. Quit the app first.
+- The iOS simulator has its own container and was not affected the same way, but the same seam now applies there.
+
+## Found by the iOS coverage work (2026-12-10)
+
+- A failed tool-input answer shows "The operation couldn't be completed. (PsmithKit.PsmithElicitationError error 1.)". `PsmithError.display` does not describe `PsmithElicitationError`, so the server's message is lost. The fix is a `LocalizedError` conformance in PsmithKit.
+- `AddPluginSheet` in the iOS app has no callers. It is tested now and could be deleted.
+- Not reachable headless on iOS, so not covered: the system pickers (photos, files, camera), `ASWebAuthenticationSession`, the real HealthKit store, controls inside a SwiftUI `Menu`, tap-gesture toggles in message rows, Read aloud, and notification delegate callbacks. The end-to-end tests reach some of these, and they do not count toward the coverage figure.
+
+## Found by the Mac coverage work (2026-12-10)
+
+Fixed in the same pass, each with a test: "Refresh from catalog" on a model's page kept the old numbers in the form, the optional stepper's arrows only took clicks on the chevron stroke, and deleting a server left the detail on "No servers yet" with servers still listed.
+
+Not fixed:
+
+- Probing a model's capabilities closes its page when it finds something. `ProvidersViewModel.probeModelCapabilities(apply: true)` calls `selectProvider`, which resets `detailMode`, so the "Turned on vision…" line is never seen. The fix is in PsmithKit.
+- Removing the selected account leaves the Accounts detail pane blank until a row is clicked.
+- `SKGroup`'s border overlay takes clicks on its horizontal midline (no `.allowsHitTesting(false)`). In a one-row group that is the centre of the row's button; it reproduces on onboarding's "Try Again". `MKSlotCard`, `MKCapsule`, `MKInlineBanner`, `MKConfirmCard` and `MKStrip` use the same overlay.
+- The profile editor never shows `model.error`. A refused delete or a failed Favorite or Default switch shows nothing, and a failed export after an earlier success still says "Exported". Found by reading, not driven.
+- When a plugin's saved settings fail to load, the Plugins pane still says "Needs an api key…" from empty values, over an empty error banner.
+- `ElicitCard` and `ElicitSheet` print `String(describing: error)` on a failed answer, so a network failure shows a raw `NSError`.
+- The Integrations list puts a "Cloud" chip on Speech when the server's speech config has an empty `kind`.
+- Smaller copy: field names lowercased in "Needs an api key", a refused server delete titled "Couldn't save", and "No models on" shown when listing failed.
+- Test rig: once any test has shown a conversation-list rename field in one offscreen window, Escape no longer cancels a rename field in a later window in the same process. Three rename tests were left out of `ConversationListTests` for it. We don't know whether a real second window does the same.
+- Test order: `MainWindowTests.theHideButtonHidesTheListAndTheHeadersShowButtonBringsItBack` fails when `MainWindowTests` runs alone (`--filter MainWindowTests`) and passes in every full run. Not checked against the tree before this work.
+- The command menus and the account menu moved into their own views (`NewItemCommands`, `ViewMenuCommands`, `AccountMenuItems`) so tests can host them. Nobody has looked at the real menu bar since: check that "Hide Conversation List" still flips its title.
+- The Mac suite takes 19 minutes, up from 4. It wants splitting before it gates a merge.
+
+## Found by the stream and scale work (2026-12-10)
+
+Fixed in the same pass, each with a test: the streamed reply held its tail back until the stream ended, the parked reply's first line sat under the navigation bar, the tail flashed at stream end, and at 400 messages every chunk re-ran every row. [chat-scroll.md](clients/chat-scroll.md) has the design and the numbers.
+
+Not fixed:
+
+- Opening a 400-message conversation takes about 4.7 seconds in the simulator's debug build. It is the eager stack measuring every row's text. The way out is to mount the newest rows at entry and the rest as the user scrolls back (appended at the content's far end, which can't move an inverted viewport), with an idle backfill so the whole stack is laid out soon after. Not built because it reopens the scroll architecture: `TranscriptSizeAnchor` would have to tell far-end growth from the reply's, and the title's jump to the oldest message would have to mount everything first. Measure on a device with a release build before deciding.
+- With VoiceOver or any accessibility client reading the transcript, a 400-message conversation takes about 3 seconds per update (11 for the first read). SwiftUI keeps an accessibility node per row. Found through the test harness, not on a device.
+- The Mac transcript still clips a streaming reply at one viewport and shows the rest at the terminal, the design iOS just left. It is not inverted, so the fix is smaller there: stop following when the reply fills the pane and let it grow.
+- The Mac reads coarse stream state through the same `StreamHub.statuses` now, but its conversation screen hasn't been measured at 400 messages.
+- After a stream ends on iOS nothing holds the reply's top through a keyboard-driven viewport change (the old held position did). Opening the keyboard on a parked reply moves its top under the bar.
+- `TouchSynth` drags but can't tap a SwiftUI button. Tests that need a button press under a finger still go through accessibility.
+
+## Found by the self-management tool work (2026-12-10)
+
+- `set_conversation_plugins` still replaces a conversation's whole pipeline. It wants the same one-value tool `set_profile_plugin_config_value` gives profiles.
+- A reply that stops at the output limit in plain text (no tool call) still ends without a word about why. The finish reason is on the message; no client shows it.
+- An Anthropic conversation with no Max output tokens set now asks for the model's full ceiling. A runaway reply can cost up to that many output tokens where it used to stop at 4,096. The cost forecast doesn't know about the change.
+- The cut-off message names the limit only when a setting carries one. When the driver fell back to the model's ceiling the number isn't in the message.
+

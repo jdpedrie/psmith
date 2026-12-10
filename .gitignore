@@ -23,10 +23,10 @@
 # macOS
 .DS_Store
 
-# Per-user Claude Code state — user-level settings + scheduled-task locks
-# don't belong in the repo.
+# Per-user Claude Code state. Settings and scheduled-task locks don't belong
+# in the repo. .claude/skills is a symlink to .agents/skills, which is tracked.
 .claude/*
-!.claude/skills/
+!.claude/skills
 
 # Swift build artifacts and the xcodegen-generated project (project.yml is the
 # source of truth). Naming-agnostic so they hold across the client rename.
@@ -37,3 +37,14 @@ clients/**/*.xcodeproj/
 # Reference material dropped in the repo root, not a repo artifact.
 # The design it informed lives in docs/design/strategy-game.md.
 /AI Strategy Game Design.pdf
+
+# Repo-pinned tools installed by `make setup`.
+/.bin
+
+# Scratch space for people and agents. Never committed.
+scratch/
+
+# Coverage and profiling output.
+coverage.out
+coverage.html
+*.prof

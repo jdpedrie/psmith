@@ -1,4 +1,42 @@
-.PHONY: ios-e2e mac-e2e proto lint build run tidy migrate-up migrate-down sqlc test web-generate swift-build swift-test swift-test-l1 swift-test-l2 swift-test-l2-record mac-build mac-run mac-app mac-app-run ios-project ios-build ios-app-run logos-png app-icons
+# Repository command contract.
+#
+# Every target here is an outbound interface: pre-commit hooks, the plans in
+# docs/plan/ and the documents invoke them by name. AGENTS.md documents what
+# each one does; this file is the single implementation. Do not add a command
+# to a document without adding it here first: `make docs-check` fails on a
+# document that names a target this file does not define.
+
+.DEFAULT_GOAL := help
+
+.PHONY: help setup ios-e2e mac-e2e proto lint build run tidy migrate-up migrate-down sqlc test test-impacted coverage secrets-scan no-todo docs-check test-tools ci web-generate swift-build swift-test swift-test-l1 swift-test-l2 swift-test-l2-record mac-build mac-run mac-app mac-app-run ios-project ios-build ios-app-run logos-png logos-web app-icons
+
+TOOLS_BIN := ./.bin/tools
+PYTHON    ?= python3
+
+# The ref `make test-impacted` diffs against. Empty lets the stack script pick
+# the merge-base with master.
+BASE ?=
+
+# gitleaks is pinned so the pre-commit hook and `make secrets-scan` use the
+# same rule engine, and installed here rather than taken from PATH so the hook
+# cannot silently no-op when the tool is absent. The stamp carries the
+# version, so moving the pin rebuilds the tool.
+GITLEAKS_VERSION ?= v8.28.0
+GITLEAKS         := $(TOOLS_BIN)/gitleaks
+GITLEAKS_STAMP   := $(TOOLS_BIN)/.gitleaks-$(GITLEAKS_VERSION)
+
+$(GITLEAKS_STAMP):
+	bash scripts/install-gitleaks.sh $(GITLEAKS_VERSION) $(GITLEAKS)
+	touch $@
+
+help: ## List the documented targets.
+	@grep -hE '^[a-z][a-z0-9_-]*:.*?## ' $(MAKEFILE_LIST) \
+		| sort \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+setup: $(GITLEAKS_STAMP) ## Verify tool versions; install pinned tools and the pre-commit hooks.
+	bash scripts/check-tools.sh
+	pre-commit install --install-hooks
 
 TEMPL_VERSION ?= v0.3.1020
 
@@ -19,12 +57,14 @@ GOOSE_MIGRATION_DIR ?= db/migrations
 proto:
 	buf generate
 
-lint:
-	buf lint
-	go vet ./...
+# The next five call scripts/stack/, which binds the command contract to this
+# project's languages (docs/development/README.md, "The stack scripts").
 
-build:
-	go build $(GO_VERSION_FLAGS) -o bin/psmithd ./cmd/psmithd
+lint: ## gofmt, buf lint and go vet, in check mode.
+	bash scripts/stack/lint.sh
+
+build: ## Build psmithd into ./bin and compile every Go package.
+	PSMITH_VERSION="$(PSMITH_VERSION)" bash scripts/stack/build.sh
 
 run:
 	go run $(GO_VERSION_FLAGS) ./cmd/psmithd
@@ -46,8 +86,32 @@ migrate-up:
 migrate-down:
 	GOOSE_DRIVER=$(GOOSE_DRIVER) GOOSE_DBSTRING="$(GOOSE_DBSTRING)" GOOSE_MIGRATION_DIR=$(GOOSE_MIGRATION_DIR) goose down
 
-test:
-	go test ./...
+test: ## The full Go suite. Needs the test Postgres on port 5433.
+	bash scripts/stack/test.sh
+
+test-impacted: ## Only the tests a change is likely to affect. BASE=<ref> sets what to diff against.
+	bash scripts/stack/test-impacted.sh $(BASE)
+
+coverage: ## 100% on every entry of docs/guardrails/coverage-critical.txt.
+	bash scripts/check-coverage.sh
+
+secrets-scan: $(GITLEAKS_STAMP) ## gitleaks over the full history.
+	$(GITLEAKS) detect --no-banner --redact --config .gitleaks.toml
+
+no-todo: ## No untracked work markers in code.
+	bash scripts/no-todo.sh
+
+docs-check: ## Links, the docs index, the plan's status, ADRs, skills, commands.
+	$(PYTHON) tools/repocheck/repocheck.py
+
+test-tools: ## The tests of the repository's own checkers.
+	$(PYTHON) tools/repocheck/repocheck_test.py
+	bash scripts/no-todo_test.sh
+	bash scripts/check-coverage_test.sh
+
+# Everything that must pass before a merge, in order. There is no hosted CI
+# yet (docs/plan/open-decisions.md); this target is the contract one would run.
+ci: lint secrets-scan no-todo test swift-test coverage test-tools docs-check ## Everything that gates a merge.
 
 swift-build:
 	cd clients/PsmithSwift && swift build
@@ -174,6 +238,12 @@ ios-project:
 # UIImage(named:in:with:). Mac keeps using the SVGs via NSImage. Idempotent.
 logos-png:
 	scripts/convert-svgs-to-pngs.sh
+
+# Copy the provider-logo SVGs into the web client's embedded assets. The
+# server binary can only embed files under its own package, so the web
+# client carries a copy; server/web's logo test fails when the two differ.
+logos-web:
+	cp clients/PsmithSwift/Sources/PsmithUI/Resources/Logos/*.svg server/web/assets/logos/
 
 # Regenerate the per-theme alternate app icons from the base icon. Run
 # after changing AppIcon-1024.png or a theme's accent; the output is

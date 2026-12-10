@@ -6,6 +6,44 @@ Start with [design/overview.md](design/overview.md). It explains what Psmith is,
 
 This tree is the authoritative documentation. The older single-file planning and design notes (`architecture.md`, `ios-plan.md`, `ios-screens.md`, `harness-plan.md`, `multimodal-plan.md`, `conformance.md`, `device-tools-design.md`) have been removed; their content lives here now, reorganized by subsystem.
 
+## How we work
+
+The rules, the plan and the decisions. An agent reads these before the
+design. `make docs-check` fails on a document this page does not reach.
+
+Guardrails, the rules every session follows:
+
+- [guardrails/standing-rules.md](guardrails/standing-rules.md): the owner's rules for every agent. Production, git, secrets, spend, the owner's machine, design, writing.
+- [guardrails/ai-development-workflow.md](guardrails/ai-development-workflow.md): the five-stage loop, subagents, background work, when to stop and ask.
+- [guardrails/tdd-policy.md](guardrails/tdd-policy.md): test first, per layer. The gates, impacted-test runs, coverage.
+- [guardrails/documentation-policy.md](guardrails/documentation-policy.md): the tiers, the rules, what not to document.
+- [guardrails/definition-of-done.md](guardrails/definition-of-done.md): the checklist a report is ticked against.
+- [guardrails/review-checklist.md](guardrails/review-checklist.md): spec compliance, then code quality.
+- [guardrails/enforcement.md](guardrails/enforcement.md): which check holds which rule.
+- [guardrails/operations-are-jobs.md](guardrails/operations-are-jobs.md): why a repeatable operation is a job in the server, not a command.
+
+`guardrails/coverage-critical.txt` lists the code held at 100% coverage.
+
+Architecture:
+
+- [architecture/README.md](architecture/README.md): the specification. What Psmith is for and the invariants it keeps.
+- [architecture/decisions/README.md](architecture/decisions/README.md): the decision records, in order.
+
+Plan:
+
+- [plan/README.md](plan/README.md): the status table. What is done, in progress, held or paused.
+- [plan/project-brief.md](plan/project-brief.md): what the owner said the project is, and the gaps still to ask.
+- [plan/open-decisions.md](plan/open-decisions.md): every undecided question, with the default work proceeds under.
+- [plan/planner-decisions.md](plan/planner-decisions.md): what an agent decided on the owner's behalf.
+- [plan/interfaces.md](plan/interfaces.md): the names more than one part of the system depends on.
+- [plan/workstreams/README.md](plan/workstreams/README.md): how a workstream plan is written.
+- [todo.md](todo.md): the tactical backlog.
+
+Development and operations:
+
+- [development/README.md](development/README.md): the Make contract, the stack scripts, the checkers.
+- [runbooks/README.md](runbooks/README.md): one page per procedure. [runbooks/production-release.md](runbooks/production-release.md) is how a change reaches `master` and the owner's deployment.
+
 ## Design
 
 How the system works, one subsystem per document.
@@ -17,6 +55,7 @@ How the system works, one subsystem per document.
 - [design/providers.md](design/providers.md) — drivers, provider instances, enabled models, the live catalog, stateless vs stateful, per-driver behavior.
 - [design/provider-sign-in.md](design/provider-sign-in.md): connecting OpenRouter and ChatGPT by signing in, token refresh, what plan usage restricts.
 - [design/history-builder.md](design/history-builder.md) — building the wire prefix: walking the tree, role mapping, thinking, tool history, attachments, plugin contributions.
+- [design/expiring-blocks.md](design/expiring-blocks.md): spans of a message that are sent for a few turns and then dropped from the wire, who declares them, and why stripping waits for a cheap moment.
 - [design/streaming.md](design/streaming.md) — the stream supervisor, durable chunks, the broker, retry, subscribe and replay, the chunk vocabulary.
 - [design/plugins.md](design/plugins.md) — the plugin code layout (`pluginapi`, `pluginapi/host`, `plugins/<name>/`), the interface set, the pipeline and its inheritance, where each capability runs, the shipped catalog.
 - [design/game-master.md](design/game-master.md) — the game-master plugin: why the engine owns every number, how 3d6 and outcome bands work, clocks and off-menu actions, and how branch-scoped state makes forking a conversation fork the campaign.

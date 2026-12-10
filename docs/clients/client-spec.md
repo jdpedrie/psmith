@@ -56,7 +56,7 @@ The reconnection contract, which you must implement:
 
 1. Track the highest sequence you have applied. Start a subscription at `from_sequence = 0` for a fresh run, or at `last_applied + 1` to resume.
 2. On any transport drop before the terminal event, reconnect and resubscribe from `last_applied + 1`. The server replays from the durable log, so resume is correct by construction. Back off between retries and give up after a bounded number of attempts, surfacing an error.
-3. Dedupe defensively: drop any chunk whose sequence you have already applied. Resume should not, but a belt-and-braces sequence guard costs nothing.
+3. Dedupe defensively: drop any chunk whose sequence you have already applied. Resume should not replay one, but the guard catches a duplicate from a reconnect that raced the last applied chunk, and it costs nothing.
 4. The terminal stream-run event is the definitive end. Its status tells you how the run ended (completed, errored, cancelled, interrupted). After it, the run is done; fetch the materialized message if you need the durable form.
 
 Because the log is durable, opening a conversation whose last run finished while you were away is the same operation as resuming a live one: subscribe from sequence 0 (or your last cursor) and the server replays the whole run, then sends the terminal event immediately. A client should be able to reconstruct any past streamed turn this way.

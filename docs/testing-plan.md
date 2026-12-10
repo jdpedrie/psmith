@@ -576,11 +576,37 @@ make swift-test-l2          # snapshot tests only
 make swift-test-l2-record   # re-baseline on intentional UI changes
 ```
 
-Both targets pass `--no-parallel`. The event tests drive offscreen windows with real events, and suites doing that side by side interfere: the row-rename and compress-drag tests fail in a parallel run and pass alone. The serial run takes about four minutes.
+Both targets pass `--no-parallel`. The event tests drive offscreen windows with real events, and suites doing that side by side interfere: the row-rename and compress-drag tests fail in a parallel run and pass alone. The serial run takes about 19 minutes for 735 tests.
+
+### Where Mac coverage stands (2026-12-10)
+
+The suite covers 95.3% of the lines in `clients/psmithd-mac/PsmithMac` (22,963 of 24,085), up from 65.0%, and went from 306 tests to 735. Run through this suite, the shared views sit at 93.2% (`PsmithUI/Composite`), 95.7% (`Atomic`) and 98.9% (`PluginRenderers`). Measure it with `swift test --no-parallel --enable-code-coverage --filter PsmithMacSnapshotTests` in `clients/psmithd-mac`.
+
+The new suites drive each pane against `Bench/FakeBackend.swift`, an in-process Connect server that speaks the generated messages and records every request, so a test asserts what a click sent and not only what it drew. `Bench/Bench.swift` hosts the view in an offscreen window. A real click on an AppKit-backed control (a bordered button, a switch, a text view) blocks in its tracking loop, so those tests press through accessibility.
+
+What stays uncovered needs the system or a person:
+
+- `PsmithMacApp.swift` (189 lines): the app's `init` and its `Scene` body.
+- `GeneralSettingsView.swift` (173): the two popup menus, the rows that need a real notification or location permission, and the "Open System Settings…" buttons.
+- `IntegrationsPane.swift` (164): the folder picker and drop target, three menus, and the "Last trace sent" row, whose text is wall-clock time.
+- `ConversationView.swift` (109), `ComposerSlots.swift` (74), `ProfilesPane.swift` (61), `ModelsPane.swift` (57): menus, the open panel, drag-to-reorder, "Show in Finder" and `@State` defaults.
+- `MacNotifier.swift` (30): the wrapper over the real `UNUserNotificationCenter`.
+- In PsmithUI, `ModelMetaStrip` (249) and `PluginConfigForm` (293) keep content behind a popover and a sheet. Making `ModelDetailPopover`, `SelectFieldPopover` and `ModelPickerSheetContent` internal would let a test host them.
 
 Reference images live in `clients/psmithd-mac/Tests/__Snapshots__/`. PRs that
 change UI must include a re-baseline commit; CI fails if a snapshot drifts
 without one.
+
+### How we measure coverage
+
+Four runs, one per suite. Generated code is left out of every figure.
+
+- Go: `go test ./... -count=1 -coverpkg=./... -coverprofile=<file>`, then count statements in hand-written files only (no `gen/`, `*_templ.go`, `*.sql.go`, `*.pb.go`).
+- Shared package: `swift test --enable-code-coverage --filter PsmithKitTests --filter PsmithUITests` in `clients/PsmithSwift`. The JSON is at `swift test --show-codecov-path`.
+- Mac: `swift test --no-parallel --enable-code-coverage --filter PsmithMacSnapshotTests` in `clients/psmithd-mac`.
+- iOS: `xcodebuild test -enableCodeCoverage YES -resultBundlePath <bundle>` against the booted simulator, read with `xcrun xccov view --report --json`.
+
+On 2026-12-10 the four runs gave: Go 97.5% of hand-written statements, PsmithKit about 95% of lines from its own tests, PsmithMac 95.3%, the iOS app 93.2%. PsmithUI is covered through the two app suites, not its own tests (93.2% of Composite through the Mac suite). `make coverage` enforces 100% on the six entries in `docs/guardrails/coverage-critical.txt` only. Nothing enforces the suite-wide figures.
 
 ## CI integration
 
@@ -645,6 +671,8 @@ screen over time instead.
   | `ChatsE2ETests` | The list and search, a conversation made elsewhere arriving by push, pin, rename, archive and unarchive, delete, bulk select, opening a row and sending, sending while the list refreshes, new conversation from the list |
   | `ConversationPagesE2ETests` | Info and its tabs, pin and archive and delete from Info, new context, Call settings, the model picker, the full-text reader, rename from the title |
   | `SettingsE2ETests` | Every Settings page: change a value, read it back from the server (or the phone's store for the device-only pages), rebuild the page and see it |
+  | `StreamScrollE2ETests` | A streamed reply frame by frame: follow, park at the reply's top, the tail growing below the fold, the terminal; and the user's hand during it (a drag early, a slow drag while parked, a flick, the pill). Real touches from `TouchSynth`. [chat-scroll.md](clients/chat-scroll.md#tests-that-hold-it) |
+  | `ConversationScaleE2ETests` | Frame gaps while opening, flinging, dragging, typing and streaming. Three turns by default; `PSMITH_SCROLL_TURNS=200` for the 400-message numbers |
   | `AccountsE2ETests` | Signing in through the login screens, a refused password, a new user's onboarding through to the chats list, switching, signing out of and removing accounts |
   | `CostWarningE2ETests` | The cost label arriving by itself when an aged cache runs out, the global threshold hiding and showing it (set through Info's link to General, with the conversation under the pushed pages told), a model's own amount set and cleared from its page, the Info button's meter following the synced warning level |
 

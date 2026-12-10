@@ -49,9 +49,9 @@ The bytes are hung on the wire message rather than spliced into its text, so eac
 Two plugin capabilities run inside the builder, both passed in via the resolved `Plugins` pipeline:
 
 - **System prompters** contribute to the system slot. Their text augments the persona's system prompt (prepend or append), so a plugin can inject standing instructions without the persona owning them.
-- **History transformers** mutate user and assistant messages, given each message's position relative to the head of the prefix. This is how a plugin like lettered-choices rewrites recent turns. The position information is what lets a transformer act only on the last N messages.
+- **History transformers** mutate user and assistant messages, given each message's position relative to the head of the prefix. The position also carries the destination provider type and the stored row's id, so a transformer can vary by backend or look up state it froze against that message.
 
-The position handed to a transformer also carries the destination provider type. That is what lets a transformer behave differently per backend, which is how the lettered-choices cache fix works: the transformer skips its rewrite for Anthropic so it does not mutate a message inside Anthropic's cached prefix and bust the cache breakpoint every turn. The other plugin capabilities (chunk transforms, display, outgoing-user, tools) run elsewhere in the pipeline, not in the builder. See [plugins.md](plugins.md).
+A transformer should not strip old content by position. That moves bytes inside the cached prefix on every turn. Content that is only worth sending for a few turns goes through expiring blocks instead: the builder strips a reply's blocks only where a send recorded the decision in `messages.blocks_stripped_age`, before any transformer runs. See [expiring-blocks.md](expiring-blocks.md). The other plugin capabilities (chunk transforms, display, outgoing-user, tools) run elsewhere in the pipeline, not in the builder. See [plugins.md](plugins.md).
 
 ## Latest-only mode
 

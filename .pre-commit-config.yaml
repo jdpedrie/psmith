@@ -1,0 +1,63 @@
+# Pre-commit hooks.
+#
+# These are the fast subset of the CI contract: the checks worth paying for on
+# every commit rather than every push. Anything slower than a second or two
+# per file belongs in CI instead; a hook that developers learn to skip
+# protects nothing. Hooks are never skipped, and CI reruns each one's check,
+# so a skipped hook fails there.
+#
+# Repository-pinned tools are invoked from .bin/tools rather than from PATH,
+# so a hook runs exactly the version the Makefile pins. The setup target
+# installs them; a hook fails with instructions if they are missing.
+#
+# Revisions are pinned. `pre-commit autoupdate` is a reviewed change, not a
+# background one.
+minimum_pre_commit_version: "3.3.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+      # Test fixtures encode exact bytes; a formatter that "fixes" them
+      # silently changes what the test asserts.
+      - id: end-of-file-fixer
+        exclude: (^|/)testdata/
+      - id: trailing-whitespace
+        # Markdown uses two trailing spaces as a hard line break.
+        args: [--markdown-linebreak-ext=md]
+        exclude: (^|/)testdata/|\.patch$
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        # The workflow files use GitHub's `on:` key, which some parsers read
+        # as the boolean True.
+        exclude: ^\.github/workflows/
+      - id: check-json
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (no secrets in the tree)
+        entry: scripts/hooks/run-pinned-tool.sh gitleaks protect --staged --redact --no-banner --config .gitleaks.toml
+        language: script
+        pass_filenames: false
+
+      - id: no-todo
+        name: no untracked work markers
+        entry: scripts/no-todo.sh
+        language: script
+        pass_filenames: false
+
+      - id: docs-check
+        name: docs and plan contract
+        entry: python3 tools/repocheck/repocheck.py
+        language: system
+        pass_filenames: false
+
+      # Add the stack's fast linters here, limited to the staged files, when
+      # scripts/stack/lint.sh is written (docs/development/README.md). Linting the whole
+      # tree on every commit is what teaches people to skip hooks.
