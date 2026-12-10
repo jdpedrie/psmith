@@ -274,13 +274,16 @@ func (q *Queries) ListProfilesByUserPaged(ctx context.Context, arg ListProfilesB
 }
 
 const lockProfilesForDefault = `-- name: LockProfilesForDefault :exec
-SELECT id FROM profiles WHERE user_id = $1 FOR UPDATE
+SELECT id FROM profiles WHERE user_id = $1 ORDER BY id FOR UPDATE
 `
 
 // Serializes concurrent set-default calls for one user. Without it two
 // transactions each clear the old default, then each mark their own, and
 // the second trips profiles_one_default_per_user: under READ COMMITTED
 // the second clear never sees the row the first one marked.
+//
+// ORDER BY fixes the order the row locks are taken in. Without it two
+// callers can lock the same rows in different orders and deadlock.
 func (q *Queries) LockProfilesForDefault(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockProfilesForDefault, userID)
 	return err

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -65,43 +66,31 @@ import (
 type stubServices struct{}
 
 func main() {
-	if err := run(); err != nil {
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(stop, nil); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run serves until stop ends, then shuts down gracefully. listening, when
+// set, is told the bound address once the port is open.
+func run(stop context.Context, listening func(net.Addr)) error {
 	addr := envOr("PSMITH_ADDR", ":8080")
 	dsn := os.Getenv("PSMITH_DSN")
 	if dsn == "" {
 		return errors.New("PSMITH_DSN is required (Postgres connection string)")
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	// Background work outlives stop: it has to keep running through the
+	// graceful shutdown and ends only when run returns.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(stop))
 	defer cancel()
 
-	// Pool sizing is explicit rather than pgx's default (4, or NumCPU when
-	// higher). Every active stream holds a connection through each flush, and
-	// the send path issues a dozen short queries before the upstream call, so
-	// the pool saturates long before the database does. Concurrent streams,
-	// not cores, is the dimension that matters.
-	//
-	// The DSN wins if it already carries pool_max_conns, so an operator
-	// tuning through the connection string is not silently overridden.
-	poolCfg, err := pgxpool.ParseConfig(dsn)
+	poolCfg, err := poolConfig(dsn)
 	if err != nil {
-		return fmt.Errorf("parse dsn: %w", err)
-	}
-	if !strings.Contains(dsn, "pool_max_conns") {
-		poolCfg.MaxConns = 25
-		if v := os.Getenv("PSMITH_DB_MAX_CONNS"); v != "" {
-			n, perr := strconv.ParseInt(v, 10, 32)
-			if perr != nil || n < 1 {
-				return fmt.Errorf("PSMITH_DB_MAX_CONNS must be a positive integer, got %q", v)
-			}
-			poolCfg.MaxConns = int32(n)
-		}
+		return err
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
@@ -266,6 +255,13 @@ func run() error {
 		providerAuth.Endpoints = providerauth.EndpointsAt(base)
 	}
 	modelProvidersSvc := modelproviders.NewService(queries, catalog, cipher, slog.Default()).WithBus(eventBus).WithProviderAuth(providerAuth)
+	// Enabled models' prices follow the catalog (ADR-0023). A job, not a
+	// command: it starts here and runs for the life of the process.
+	refreshEvery, err := priceRefreshInterval(os.Getenv("PSMITH_PRICE_REFRESH_INTERVAL"))
+	if err != nil {
+		return err
+	}
+	go modelProvidersSvc.NewPriceRefresher(pool, refreshEvery).Run(ctx)
 	profilesSvc := profiles.NewService(queries, pool, cipher).WithBus(eventBus)
 	eventsSvc := events.NewService(eventBus)
 
@@ -392,24 +388,29 @@ func run() error {
 		Handler: h2c.NewHandler(mux, &http2.Server{}),
 	}
 
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	if listening != nil {
+		listening(ln.Addr())
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("psmithd listening", "addr", addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	select {
 	case err := <-errCh:
 		return err
-	case <-stop:
+	case <-stop.Done():
 		slog.Info("shutting down")
 	}
 
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(stop), 10*time.Second)
 	defer cancelShutdown()
 	// Drain the Langfuse buffer before exiting so the last few
 	// turns from a busy session don't get dropped on shutdown.
@@ -417,6 +418,34 @@ func run() error {
 	// host can't block server exit indefinitely.
 	langfuseEmitter.Stop(shutdownCtx)
 	return srv.Shutdown(shutdownCtx)
+}
+
+// poolConfig parses the DSN and sizes the pool.
+//
+// Pool sizing is explicit rather than pgx's default (4, or NumCPU when
+// higher). Every active stream holds a connection through each flush, and
+// the send path issues a dozen short queries before the upstream call, so
+// the pool saturates long before the database does. Concurrent streams,
+// not cores, is the dimension that matters.
+//
+// The DSN wins if it already carries pool_max_conns, so an operator
+// tuning through the connection string is not silently overridden.
+func poolConfig(dsn string) (*pgxpool.Config, error) {
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse dsn: %w", err)
+	}
+	if !strings.Contains(dsn, "pool_max_conns") {
+		poolCfg.MaxConns = 25
+		if v := os.Getenv("PSMITH_DB_MAX_CONNS"); v != "" {
+			n, perr := strconv.ParseInt(v, 10, 32)
+			if perr != nil || n < 1 {
+				return nil, fmt.Errorf("PSMITH_DB_MAX_CONNS must be a positive integer, got %q", v)
+			}
+			poolCfg.MaxConns = int32(n)
+		}
+	}
+	return poolCfg, nil
 }
 
 func envOr(k, d string) string {
@@ -458,4 +487,23 @@ func loadCipher() (crypto.Cipher, error) {
 		)
 	}
 	return crypto.NewAESGCM(key)
+}
+
+// priceRefreshInterval reads PSMITH_PRICE_REFRESH_INTERVAL: a Go duration,
+// empty for the default, zero to turn the price refresher off.
+func priceRefreshInterval(v string) (time.Duration, error) {
+	if v == "" {
+		return modelproviders.DefaultPriceRefreshInterval, nil
+	}
+	if v == "0" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("PSMITH_PRICE_REFRESH_INTERVAL: %w", err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("PSMITH_PRICE_REFRESH_INTERVAL: %s is negative; use 0 to turn the refresh off", v)
+	}
+	return d, nil
 }

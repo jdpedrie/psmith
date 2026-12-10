@@ -27,6 +27,8 @@ public final class AppModel {
     public let mcpServers: MCPServersViewModel
     /// Synced per-user preferences (context warning threshold, …).
     public let preferences: PreferencesViewModel
+    /// The price-change notes the home screens show (ADR-0023).
+    public let priceChanges: ModelPriceChangesModel
 
     /// Tracks reachability of `serverURL`. Composer reads this to
     /// disable Send when the server is unreachable; banners read it
@@ -108,6 +110,7 @@ public final class AppModel {
         self.profiles = ProfilesViewModel(client: c)
         self.mcpServers = MCPServersViewModel(client: c)
         self.preferences = PreferencesViewModel(client: c)
+        self.priceChanges = ModelPriceChangesModel(repository: c.modelProviders)
         self.outboundQueue = OutboundQueue()
         self.connectivity = ConnectivityMonitor(
             host: host,
@@ -130,16 +133,14 @@ public final class AppModel {
     /// Two accounts (even on the same host) get distinct sqlite
     /// files so cache hits never cross identity boundaries.
     private static func makeAccountScopedCache(accountID: UUID) throws -> PsmithCache {
-        let support = try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
+        try PsmithCache(storeURL: try accountScopedCacheURL(accountID: accountID))
+    }
+
+    static func accountScopedCacheURL(accountID: UUID) throws -> URL {
+        let support = try PsmithStorage.supportRoot()
         let dir = support.appendingPathComponent("Psmith/Accounts/\(accountID.uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let storeURL = dir.appendingPathComponent("cache.sqlite", isDirectory: false)
-        return try PsmithCache(storeURL: storeURL)
+        return dir.appendingPathComponent("cache.sqlite", isDirectory: false)
     }
 
     /// Default factory: pulls the URL from `ServerURLStore` (which falls
@@ -195,6 +196,9 @@ public final class AppModel {
         client.events.onProviderChanged = { [weak self] _ in
             guard let self else { return }
             Task { await self.providers.load() }
+            // The price refresher reports a change as a provider event,
+            // so a note shows on an open app without waiting for a launch.
+            Task { await self.priceChanges.load() }
         }
         // Conversation mutations fan out two ways: the list-level
         // callback (debounced refresh, wired by the platform root)
@@ -320,6 +324,7 @@ public final class AppModel {
         }
         await providers.load()
         await preferences.load()
+        await priceChanges.load()
         await deviceTools.registerWithServer()
         await adoptActiveRunsFromServer()
     }

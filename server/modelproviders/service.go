@@ -921,6 +921,18 @@ func (s *Service) UpdateUserModel(ctx context.Context, req *connect.Request[psmi
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	// A price set by hand stays set: the stamp takes the row out of the
+	// price refresher's reach until "Refresh from catalog" clears it.
+	// Clients send the pricing block with every edit, so only a value
+	// that actually moved counts.
+	if req.Msg.Pricing != nil && !samePrices(existing, params) {
+		now := time.Now().UTC()
+		if err := s.queries.SetUserModelPricingEditedAt(ctx, store.SetUserModelPricingEditedAtParams{
+			UserModelProviderID: row.ID, ModelID: existing.ModelID, PricingEditedAt: &now,
+		}); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
 	if setCostWarning {
 		written, err = s.queries.SetUserModelCostWarning(ctx, store.SetUserModelCostWarningParams{
 			UserModelProviderID: row.ID,
@@ -989,6 +1001,11 @@ func (s *Service) RefreshUserModelMetadata(ctx context.Context, req *connect.Req
 	params.DefaultSettings = existing.DefaultSettings
 	written, err := s.queries.UpsertUserModel(ctx, params)
 	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := s.queries.SetUserModelPricingEditedAt(ctx, store.SetUserModelPricingEditedAtParams{
+		UserModelProviderID: row.ID, ModelID: existing.ModelID,
+	}); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	s.publishProviderEvent(ctx, row.UserID, row.ID, events.ProviderChangeUpdated)

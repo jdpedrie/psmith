@@ -117,6 +117,13 @@ service ModelProvidersService {
   rpc CompleteProviderSignIn(CompleteProviderSignInRequest) returns (CompleteProviderSignInResponse);
 
   rpc ListProviderCosts(ListProviderCostsRequest) returns (ListProviderCostsResponse);
+
+  // The price changes the server's price refresher made to the caller's
+  // enabled models and the caller hasn't dismissed, newest first. Clients
+  // show one note per change on their home screen.
+  rpc ListModelPriceChanges(ListModelPriceChangesRequest) returns (ListModelPriceChangesResponse);
+  // Dismisses one price-change note, on every device.
+  rpc DismissModelPriceChange(DismissModelPriceChangeRequest) returns (DismissModelPriceChangeResponse);
 }
 
 // --- Driver types & templates ---
@@ -472,3 +479,29 @@ message CompleteProviderSignInRequest {
 message CompleteProviderSignInResponse {
   UserModelProvider provider = 1;
 }
+
+// One change the price refresher made to an enabled model's prices.
+message ModelPriceChange {
+  string id = 1;
+  string user_model_provider_id = 2;
+  string model_id = 3;
+  string display_name = 4;
+  // The prices before the change, as the user last saw them, and after.
+  // Only the four flat prices are set; tiers are user-maintained and the
+  // refresher never touches them.
+  ModelPricing old_pricing = 5;
+  ModelPricing new_pricing = 6;
+  google.protobuf.Timestamp changed_at = 7;
+}
+
+message ListModelPriceChangesRequest {}
+
+message ListModelPriceChangesResponse {
+  repeated ModelPriceChange changes = 1;
+}
+
+message DismissModelPriceChangeRequest {
+  string id = 1;
+}
+
+message DismissModelPriceChangeResponse {}

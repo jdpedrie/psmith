@@ -451,6 +451,23 @@ public final class ModelProvidersRepository: Sendable {
         guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("list provider costs") }
         return (msg.providers.map(PsmithProviderCost.init(from:)), msg.grandTotalUsd)
     }
+
+    /// The price changes the server made to the caller's enabled models
+    /// that they haven't dismissed, newest first.
+    public func listModelPriceChanges() async throws -> [PsmithModelPriceChange] {
+        let resp = await client.listModelPriceChanges(request: .init(), headers: [:])
+        guard let msg = resp.message else { throw resp.error.map(PsmithError.from) ?? .missingPayload("list model price changes") }
+        return msg.changes.map(PsmithModelPriceChange.init(from:))
+    }
+
+    /// Dismisses one note, on every device. Throws when it isn't the
+    /// caller's or is already gone.
+    public func dismissModelPriceChange(id: String) async throws {
+        var req = Psmith_V1_DismissModelPriceChangeRequest()
+        req.id = id
+        let resp = await client.dismissModelPriceChange(request: req, headers: [:])
+        if resp.message == nil { throw resp.error.map(PsmithError.from) ?? .missingPayload("dismiss model price change") }
+    }
 }
 
 /// One row in the per-provider cost rollup. `eventCount` doubles as a

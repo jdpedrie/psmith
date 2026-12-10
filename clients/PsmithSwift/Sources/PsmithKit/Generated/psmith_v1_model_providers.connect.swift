@@ -138,6 +138,16 @@ public protocol Psmith_V1_ModelProvidersServiceClientInterface: Sendable {
 
     @available(iOS 13, *)
     func `listProviderCosts`(request: Psmith_V1_ListProviderCostsRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_ListProviderCostsResponse>
+
+    /// The price changes the server's price refresher made to the caller's
+    /// enabled models and the caller hasn't dismissed, newest first. Clients
+    /// show one note per change on their home screen.
+    @available(iOS 13, *)
+    func `listModelPriceChanges`(request: Psmith_V1_ListModelPriceChangesRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_ListModelPriceChangesResponse>
+
+    /// Dismisses one price-change note, on every device.
+    @available(iOS 13, *)
+    func `dismissModelPriceChange`(request: Psmith_V1_DismissModelPriceChangeRequest, headers: Connect.Headers) async -> ResponseMessage<Psmith_V1_DismissModelPriceChangeResponse>
 }
 
 /// Concrete implementation of `Psmith_V1_ModelProvidersServiceClientInterface`.
@@ -268,6 +278,16 @@ public final class Psmith_V1_ModelProvidersServiceClient: Psmith_V1_ModelProvide
         return await self.client.unary(path: "/psmith.v1.ModelProvidersService/ListProviderCosts", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
+    @available(iOS 13, *)
+    public func `listModelPriceChanges`(request: Psmith_V1_ListModelPriceChangesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_ListModelPriceChangesResponse> {
+        return await self.client.unary(path: "/psmith.v1.ModelProvidersService/ListModelPriceChanges", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `dismissModelPriceChange`(request: Psmith_V1_DismissModelPriceChangeRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Psmith_V1_DismissModelPriceChangeResponse> {
+        return await self.client.unary(path: "/psmith.v1.ModelProvidersService/DismissModelPriceChange", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
     public enum Metadata {
         public enum Methods {
             public static let listProviderTypes = Connect.MethodSpec(name: "ListProviderTypes", service: "psmith.v1.ModelProvidersService", type: .unary)
@@ -294,6 +314,8 @@ public final class Psmith_V1_ModelProvidersServiceClient: Psmith_V1_ModelProvide
             public static let startProviderSignIn = Connect.MethodSpec(name: "StartProviderSignIn", service: "psmith.v1.ModelProvidersService", type: .unary)
             public static let completeProviderSignIn = Connect.MethodSpec(name: "CompleteProviderSignIn", service: "psmith.v1.ModelProvidersService", type: .unary)
             public static let listProviderCosts = Connect.MethodSpec(name: "ListProviderCosts", service: "psmith.v1.ModelProvidersService", type: .unary)
+            public static let listModelPriceChanges = Connect.MethodSpec(name: "ListModelPriceChanges", service: "psmith.v1.ModelProvidersService", type: .unary)
+            public static let dismissModelPriceChange = Connect.MethodSpec(name: "DismissModelPriceChange", service: "psmith.v1.ModelProvidersService", type: .unary)
         }
     }
 }

@@ -130,6 +130,7 @@ type Message struct {
 	Persona               *string
 	PersonaIndex          *int32
 	HarnessHandle         *string
+	BlocksStrippedAge     *int32
 }
 
 type MessageAttachment struct {
@@ -138,6 +139,24 @@ type MessageAttachment struct {
 	FileID    uuid.UUID
 	Kind      string
 	RoleHint  string
+}
+
+type ModelPriceChange struct {
+	ID                      uuid.UUID
+	UserID                  uuid.UUID
+	UserModelProviderID     uuid.UUID
+	ModelID                 string
+	DisplayName             string
+	OldInputPerMillion      *float64
+	OldOutputPerMillion     *float64
+	OldCacheReadPerMillion  *float64
+	OldCacheWritePerMillion *float64
+	NewInputPerMillion      *float64
+	NewOutputPerMillion     *float64
+	NewCacheReadPerMillion  *float64
+	NewCacheWritePerMillion *float64
+	ChangedAt               time.Time
+	DismissedAt             *time.Time
 }
 
 type PluginConversationState struct {
@@ -317,6 +336,7 @@ type UserModel struct {
 	PricingTiers          []byte
 	Enabled               bool
 	CostWarningUsd        *float64
+	PricingEditedAt       *time.Time
 }
 
 type UserModelProvider struct {

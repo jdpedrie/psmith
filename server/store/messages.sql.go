@@ -225,7 +225,7 @@ INSERT INTO messages (
     $30,
     $31
 )
-RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle
+RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age
 `
 
 type CreateAssistantMessageWithUsageParams struct {
@@ -345,6 +345,7 @@ func (q *Queries) CreateAssistantMessageWithUsage(ctx context.Context, arg Creat
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
@@ -359,7 +360,7 @@ INSERT INTO messages (
     $6, $7, $8, $9,
     $10, $11, $12, $13
 )
-RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle
+RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age
 `
 
 type CreateMessageParams struct {
@@ -435,6 +436,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
@@ -445,7 +447,7 @@ INSERT INTO messages (
 ) VALUES (
     $1, $2, $3, 'assistant', $4, TRUE
 )
-RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle
+RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age
 `
 
 type CreateWelcomeMessageParams struct {
@@ -507,6 +509,7 @@ func (q *Queries) CreateWelcomeMessage(ctx context.Context, arg CreateWelcomeMes
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
@@ -523,7 +526,7 @@ func (q *Queries) DeleteMessageByID(ctx context.Context, id uuid.UUID) error {
 }
 
 const getCompressionSummaryInContext = `-- name: GetCompressionSummaryInContext :one
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages
 WHERE context_id = $1 AND role = 'compression_summary'
 ORDER BY created_at DESC
 LIMIT 1
@@ -575,12 +578,13 @@ func (q *Queries) GetCompressionSummaryInContext(ctx context.Context, contextID 
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
 
 const getContextLeafMessage = `-- name: GetContextLeafMessage :one
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages m
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages m
 WHERE m.context_id = $1
   AND NOT EXISTS (
     SELECT 1 FROM messages c
@@ -642,12 +646,13 @@ func (q *Queries) GetContextLeafMessage(ctx context.Context, contextID uuid.UUID
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
 
 const getContextRoleMessageInContext = `-- name: GetContextRoleMessageInContext :one
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages
 WHERE context_id = $1 AND role = 'context'
 ORDER BY created_at
 LIMIT 1
@@ -698,12 +703,13 @@ func (q *Queries) GetContextRoleMessageInContext(ctx context.Context, contextID 
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
 
 const getLatestAssistantMessage = `-- name: GetLatestAssistantMessage :one
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages
 WHERE context_id = $1 AND role = 'assistant'
 ORDER BY created_at DESC, id DESC
 LIMIT 1
@@ -754,6 +760,7 @@ func (q *Queries) GetLatestAssistantMessage(ctx context.Context, contextID uuid.
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
@@ -777,7 +784,7 @@ func (q *Queries) GetLatestMessageID(ctx context.Context, contextID uuid.UUID) (
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages WHERE id = $1
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages WHERE id = $1
 `
 
 func (q *Queries) GetMessageByID(ctx context.Context, id uuid.UUID) (Message, error) {
@@ -823,6 +830,7 @@ func (q *Queries) GetMessageByID(ctx context.Context, id uuid.UUID) (Message, er
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }
@@ -891,11 +899,11 @@ func (q *Queries) ListContextLeafIDs(ctx context.Context, contextID uuid.UUID) (
 
 const listMessageAncestorChain = `-- name: ListMessageAncestorChain :many
 WITH RECURSIVE chain AS (
-    SELECT messages.id, messages.context_id, messages.parent_id, messages.role, messages.content, messages.raw_content, messages.thinking, messages.thinking_provider_type, messages.thinking_rendered_text, messages.provider_id, messages.model_id, messages.created_at, messages.input_tokens, messages.output_tokens, messages.cache_read_tokens, messages.cache_write_tokens, messages.reasoning_tokens, messages.provider_usage_raw, messages.input_cost_usd, messages.output_cost_usd, messages.cache_read_cost_usd, messages.cache_write_cost_usd, messages.total_cost_usd, messages.edited_at, messages.error_payload, messages.thinking_duration_ms, messages.explicit_cache_attached, messages.tool_calls, messages.finish_reason, messages.tool_cost_usd, messages.is_welcome, messages.embedding, messages.embedding_model, messages.embedding_at, messages.message_headers, messages.message_trailers, messages.persona, messages.persona_index, messages.harness_handle, 0 AS depth
+    SELECT messages.id, messages.context_id, messages.parent_id, messages.role, messages.content, messages.raw_content, messages.thinking, messages.thinking_provider_type, messages.thinking_rendered_text, messages.provider_id, messages.model_id, messages.created_at, messages.input_tokens, messages.output_tokens, messages.cache_read_tokens, messages.cache_write_tokens, messages.reasoning_tokens, messages.provider_usage_raw, messages.input_cost_usd, messages.output_cost_usd, messages.cache_read_cost_usd, messages.cache_write_cost_usd, messages.total_cost_usd, messages.edited_at, messages.error_payload, messages.thinking_duration_ms, messages.explicit_cache_attached, messages.tool_calls, messages.finish_reason, messages.tool_cost_usd, messages.is_welcome, messages.embedding, messages.embedding_model, messages.embedding_at, messages.message_headers, messages.message_trailers, messages.persona, messages.persona_index, messages.harness_handle, messages.blocks_stripped_age, 0 AS depth
     FROM messages
     WHERE messages.id = $1
     UNION ALL
-    SELECT m.id, m.context_id, m.parent_id, m.role, m.content, m.raw_content, m.thinking, m.thinking_provider_type, m.thinking_rendered_text, m.provider_id, m.model_id, m.created_at, m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens, m.reasoning_tokens, m.provider_usage_raw, m.input_cost_usd, m.output_cost_usd, m.cache_read_cost_usd, m.cache_write_cost_usd, m.total_cost_usd, m.edited_at, m.error_payload, m.thinking_duration_ms, m.explicit_cache_attached, m.tool_calls, m.finish_reason, m.tool_cost_usd, m.is_welcome, m.embedding, m.embedding_model, m.embedding_at, m.message_headers, m.message_trailers, m.persona, m.persona_index, m.harness_handle, c.depth + 1
+    SELECT m.id, m.context_id, m.parent_id, m.role, m.content, m.raw_content, m.thinking, m.thinking_provider_type, m.thinking_rendered_text, m.provider_id, m.model_id, m.created_at, m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens, m.reasoning_tokens, m.provider_usage_raw, m.input_cost_usd, m.output_cost_usd, m.cache_read_cost_usd, m.cache_write_cost_usd, m.total_cost_usd, m.edited_at, m.error_payload, m.thinking_duration_ms, m.explicit_cache_attached, m.tool_calls, m.finish_reason, m.tool_cost_usd, m.is_welcome, m.embedding, m.embedding_model, m.embedding_at, m.message_headers, m.message_trailers, m.persona, m.persona_index, m.harness_handle, m.blocks_stripped_age, c.depth + 1
     FROM messages m
     INNER JOIN chain c ON m.id = c.parent_id
 )
@@ -1101,7 +1109,7 @@ WITH RECURSIVE chain AS (
     FROM messages p
     JOIN chain ON chain.parent_id = p.id
 )
-SELECT messages.id, messages.context_id, messages.parent_id, messages.role, messages.content, messages.raw_content, messages.thinking, messages.thinking_provider_type, messages.thinking_rendered_text, messages.provider_id, messages.model_id, messages.created_at, messages.input_tokens, messages.output_tokens, messages.cache_read_tokens, messages.cache_write_tokens, messages.reasoning_tokens, messages.provider_usage_raw, messages.input_cost_usd, messages.output_cost_usd, messages.cache_read_cost_usd, messages.cache_write_cost_usd, messages.total_cost_usd, messages.edited_at, messages.error_payload, messages.thinking_duration_ms, messages.explicit_cache_attached, messages.tool_calls, messages.finish_reason, messages.tool_cost_usd, messages.is_welcome, messages.embedding, messages.embedding_model, messages.embedding_at, messages.message_headers, messages.message_trailers, messages.persona, messages.persona_index, messages.harness_handle
+SELECT messages.id, messages.context_id, messages.parent_id, messages.role, messages.content, messages.raw_content, messages.thinking, messages.thinking_provider_type, messages.thinking_rendered_text, messages.provider_id, messages.model_id, messages.created_at, messages.input_tokens, messages.output_tokens, messages.cache_read_tokens, messages.cache_write_tokens, messages.reasoning_tokens, messages.provider_usage_raw, messages.input_cost_usd, messages.output_cost_usd, messages.cache_read_cost_usd, messages.cache_write_cost_usd, messages.total_cost_usd, messages.edited_at, messages.error_payload, messages.thinking_duration_ms, messages.explicit_cache_attached, messages.tool_calls, messages.finish_reason, messages.tool_cost_usd, messages.is_welcome, messages.embedding, messages.embedding_model, messages.embedding_at, messages.message_headers, messages.message_trailers, messages.persona, messages.persona_index, messages.harness_handle, messages.blocks_stripped_age
 FROM messages
 JOIN chain ON chain.id = messages.id
 ORDER BY chain.depth DESC
@@ -1165,6 +1173,7 @@ func (q *Queries) ListMessageChainForHistory(ctx context.Context, id uuid.UUID) 
 			&i.Message.Persona,
 			&i.Message.PersonaIndex,
 			&i.Message.HarnessHandle,
+			&i.Message.BlocksStrippedAge,
 		); err != nil {
 			return nil, err
 		}
@@ -1234,7 +1243,7 @@ func (q *Queries) ListMessageTreeStructure(ctx context.Context, arg ListMessageT
 }
 
 const listMessagesByContext = `-- name: ListMessagesByContext :many
-SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle FROM messages
+SELECT id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age FROM messages
 WHERE context_id = $1
 ORDER BY created_at, id
 LIMIT NULLIF($2::INT, 0)
@@ -1294,6 +1303,7 @@ func (q *Queries) ListMessagesByContext(ctx context.Context, arg ListMessagesByC
 			&i.Persona,
 			&i.PersonaIndex,
 			&i.HarnessHandle,
+			&i.BlocksStrippedAge,
 		); err != nil {
 			return nil, err
 		}
@@ -1587,7 +1597,7 @@ func (q *Queries) SetMessageEmbedding(ctx context.Context, arg SetMessageEmbeddi
 }
 
 const setMessagePersonaForTest = `-- name: SetMessagePersonaForTest :one
-UPDATE messages SET persona = $2, persona_index = $3 WHERE id = $1 RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle
+UPDATE messages SET persona = $2, persona_index = $3 WHERE id = $1 RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age
 `
 
 type SetMessagePersonaForTestParams struct {
@@ -1641,8 +1651,28 @@ func (q *Queries) SetMessagePersonaForTest(ctx context.Context, arg SetMessagePe
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
+}
+
+const setMessagesBlocksStrippedAge = `-- name: SetMessagesBlocksStrippedAge :exec
+UPDATE messages m
+SET blocks_stripped_age = v.age
+FROM (SELECT unnest($1::uuid[]) AS id, unnest($2::int[]) AS age) v
+WHERE m.id = v.id
+`
+
+type SetMessagesBlocksStrippedAgeParams struct {
+	Ids  []uuid.UUID
+	Ages []int32
+}
+
+// Records a strip decision for several messages at once: ids[i] gets
+// ages[i]. See docs/design/expiring-blocks.md.
+func (q *Queries) SetMessagesBlocksStrippedAge(ctx context.Context, arg SetMessagesBlocksStrippedAgeParams) error {
+	_, err := q.db.Exec(ctx, setMessagesBlocksStrippedAge, arg.Ids, arg.Ages)
+	return err
 }
 
 const updateMessageContentRole = `-- name: UpdateMessageContentRole :one
@@ -1651,7 +1681,7 @@ SET content   = $2,
     role      = COALESCE($3, role),
     edited_at = NOW()
 WHERE id = $1
-RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle
+RETURNING id, context_id, parent_id, role, content, raw_content, thinking, thinking_provider_type, thinking_rendered_text, provider_id, model_id, created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, provider_usage_raw, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, edited_at, error_payload, thinking_duration_ms, explicit_cache_attached, tool_calls, finish_reason, tool_cost_usd, is_welcome, embedding, embedding_model, embedding_at, message_headers, message_trailers, persona, persona_index, harness_handle, blocks_stripped_age
 `
 
 type UpdateMessageContentRoleParams struct {
@@ -1707,6 +1737,7 @@ func (q *Queries) UpdateMessageContentRole(ctx context.Context, arg UpdateMessag
 		&i.Persona,
 		&i.PersonaIndex,
 		&i.HarnessHandle,
+		&i.BlocksStrippedAge,
 	)
 	return i, err
 }

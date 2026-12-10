@@ -36,6 +36,18 @@ Turning a model off depends on where its row came from. A catalog or driver row 
 
 Separately, `ConstraintsFor(providerType, modelID)` returns hard constraints a model imposes on call settings, resolved by exact match, then model-id prefix, then provider-type default. The shipped case: OpenAI's gpt-5 and o-series models lock temperature at 1.0 and reject an explicit `temperature` or `top_p`. The catalog encodes that as a locked-at constraint, the OpenAI driver omits the sampling parameters for those models, and the client renders the setting as locked rather than as an editable slider. This is why a model can show a fixed setting that the four-layer resolution cannot override.
 
+## The price refresher
+
+An enabled model's row is a snapshot, and cost is computed from the row. A provider that changes a price makes every cost figure after it wrong until someone presses "Refresh from catalog". The price refresher closes that gap ([ADR-0023](../architecture/decisions/ADR-0023-enabled-models-prices-follow-the-catalog.md)). It is a job inside `psmithd` (`server/modelproviders/pricerefresh.go`), started at boot, running every 12 hours with a tenth of jitter. `PSMITH_PRICE_REFRESH_INTERVAL` changes the interval and `0` turns it off.
+
+Each run lists every enabled row whose source is `catalog` and whose prices haven't been set by hand, looks each up in the catalog, and compares the four flat prices (input, output, cache read, cache write). Where they differ it writes the catalog's prices and records the change, in one transaction, then publishes a provider event so open clients reload. It leaves alone: a `manual` or `driver` row, a disabled row, a row the user priced by hand, a model the catalog doesn't list, and a model the catalog lists without a price. Pricing tiers are user-maintained and it never touches them.
+
+"Set by hand" is `user_models.pricing_edited_at`. `UpdateUserModel` stamps it when an edit moves one of the four prices (clients send the pricing block with every edit, so an edit that leaves them where they were doesn't count). `RefreshUserModelMetadata` clears it. `metadata_source` can't carry this: it stays `catalog` after an edit.
+
+A change is a row in `model_price_changes`: the user, the model, the prices before and after. There is at most one undismissed row per model. A further change before the first is dismissed moves that row's new prices and keeps its old ones, so the note still reads from what the user last saw; a price that returns there removes the row. `ListModelPriceChanges` returns a user's open rows and `DismissModelPriceChange` closes one. The clients show each as a note on the home screen.
+
+A catalog that can't answer fails the run, which is logged and tried again at the next interval. The last run's time, counts and error are kept in `server_settings` under `price_refresh_last_run`. The catalog itself serves a stale snapshot when models.dev is down, so the common outage changes nothing and fails nothing.
+
 ## Stateless versus stateful
 
 The interface splits on who owns history.
@@ -111,6 +123,8 @@ Both drivers pin their sandbox to read-only and their approval policy to never. 
 ## The send request and chunks
 
 `SendRequest` carries the model id, the wire messages, the resolved call settings, the conversation id (threaded through so a driver can use it as a provider-specific cache key like OpenAI's `prompt_cache_key`), and the tool definitions. The messages are already wire-shaped: role rewriting and cross-provider thinking injection happened in the history builder before the driver sees them. A driver translates the tool definitions into its native shape, or silently drops them if it does not support tools.
+
+It also carries `ModelMaxOutputTokens`, the model's own output ceiling from the enabled model's row (0 when the row has none). It is not a setting and no layer of the settings chain touches it. Anthropic's API demands `max_tokens` on every request, so its driver uses the setting when there is one, then this ceiling, and only then a fixed 4,096. Until 2026-12-10 an Anthropic conversation with no Max output tokens set stopped every reply at 4,096 tokens, which cut long answers short and cut tool calls with long arguments off mid-JSON. On the legacy thinking shape the budget still rides on top of the allowance, but the sum is held to the ceiling. The other drivers send no limit when none is set and take the provider's default.
 
 `Send` returns a channel of chunks. The chunk vocabulary (text, thinking, tool-use, usage, error, done, and the rest) is shared across all drivers and documented in [streaming.md](streaming.md). Each driver's job is to parse its backend's stream into that common vocabulary so the supervisor and the client never see a provider-specific shape.
 

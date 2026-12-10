@@ -34,3 +34,18 @@ func (q *Queries) InsertServerSettingIfAbsent(ctx context.Context, arg InsertSer
 	_, err := q.db.Exec(ctx, insertServerSettingIfAbsent, arg.Key, arg.Value)
 	return err
 }
+
+const upsertServerSetting = `-- name: UpsertServerSetting :exec
+INSERT INTO server_settings (key, value) VALUES ($1, $2)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+`
+
+type UpsertServerSettingParams struct {
+	Key   string
+	Value string
+}
+
+func (q *Queries) UpsertServerSetting(ctx context.Context, arg UpsertServerSettingParams) error {
+	_, err := q.db.Exec(ctx, upsertServerSetting, arg.Key, arg.Value)
+	return err
+}

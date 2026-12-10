@@ -19,6 +19,7 @@ Per-user settings (provider credentials, embedder config, Langfuse keys, plugin 
 | `PSMITH_ATTACHMENT_CACHE_MB` | `256` | In-process cache of attachment bytes, in MB. History assembly re-reads every attachment in a conversation on every send; blobs are content-addressed so entries cannot go stale. `0` disables it. |
 | `PSMITH_DB_MAX_CONNS` | `25` | Postgres pool size. Every active stream holds a connection through each flush, so concurrent streams rather than cores is the dimension that matters. Ignored when the DSN already carries `pool_max_conns`. |
 | `PSMITH_PUBLIC_BASE_URL` | empty | no | Base URL prepended to the signed `/files/{id}` URLs the server hands back. Empty means the client prepends its own base. |
+| `PSMITH_PRICE_REFRESH_INTERVAL` | `12h` | no | How often the price refresher compares enabled models' prices with the catalog ([providers](../design/providers.md#the-price-refresher)). A Go duration. `0` turns it off. The server exits on a value that isn't a duration or is negative. |
 | `PSMITH_EMBEDDER` | none | no | Name of a server-wide fallback embedder used when a user has no embedder config. Only `openai` is registered (an OpenAI-compatible driver that also covers Ollama-style endpoints). |
 | `PSMITH_EMBEDDER_CONFIG` | none | no | JSON config for the fallback embedder named by `PSMITH_EMBEDDER`. Read only when that is set. |
 | `PSMITH_DEBUG_GEMINI_REQUEST` | none | no | Any non-empty value dumps the outgoing Gemini request for debugging. |

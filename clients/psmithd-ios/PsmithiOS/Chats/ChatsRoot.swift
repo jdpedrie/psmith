@@ -58,6 +58,7 @@ struct ChatsRoot: View {
         .environment(\.ikPopToRoot) { path.removeAll() }
         .onChange(of: navigator.pendingConversationSelection) { _, id in consumePending(id) }
         .task { consumePending(navigator.pendingConversationSelection) }
+        .task { await app.priceChanges.load() }
         .onChange(of: searchText) { _, q in applySearch(q) }
         .onChange(of: filter) { _, f in
             if f == .archived { Task { await convos.loadArchived() } }
@@ -318,6 +319,12 @@ struct ChatsListScreen: View {
                 if offline {
                     IKStatusBanner(text: "Server unreachable. Messages queue and send when it's back.")
                         .ikListRow(top: 2, bottom: 0, leading: 16, trailing: 16)
+                }
+                ForEach(app.priceChanges.changes) { change in
+                    PriceChangeNote(change: change) {
+                        Task { await app.priceChanges.dismiss(change) }
+                    }
+                    .ikListRow(top: 6, bottom: 0, leading: 16, trailing: 16)
                 }
                 ForEach(sections) { section in
                     Section {
@@ -1000,5 +1007,40 @@ struct ChatsEmptyState: View {
         // The board sets the icon 153pt under the large title.
         .padding(.top, 153)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A price change the server made to one of the user's models (ADR-0023):
+/// the model, each price that moved, and a way to dismiss it. Built to the
+/// board accepted 2026-12-10, in the outlined style of `NoticeBanner`.
+struct PriceChangeNote: View {
+    let change: PsmithModelPriceChange
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "tag").font(.system(size: 14, weight: .medium)).foregroundStyle(IK.orange)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(IK.text)
+                ForEach(change.lines, id: \.self) { line in
+                    Text(line).font(.system(size: 13)).foregroundStyle(IK.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(IK.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss price change for \(change.displayName)")
+        }
+        .padding(.leading, 12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(IK.wash(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(IK.orange.opacity(0.33), lineWidth: 1))
     }
 }

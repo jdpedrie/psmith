@@ -171,6 +171,8 @@ Testing and cost:
 | `TestUserModel` | Send a tiny test prompt; returns ok, latency, token counts, sample text; optional settings override for constraint discovery. |
 | `ProbeUserModel` | Exercise the model to find out what it actually supports, and fold the answer into its stored capabilities. Bills a few tokens per capability. `apply` defaults to false (dry run). Additive only: a probe switches capabilities on and never off, reporting contradictions for the user to act on. See [design/providers.md](../design/providers.md#model-capability-probing). |
 | `ListProviderCosts` | Per-provider cost rollup from the ledger; optional since/until window; returns per-provider totals and a grand total. See [titles-cost-observability.md](../design/titles-cost-observability.md). |
+| `ListModelPriceChanges` | The caller's undismissed price changes, newest first: the model, its four prices before and after, when. Written by the server's price refresher. |
+| `DismissModelPriceChange` | Dismisses one of the caller's price-change notes, on every device. `NotFound` for another user's or one already dismissed. |
 | `RefreshModelCatalog` / `GetCatalogStatus` | Refresh the in-memory model-metadata catalog from models.dev / report its status (provider and model counts, last refresh). The catalog is the lazy in-memory `LiveCatalog`, not database tables; refresh re-fetches, status reports the in-memory snapshot. |
 
 An enabled `UserModel` carries a pricing snapshot, capabilities, modalities, a metadata source (catalog / driver / manual), and optional `ModelConstraints` (a temperature range or locked value, plus a list of unsupported settings paths). The constraints are how a client knows to render a locked or hidden setting. See [providers.md](../design/providers.md).

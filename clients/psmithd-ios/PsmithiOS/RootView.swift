@@ -186,6 +186,8 @@ private struct AppShell: View {
                 // A preference changed on another device while this one was
                 // in the background; there's no push for it.
                 Task { await app.preferences.load() }
+                // "At next app open" includes coming back to it.
+                Task { await app.priceChanges.load() }
             }
         }
         .onChange(of: convos?.isLoading) { _, loading in

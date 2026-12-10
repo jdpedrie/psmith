@@ -114,6 +114,7 @@ type Querier interface {
 	// The cascade=true path. With ON DELETE CASCADE on parent_id (migration 00006),
 	// this single DELETE removes the descendant subtree too.
 	DeleteMessageByID(ctx context.Context, id uuid.UUID) error
+	DeleteModelPriceChange(ctx context.Context, id uuid.UUID) error
 	// Explicit teardown. Conversation deletion already cascades; this exists
 	// for a plugin that wants to abandon a campaign without deleting the chat.
 	DeletePluginStateForConversation(ctx context.Context, arg DeletePluginStateForConversationParams) error
@@ -132,6 +133,7 @@ type Querier interface {
 	DeleteUserModelProvider(ctx context.Context, id uuid.UUID) error
 	DeleteUserPluginSettings(ctx context.Context, arg DeleteUserPluginSettingsParams) error
 	DeleteUserTTSConfig(ctx context.Context, userID uuid.UUID) error
+	DismissModelPriceChange(ctx context.Context, arg DismissModelPriceChangeParams) (int64, error)
 	// Sets a terminal status, ended_at, optional result_message_id /
 	// result_context_id (compression sets the latter) / error_payload.
 	FinalizeStreamRun(ctx context.Context, arg FinalizeStreamRunParams) (StreamRun, error)
@@ -192,6 +194,7 @@ type Querier interface {
 	// parent chain does not either — compaction seeds the new context with a
 	// fresh root. Carrying a campaign through compaction is an explicit copy.
 	GetNearestPluginState(ctx context.Context, arg GetNearestPluginStateParams) (PluginState, error)
+	GetOpenModelPriceChange(ctx context.Context, arg GetOpenModelPriceChangeParams) (ModelPriceChange, error)
 	GetPluginConversationState(ctx context.Context, arg GetPluginConversationStateParams) (PluginConversationState, error)
 	// Exact lookup for one message's snapshot.
 	GetPluginState(ctx context.Context, arg GetPluginStateParams) (PluginState, error)
@@ -263,6 +266,7 @@ type Querier interface {
 	// conversations service from the broker's completion hook,
 	// right after the matching POST /respond returns.
 	InsertDeviceToolCall(ctx context.Context, arg InsertDeviceToolCallParams) (DeviceToolCall, error)
+	InsertModelPriceChange(ctx context.Context, arg InsertModelPriceChangeParams) (ModelPriceChange, error)
 	// $4 is config_encrypted (nullable BYTEA); the legacy plaintext
 	// config column is left NULL on every new row. The service layer's
 	// read path decrypts config_encrypted and falls back to the plaintext
@@ -388,6 +392,7 @@ type Querier interface {
 	// re-embedding under the new model. Like ListUnembeddedMessages but
 	// the predicate is "wrong model" rather than "no embedding."
 	ListMessagesEmbeddedUnderDifferentModel(ctx context.Context, arg ListMessagesEmbeddedUnderDifferentModelParams) ([]ListMessagesEmbeddedUnderDifferentModelRow, error)
+	ListOpenModelPriceChanges(ctx context.Context, userID uuid.UUID) ([]ModelPriceChange, error)
 	// The pinned block served ahead of page one. Same filters as the paged
 	// queries; never paged itself (pins are few; LIMIT 100 is a guardrail,
 	// matching MaxListPageSize). Every pinned row is active by invariant,
@@ -416,6 +421,10 @@ type Querier interface {
 	// still surfaced (LEFT JOIN with the window predicate in the JOIN ON,
 	// not the WHERE — putting it in WHERE would silently drop them).
 	ListProviderCostTotals(ctx context.Context, arg ListProviderCostTotalsParams) ([]ListProviderCostTotalsRow, error)
+	// Every enabled model whose prices came from the catalog and haven't been
+	// set by hand since, across all users, with what the refresher needs to
+	// find it in the catalog. The provider's config stays encrypted here.
+	ListRefreshableUserModels(ctx context.Context) ([]ListRefreshableUserModelsRow, error)
 	// Returns persisted chunks for a run, in sequence order, starting at the given
 	// sequence cursor. Used to replay missed chunks for late subscribers.
 	//
@@ -475,6 +484,9 @@ type Querier interface {
 	// transactions each clear the old default, then each mark their own, and
 	// the second trips profiles_one_default_per_user: under READ COMMITTED
 	// the second clear never sees the row the first one marked.
+	//
+	// ORDER BY fixes the order the row locks are taken in. Without it two
+	// callers can lock the same rows in different orders and deadlock.
 	LockProfilesForDefault(ctx context.Context, userID uuid.UUID) error
 	MarkDefaultProfile(ctx context.Context, id uuid.UUID) error
 	// Called once on server boot. The upstream sockets died with the process and
@@ -563,6 +575,9 @@ type Querier interface {
 	// Test-only: stamps speaker attribution on an existing row. Production writes
 	// these columns at materialization via CreateAssistantMessageWithUsage.
 	SetMessagePersonaForTest(ctx context.Context, arg SetMessagePersonaForTestParams) (Message, error)
+	// Records a strip decision for several messages at once: ids[i] gets
+	// ages[i]. See docs/design/expiring-blocks.md.
+	SetMessagesBlocksStrippedAge(ctx context.Context, arg SetMessagesBlocksStrippedAgeParams) error
 	// Records the per-message hashes of the rendered wire-prefix for a run plus
 	// the diagnostics computed against the previous turn (NULL on the first
 	// turn for a context — no comparison possible).
@@ -575,6 +590,8 @@ type Querier interface {
 	// this is the only way a row's enabled flag changes.
 	SetUserModelEnabled(ctx context.Context, arg SetUserModelEnabledParams) (UserModel, error)
 	SetUserModelFavorite(ctx context.Context, arg SetUserModelFavoriteParams) error
+	// NULL clears the stamp.
+	SetUserModelPricingEditedAt(ctx context.Context, arg SetUserModelPricingEditedAtParams) error
 	// Stamps an edit or delete of a message in the context. The cost
 	// forecast reads it to tell that the provider's cached prefix no longer
 	// matches the history.
@@ -610,6 +627,9 @@ type Querier interface {
 	// sqlc.narg lets the role param be nullable (sqlc otherwise infers
 	// non-nullable from the column type).
 	UpdateMessageContentRole(ctx context.Context, arg UpdateMessageContentRoleParams) (Message, error)
+	// A further change to a model whose note is still up: the new prices move,
+	// the old ones stay where the user last saw them.
+	UpdateOpenModelPriceChange(ctx context.Context, arg UpdateOpenModelPriceChangeParams) error
 	UpdateProfileCompressionGuide(ctx context.Context, arg UpdateProfileCompressionGuideParams) error
 	UpdateProfileCompressionMode(ctx context.Context, arg UpdateProfileCompressionModeParams) error
 	UpdateProfileCompressionModelID(ctx context.Context, arg UpdateProfileCompressionModelIDParams) error
@@ -646,6 +666,9 @@ type Querier interface {
 	// changes notice the update — the row's metadata identity hasn't changed,
 	// but its effective behavior has.
 	UpdateUserModelDefaultSettings(ctx context.Context, arg UpdateUserModelDefaultSettingsParams) error
+	// The four prices and nothing else. Skips a row the user has priced by hand
+	// since it was listed.
+	UpdateUserModelPricing(ctx context.Context, arg UpdateUserModelPricingParams) error
 	// Replaces (not merges) the provider-level default_settings blob. NULL clears
 	// it, returning the row to "no provider-level defaults; resolve from above
 	// only." Replace semantics keep the call site simple — the resolver does the
@@ -672,6 +695,7 @@ type Querier interface {
 	// Idempotent on (provider, sha256). Two concurrent sends can upload the same
 	// blob; the loser's row wins harmlessly, since either id is valid upstream.
 	UpsertProviderFile(ctx context.Context, arg UpsertProviderFileParams) (ProviderFile, error)
+	UpsertServerSetting(ctx context.Context, arg UpsertServerSettingParams) error
 	// Single-row upsert keyed by user_id. Conflict resolves by replacing
 	// every field (no merge semantics) — the UI sends the whole row each
 	// time and "clear my api_key" must work via an empty bytea.

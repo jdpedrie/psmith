@@ -105,6 +105,12 @@ const (
 	// ModelProvidersServiceListProviderCostsProcedure is the fully-qualified name of the
 	// ModelProvidersService's ListProviderCosts RPC.
 	ModelProvidersServiceListProviderCostsProcedure = "/psmith.v1.ModelProvidersService/ListProviderCosts"
+	// ModelProvidersServiceListModelPriceChangesProcedure is the fully-qualified name of the
+	// ModelProvidersService's ListModelPriceChanges RPC.
+	ModelProvidersServiceListModelPriceChangesProcedure = "/psmith.v1.ModelProvidersService/ListModelPriceChanges"
+	// ModelProvidersServiceDismissModelPriceChangeProcedure is the fully-qualified name of the
+	// ModelProvidersService's DismissModelPriceChange RPC.
+	ModelProvidersServiceDismissModelPriceChangeProcedure = "/psmith.v1.ModelProvidersService/DismissModelPriceChange"
 )
 
 // ModelProvidersServiceClient is a client for the psmith.v1.ModelProvidersService service.
@@ -188,6 +194,12 @@ type ModelProvidersServiceClient interface {
 	// updates the one named at Start.
 	CompleteProviderSignIn(context.Context, *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error)
 	ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error)
+	// The price changes the server's price refresher made to the caller's
+	// enabled models and the caller hasn't dismissed, newest first. Clients
+	// show one note per change on their home screen.
+	ListModelPriceChanges(context.Context, *connect.Request[v1.ListModelPriceChangesRequest]) (*connect.Response[v1.ListModelPriceChangesResponse], error)
+	// Dismisses one price-change note, on every device.
+	DismissModelPriceChange(context.Context, *connect.Request[v1.DismissModelPriceChangeRequest]) (*connect.Response[v1.DismissModelPriceChangeResponse], error)
 }
 
 // NewModelProvidersServiceClient constructs a client for the psmith.v1.ModelProvidersService
@@ -345,6 +357,18 @@ func NewModelProvidersServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(modelProvidersServiceMethods.ByName("ListProviderCosts")),
 			connect.WithClientOptions(opts...),
 		),
+		listModelPriceChanges: connect.NewClient[v1.ListModelPriceChangesRequest, v1.ListModelPriceChangesResponse](
+			httpClient,
+			baseURL+ModelProvidersServiceListModelPriceChangesProcedure,
+			connect.WithSchema(modelProvidersServiceMethods.ByName("ListModelPriceChanges")),
+			connect.WithClientOptions(opts...),
+		),
+		dismissModelPriceChange: connect.NewClient[v1.DismissModelPriceChangeRequest, v1.DismissModelPriceChangeResponse](
+			httpClient,
+			baseURL+ModelProvidersServiceDismissModelPriceChangeProcedure,
+			connect.WithSchema(modelProvidersServiceMethods.ByName("DismissModelPriceChange")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -374,6 +398,8 @@ type modelProvidersServiceClient struct {
 	startProviderSignIn      *connect.Client[v1.StartProviderSignInRequest, v1.StartProviderSignInResponse]
 	completeProviderSignIn   *connect.Client[v1.CompleteProviderSignInRequest, v1.CompleteProviderSignInResponse]
 	listProviderCosts        *connect.Client[v1.ListProviderCostsRequest, v1.ListProviderCostsResponse]
+	listModelPriceChanges    *connect.Client[v1.ListModelPriceChangesRequest, v1.ListModelPriceChangesResponse]
+	dismissModelPriceChange  *connect.Client[v1.DismissModelPriceChangeRequest, v1.DismissModelPriceChangeResponse]
 }
 
 // ListProviderTypes calls psmith.v1.ModelProvidersService.ListProviderTypes.
@@ -496,6 +522,16 @@ func (c *modelProvidersServiceClient) ListProviderCosts(ctx context.Context, req
 	return c.listProviderCosts.CallUnary(ctx, req)
 }
 
+// ListModelPriceChanges calls psmith.v1.ModelProvidersService.ListModelPriceChanges.
+func (c *modelProvidersServiceClient) ListModelPriceChanges(ctx context.Context, req *connect.Request[v1.ListModelPriceChangesRequest]) (*connect.Response[v1.ListModelPriceChangesResponse], error) {
+	return c.listModelPriceChanges.CallUnary(ctx, req)
+}
+
+// DismissModelPriceChange calls psmith.v1.ModelProvidersService.DismissModelPriceChange.
+func (c *modelProvidersServiceClient) DismissModelPriceChange(ctx context.Context, req *connect.Request[v1.DismissModelPriceChangeRequest]) (*connect.Response[v1.DismissModelPriceChangeResponse], error) {
+	return c.dismissModelPriceChange.CallUnary(ctx, req)
+}
+
 // ModelProvidersServiceHandler is an implementation of the psmith.v1.ModelProvidersService service.
 type ModelProvidersServiceHandler interface {
 	// Driver types compiled into this server build.
@@ -577,6 +613,12 @@ type ModelProvidersServiceHandler interface {
 	// updates the one named at Start.
 	CompleteProviderSignIn(context.Context, *connect.Request[v1.CompleteProviderSignInRequest]) (*connect.Response[v1.CompleteProviderSignInResponse], error)
 	ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error)
+	// The price changes the server's price refresher made to the caller's
+	// enabled models and the caller hasn't dismissed, newest first. Clients
+	// show one note per change on their home screen.
+	ListModelPriceChanges(context.Context, *connect.Request[v1.ListModelPriceChangesRequest]) (*connect.Response[v1.ListModelPriceChangesResponse], error)
+	// Dismisses one price-change note, on every device.
+	DismissModelPriceChange(context.Context, *connect.Request[v1.DismissModelPriceChangeRequest]) (*connect.Response[v1.DismissModelPriceChangeResponse], error)
 }
 
 // NewModelProvidersServiceHandler builds an HTTP handler from the service implementation. It
@@ -730,6 +772,18 @@ func NewModelProvidersServiceHandler(svc ModelProvidersServiceHandler, opts ...c
 		connect.WithSchema(modelProvidersServiceMethods.ByName("ListProviderCosts")),
 		connect.WithHandlerOptions(opts...),
 	)
+	modelProvidersServiceListModelPriceChangesHandler := connect.NewUnaryHandler(
+		ModelProvidersServiceListModelPriceChangesProcedure,
+		svc.ListModelPriceChanges,
+		connect.WithSchema(modelProvidersServiceMethods.ByName("ListModelPriceChanges")),
+		connect.WithHandlerOptions(opts...),
+	)
+	modelProvidersServiceDismissModelPriceChangeHandler := connect.NewUnaryHandler(
+		ModelProvidersServiceDismissModelPriceChangeProcedure,
+		svc.DismissModelPriceChange,
+		connect.WithSchema(modelProvidersServiceMethods.ByName("DismissModelPriceChange")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psmith.v1.ModelProvidersService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ModelProvidersServiceListProviderTypesProcedure:
@@ -780,6 +834,10 @@ func NewModelProvidersServiceHandler(svc ModelProvidersServiceHandler, opts ...c
 			modelProvidersServiceCompleteProviderSignInHandler.ServeHTTP(w, r)
 		case ModelProvidersServiceListProviderCostsProcedure:
 			modelProvidersServiceListProviderCostsHandler.ServeHTTP(w, r)
+		case ModelProvidersServiceListModelPriceChangesProcedure:
+			modelProvidersServiceListModelPriceChangesHandler.ServeHTTP(w, r)
+		case ModelProvidersServiceDismissModelPriceChangeProcedure:
+			modelProvidersServiceDismissModelPriceChangeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -883,4 +941,12 @@ func (UnimplementedModelProvidersServiceHandler) CompleteProviderSignIn(context.
 
 func (UnimplementedModelProvidersServiceHandler) ListProviderCosts(context.Context, *connect.Request[v1.ListProviderCostsRequest]) (*connect.Response[v1.ListProviderCostsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.ListProviderCosts is not implemented"))
+}
+
+func (UnimplementedModelProvidersServiceHandler) ListModelPriceChanges(context.Context, *connect.Request[v1.ListModelPriceChangesRequest]) (*connect.Response[v1.ListModelPriceChangesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.ListModelPriceChanges is not implemented"))
+}
+
+func (UnimplementedModelProvidersServiceHandler) DismissModelPriceChange(context.Context, *connect.Request[v1.DismissModelPriceChangeRequest]) (*connect.Response[v1.DismissModelPriceChangeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psmith.v1.ModelProvidersService.DismissModelPriceChange is not implemented"))
 }

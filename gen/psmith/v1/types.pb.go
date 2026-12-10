@@ -3158,9 +3158,15 @@ type Conversation struct {
 	// Populated on the detail reads (Get/Create/Update) only. The list path
 	// leaves it unset rather than paying a query per row, so absence means
 	// "unbound OR not asked" everywhere except a conversation you opened.
-	Harness       *HarnessBinding `protobuf:"bytes,13,opt,name=harness,proto3,oneof" json:"harness,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Harness *HarnessBinding `protobuf:"bytes,13,opt,name=harness,proto3,oneof" json:"harness,omitempty"`
+	// Present when this conversation's plugin pipeline turns on the inline
+	// `<expires>` tag (the expiring_blocks plugin). Clients use it to unwrap
+	// the tag while a reply streams. Absent means the tag is ordinary text
+	// and must be shown as typed. Server-side derived, like
+	// streaming_components. See docs/design/expiring-blocks.md.
+	InlineExpiringTag *InlineExpiringTag `protobuf:"bytes,14,opt,name=inline_expiring_tag,json=inlineExpiringTag,proto3,oneof" json:"inline_expiring_tag,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Conversation) Reset() {
@@ -3284,6 +3290,70 @@ func (x *Conversation) GetHarness() *HarnessBinding {
 	return nil
 }
 
+func (x *Conversation) GetInlineExpiringTag() *InlineExpiringTag {
+	if x != nil {
+		return x.InlineExpiringTag
+	}
+	return nil
+}
+
+// How the inline `<expires after="N" [hidden]>` tag reads in one
+// conversation.
+type InlineExpiringTag struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Lifetime a tag with no `after` attribute gets. Absent means such a tag
+	// is not a block and is shown as text.
+	DefaultAfter *int32 `protobuf:"varint,1,opt,name=default_after,json=defaultAfter,proto3,oneof" json:"default_after,omitempty"`
+	// Whether a tag with no `hidden` attribute is hidden.
+	HiddenByDefault bool `protobuf:"varint,2,opt,name=hidden_by_default,json=hiddenByDefault,proto3" json:"hidden_by_default,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *InlineExpiringTag) Reset() {
+	*x = InlineExpiringTag{}
+	mi := &file_psmith_v1_types_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InlineExpiringTag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InlineExpiringTag) ProtoMessage() {}
+
+func (x *InlineExpiringTag) ProtoReflect() protoreflect.Message {
+	mi := &file_psmith_v1_types_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InlineExpiringTag.ProtoReflect.Descriptor instead.
+func (*InlineExpiringTag) Descriptor() ([]byte, []int) {
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *InlineExpiringTag) GetDefaultAfter() int32 {
+	if x != nil && x.DefaultAfter != nil {
+		return *x.DefaultAfter
+	}
+	return 0
+}
+
+func (x *InlineExpiringTag) GetHiddenByDefault() bool {
+	if x != nil {
+		return x.HiddenByDefault
+	}
+	return false
+}
+
 // A conversation's commitment to one stateful harness provider.
 //
 // The harness owns the transcript, which is what makes the commitment
@@ -3311,7 +3381,7 @@ type HarnessBinding struct {
 
 func (x *HarnessBinding) Reset() {
 	*x = HarnessBinding{}
-	mi := &file_psmith_v1_types_proto_msgTypes[26]
+	mi := &file_psmith_v1_types_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3323,7 +3393,7 @@ func (x *HarnessBinding) String() string {
 func (*HarnessBinding) ProtoMessage() {}
 
 func (x *HarnessBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[26]
+	mi := &file_psmith_v1_types_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3336,7 +3406,7 @@ func (x *HarnessBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessBinding.ProtoReflect.Descriptor instead.
 func (*HarnessBinding) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{26}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *HarnessBinding) GetProviderId() string {
@@ -3391,7 +3461,7 @@ type StreamingComponentTag struct {
 
 func (x *StreamingComponentTag) Reset() {
 	*x = StreamingComponentTag{}
-	mi := &file_psmith_v1_types_proto_msgTypes[27]
+	mi := &file_psmith_v1_types_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3403,7 +3473,7 @@ func (x *StreamingComponentTag) String() string {
 func (*StreamingComponentTag) ProtoMessage() {}
 
 func (x *StreamingComponentTag) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[27]
+	mi := &file_psmith_v1_types_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3416,7 +3486,7 @@ func (x *StreamingComponentTag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamingComponentTag.ProtoReflect.Descriptor instead.
 func (*StreamingComponentTag) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{27}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StreamingComponentTag) GetTag() string {
@@ -3474,7 +3544,7 @@ type Context struct {
 
 func (x *Context) Reset() {
 	*x = Context{}
-	mi := &file_psmith_v1_types_proto_msgTypes[28]
+	mi := &file_psmith_v1_types_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3486,7 +3556,7 @@ func (x *Context) String() string {
 func (*Context) ProtoMessage() {}
 
 func (x *Context) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[28]
+	mi := &file_psmith_v1_types_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3499,7 +3569,7 @@ func (x *Context) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Context.ProtoReflect.Descriptor instead.
 func (*Context) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{28}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Context) GetId() string {
@@ -3673,7 +3743,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_psmith_v1_types_proto_msgTypes[29]
+	mi := &file_psmith_v1_types_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3685,7 +3755,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[29]
+	mi := &file_psmith_v1_types_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3698,7 +3768,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{29}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Message) GetId() string {
@@ -3911,7 +3981,7 @@ type UIFragment struct {
 
 func (x *UIFragment) Reset() {
 	*x = UIFragment{}
-	mi := &file_psmith_v1_types_proto_msgTypes[30]
+	mi := &file_psmith_v1_types_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3923,7 +3993,7 @@ func (x *UIFragment) String() string {
 func (*UIFragment) ProtoMessage() {}
 
 func (x *UIFragment) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[30]
+	mi := &file_psmith_v1_types_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3936,7 +4006,7 @@ func (x *UIFragment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIFragment.ProtoReflect.Descriptor instead.
 func (*UIFragment) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{30}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UIFragment) GetComponent() string {
@@ -4001,7 +4071,7 @@ type MessageAttachment struct {
 
 func (x *MessageAttachment) Reset() {
 	*x = MessageAttachment{}
-	mi := &file_psmith_v1_types_proto_msgTypes[31]
+	mi := &file_psmith_v1_types_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4013,7 +4083,7 @@ func (x *MessageAttachment) String() string {
 func (*MessageAttachment) ProtoMessage() {}
 
 func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[31]
+	mi := &file_psmith_v1_types_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4026,7 +4096,7 @@ func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageAttachment.ProtoReflect.Descriptor instead.
 func (*MessageAttachment) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{31}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *MessageAttachment) GetFileId() string {
@@ -4097,7 +4167,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_psmith_v1_types_proto_msgTypes[32]
+	mi := &file_psmith_v1_types_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4109,7 +4179,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[32]
+	mi := &file_psmith_v1_types_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4122,7 +4192,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{32}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ToolCall) GetId() string {
@@ -4214,7 +4284,7 @@ type MessageUsage struct {
 
 func (x *MessageUsage) Reset() {
 	*x = MessageUsage{}
-	mi := &file_psmith_v1_types_proto_msgTypes[33]
+	mi := &file_psmith_v1_types_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4226,7 +4296,7 @@ func (x *MessageUsage) String() string {
 func (*MessageUsage) ProtoMessage() {}
 
 func (x *MessageUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[33]
+	mi := &file_psmith_v1_types_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4239,7 +4309,7 @@ func (x *MessageUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageUsage.ProtoReflect.Descriptor instead.
 func (*MessageUsage) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{33}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *MessageUsage) GetInputTokens() int32 {
@@ -4362,7 +4432,7 @@ type StreamRun struct {
 
 func (x *StreamRun) Reset() {
 	*x = StreamRun{}
-	mi := &file_psmith_v1_types_proto_msgTypes[34]
+	mi := &file_psmith_v1_types_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4374,7 +4444,7 @@ func (x *StreamRun) String() string {
 func (*StreamRun) ProtoMessage() {}
 
 func (x *StreamRun) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[34]
+	mi := &file_psmith_v1_types_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4387,7 +4457,7 @@ func (x *StreamRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamRun.ProtoReflect.Descriptor instead.
 func (*StreamRun) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{34}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *StreamRun) GetId() string {
@@ -4513,7 +4583,7 @@ type Chunk struct {
 
 func (x *Chunk) Reset() {
 	*x = Chunk{}
-	mi := &file_psmith_v1_types_proto_msgTypes[35]
+	mi := &file_psmith_v1_types_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4525,7 +4595,7 @@ func (x *Chunk) String() string {
 func (*Chunk) ProtoMessage() {}
 
 func (x *Chunk) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[35]
+	mi := &file_psmith_v1_types_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4538,7 +4608,7 @@ func (x *Chunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Chunk.ProtoReflect.Descriptor instead.
 func (*Chunk) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{35}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Chunk) GetSequence() int64 {
@@ -4575,7 +4645,7 @@ type DeviceFact struct {
 
 func (x *DeviceFact) Reset() {
 	*x = DeviceFact{}
-	mi := &file_psmith_v1_types_proto_msgTypes[36]
+	mi := &file_psmith_v1_types_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4587,7 +4657,7 @@ func (x *DeviceFact) String() string {
 func (*DeviceFact) ProtoMessage() {}
 
 func (x *DeviceFact) ProtoReflect() protoreflect.Message {
-	mi := &file_psmith_v1_types_proto_msgTypes[36]
+	mi := &file_psmith_v1_types_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4600,7 +4670,7 @@ func (x *DeviceFact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceFact.ProtoReflect.Descriptor instead.
 func (*DeviceFact) Descriptor() ([]byte, []int) {
-	return file_psmith_v1_types_proto_rawDescGZIP(), []int{36}
+	return file_psmith_v1_types_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DeviceFact) GetKey() DeviceFactKey {
@@ -4951,7 +5021,7 @@ const file_psmith_v1_types_proto_rawDesc = "" +
 	"\x14_default_provider_idB\x13\n" +
 	"\x11_default_model_idB\x1e\n" +
 	"\x1c_include_thinking_in_historyB\x10\n" +
-	"\x0e_call_settings\"\xf6\x05\n" +
+	"\x0e_call_settings\"\xe1\x06\n" +
 	"\fConversation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4970,14 +5040,20 @@ const file_psmith_v1_types_proto_rawDesc = "" +
 	"\varchived_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampH\x02R\n" +
 	"archivedAt\x88\x01\x01\x12<\n" +
 	"\tpinned_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampH\x03R\bpinnedAt\x88\x01\x01\x128\n" +
-	"\aharness\x18\r \x01(\v2\x19.psmith.v1.HarnessBindingH\x04R\aharness\x88\x01\x01B\b\n" +
+	"\aharness\x18\r \x01(\v2\x19.psmith.v1.HarnessBindingH\x04R\aharness\x88\x01\x01\x12Q\n" +
+	"\x13inline_expiring_tag\x18\x0e \x01(\v2\x1c.psmith.v1.InlineExpiringTagH\x05R\x11inlineExpiringTag\x88\x01\x01B\b\n" +
 	"\x06_titleB\v\n" +
 	"\t_settingsB\x0e\n" +
 	"\f_archived_atB\f\n" +
 	"\n" +
 	"_pinned_atB\n" +
 	"\n" +
-	"\b_harness\"\xdc\x01\n" +
+	"\b_harnessB\x16\n" +
+	"\x14_inline_expiring_tag\"{\n" +
+	"\x11InlineExpiringTag\x12(\n" +
+	"\rdefault_after\x18\x01 \x01(\x05H\x00R\fdefaultAfter\x88\x01\x01\x12*\n" +
+	"\x11hidden_by_default\x18\x02 \x01(\bR\x0fhiddenByDefaultB\x10\n" +
+	"\x0e_default_after\"\xdc\x01\n" +
 	"\x0eHarnessBinding\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12%\n" +
@@ -5234,7 +5310,7 @@ func file_psmith_v1_types_proto_rawDescGZIP() []byte {
 }
 
 var file_psmith_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_psmith_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_psmith_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_psmith_v1_types_proto_goTypes = []any{
 	(MetadataSource)(0),           // 0: psmith.v1.MetadataSource
 	(ThinkingEffort)(0),           // 1: psmith.v1.ThinkingEffort
@@ -5273,41 +5349,42 @@ var file_psmith_v1_types_proto_goTypes = []any{
 	(*Profile)(nil),               // 34: psmith.v1.Profile
 	(*ConversationSettings)(nil),  // 35: psmith.v1.ConversationSettings
 	(*Conversation)(nil),          // 36: psmith.v1.Conversation
-	(*HarnessBinding)(nil),        // 37: psmith.v1.HarnessBinding
-	(*StreamingComponentTag)(nil), // 38: psmith.v1.StreamingComponentTag
-	(*Context)(nil),               // 39: psmith.v1.Context
-	(*Message)(nil),               // 40: psmith.v1.Message
-	(*UIFragment)(nil),            // 41: psmith.v1.UIFragment
-	(*MessageAttachment)(nil),     // 42: psmith.v1.MessageAttachment
-	(*ToolCall)(nil),              // 43: psmith.v1.ToolCall
-	(*MessageUsage)(nil),          // 44: psmith.v1.MessageUsage
-	(*StreamRun)(nil),             // 45: psmith.v1.StreamRun
-	(*Chunk)(nil),                 // 46: psmith.v1.Chunk
-	(*DeviceFact)(nil),            // 47: psmith.v1.DeviceFact
-	nil,                           // 48: psmith.v1.OpenAIExtras.LogitBiasEntry
-	(*timestamppb.Timestamp)(nil), // 49: google.protobuf.Timestamp
+	(*InlineExpiringTag)(nil),     // 37: psmith.v1.InlineExpiringTag
+	(*HarnessBinding)(nil),        // 38: psmith.v1.HarnessBinding
+	(*StreamingComponentTag)(nil), // 39: psmith.v1.StreamingComponentTag
+	(*Context)(nil),               // 40: psmith.v1.Context
+	(*Message)(nil),               // 41: psmith.v1.Message
+	(*UIFragment)(nil),            // 42: psmith.v1.UIFragment
+	(*MessageAttachment)(nil),     // 43: psmith.v1.MessageAttachment
+	(*ToolCall)(nil),              // 44: psmith.v1.ToolCall
+	(*MessageUsage)(nil),          // 45: psmith.v1.MessageUsage
+	(*StreamRun)(nil),             // 46: psmith.v1.StreamRun
+	(*Chunk)(nil),                 // 47: psmith.v1.Chunk
+	(*DeviceFact)(nil),            // 48: psmith.v1.DeviceFact
+	nil,                           // 49: psmith.v1.OpenAIExtras.LogitBiasEntry
+	(*timestamppb.Timestamp)(nil), // 50: google.protobuf.Timestamp
 }
 var file_psmith_v1_types_proto_depIdxs = []int32{
-	49, // 0: psmith.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	49, // 1: psmith.v1.User.updated_at:type_name -> google.protobuf.Timestamp
-	49, // 2: psmith.v1.UserModelProvider.created_at:type_name -> google.protobuf.Timestamp
-	49, // 3: psmith.v1.UserModelProvider.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 0: psmith.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	50, // 1: psmith.v1.User.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 2: psmith.v1.UserModelProvider.created_at:type_name -> google.protobuf.Timestamp
+	50, // 3: psmith.v1.UserModelProvider.updated_at:type_name -> google.protobuf.Timestamp
 	25, // 4: psmith.v1.UserModelProvider.default_settings:type_name -> psmith.v1.CallSettings
 	15, // 5: psmith.v1.UserModelProvider.last_test:type_name -> psmith.v1.ConnectionTest
 	14, // 6: psmith.v1.UserModelProvider.sign_in:type_name -> psmith.v1.ProviderSignIn
-	49, // 7: psmith.v1.ProviderSignIn.expires_at:type_name -> google.protobuf.Timestamp
-	49, // 8: psmith.v1.ConnectionTest.tested_at:type_name -> google.protobuf.Timestamp
+	50, // 7: psmith.v1.ProviderSignIn.expires_at:type_name -> google.protobuf.Timestamp
+	50, // 8: psmith.v1.ConnectionTest.tested_at:type_name -> google.protobuf.Timestamp
 	19, // 9: psmith.v1.ModelPricing.tiers:type_name -> psmith.v1.PricingTier
-	49, // 10: psmith.v1.CatalogModelProvider.fetched_at:type_name -> google.protobuf.Timestamp
+	50, // 10: psmith.v1.CatalogModelProvider.fetched_at:type_name -> google.protobuf.Timestamp
 	18, // 11: psmith.v1.CatalogModel.pricing:type_name -> psmith.v1.ModelPricing
 	17, // 12: psmith.v1.CatalogModel.capabilities:type_name -> psmith.v1.ModelCapabilities
-	49, // 13: psmith.v1.CatalogModel.fetched_at:type_name -> google.protobuf.Timestamp
+	50, // 13: psmith.v1.CatalogModel.fetched_at:type_name -> google.protobuf.Timestamp
 	18, // 14: psmith.v1.UserModel.pricing:type_name -> psmith.v1.ModelPricing
 	17, // 15: psmith.v1.UserModel.capabilities:type_name -> psmith.v1.ModelCapabilities
 	25, // 16: psmith.v1.UserModel.default_settings:type_name -> psmith.v1.CallSettings
 	0,  // 17: psmith.v1.UserModel.metadata_source:type_name -> psmith.v1.MetadataSource
-	49, // 18: psmith.v1.UserModel.metadata_snapshot_at:type_name -> google.protobuf.Timestamp
-	49, // 19: psmith.v1.UserModel.enabled_at:type_name -> google.protobuf.Timestamp
+	50, // 18: psmith.v1.UserModel.metadata_snapshot_at:type_name -> google.protobuf.Timestamp
+	50, // 19: psmith.v1.UserModel.enabled_at:type_name -> google.protobuf.Timestamp
 	23, // 20: psmith.v1.UserModel.constraints:type_name -> psmith.v1.ModelConstraints
 	24, // 21: psmith.v1.ModelConstraints.temperature:type_name -> psmith.v1.Range
 	26, // 22: psmith.v1.CallSettings.thinking:type_name -> psmith.v1.ThinkingSettings
@@ -5318,7 +5395,7 @@ var file_psmith_v1_types_proto_depIdxs = []int32{
 	2,  // 27: psmith.v1.AnthropicExtras.cache_ttl:type_name -> psmith.v1.CacheTTL
 	3,  // 28: psmith.v1.OpenAIExtras.service_tier:type_name -> psmith.v1.ServiceTier
 	29, // 29: psmith.v1.OpenAIExtras.response_format:type_name -> psmith.v1.ResponseFormat
-	48, // 30: psmith.v1.OpenAIExtras.logit_bias:type_name -> psmith.v1.OpenAIExtras.LogitBiasEntry
+	49, // 30: psmith.v1.OpenAIExtras.logit_bias:type_name -> psmith.v1.OpenAIExtras.LogitBiasEntry
 	30, // 31: psmith.v1.ResponseFormat.json_schema:type_name -> psmith.v1.JsonSchema
 	32, // 32: psmith.v1.GoogleExtras.safety_settings:type_name -> psmith.v1.SafetySettings
 	4,  // 33: psmith.v1.SafetySettings.harassment:type_name -> psmith.v1.HarmThreshold
@@ -5328,38 +5405,39 @@ var file_psmith_v1_types_proto_depIdxs = []int32{
 	25, // 37: psmith.v1.ProfileDefaults.call_settings:type_name -> psmith.v1.CallSettings
 	5,  // 38: psmith.v1.Profile.compression_mode:type_name -> psmith.v1.CompressionMode
 	33, // 39: psmith.v1.Profile.default_settings:type_name -> psmith.v1.ProfileDefaults
-	49, // 40: psmith.v1.Profile.created_at:type_name -> google.protobuf.Timestamp
-	49, // 41: psmith.v1.Profile.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 40: psmith.v1.Profile.created_at:type_name -> google.protobuf.Timestamp
+	50, // 41: psmith.v1.Profile.updated_at:type_name -> google.protobuf.Timestamp
 	17, // 42: psmith.v1.Profile.required_model_capabilities:type_name -> psmith.v1.ModelCapabilities
 	25, // 43: psmith.v1.ConversationSettings.call_settings:type_name -> psmith.v1.CallSettings
 	35, // 44: psmith.v1.Conversation.settings:type_name -> psmith.v1.ConversationSettings
-	49, // 45: psmith.v1.Conversation.created_at:type_name -> google.protobuf.Timestamp
-	49, // 46: psmith.v1.Conversation.updated_at:type_name -> google.protobuf.Timestamp
-	49, // 47: psmith.v1.Conversation.last_activity_at:type_name -> google.protobuf.Timestamp
-	38, // 48: psmith.v1.Conversation.streaming_components:type_name -> psmith.v1.StreamingComponentTag
-	49, // 49: psmith.v1.Conversation.archived_at:type_name -> google.protobuf.Timestamp
-	49, // 50: psmith.v1.Conversation.pinned_at:type_name -> google.protobuf.Timestamp
-	37, // 51: psmith.v1.Conversation.harness:type_name -> psmith.v1.HarnessBinding
-	49, // 52: psmith.v1.Context.activation_time:type_name -> google.protobuf.Timestamp
-	49, // 53: psmith.v1.Context.created_at:type_name -> google.protobuf.Timestamp
-	6,  // 54: psmith.v1.Message.role:type_name -> psmith.v1.MessageRole
-	49, // 55: psmith.v1.Message.created_at:type_name -> google.protobuf.Timestamp
-	44, // 56: psmith.v1.Message.usage:type_name -> psmith.v1.MessageUsage
-	49, // 57: psmith.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
-	43, // 58: psmith.v1.Message.tool_calls:type_name -> psmith.v1.ToolCall
-	42, // 59: psmith.v1.Message.attachments:type_name -> psmith.v1.MessageAttachment
-	41, // 60: psmith.v1.Message.ui_fragments:type_name -> psmith.v1.UIFragment
-	7,  // 61: psmith.v1.StreamRun.status:type_name -> psmith.v1.StreamRunStatus
-	8,  // 62: psmith.v1.StreamRun.purpose:type_name -> psmith.v1.StreamRunPurpose
-	49, // 63: psmith.v1.StreamRun.started_at:type_name -> google.protobuf.Timestamp
-	49, // 64: psmith.v1.StreamRun.ended_at:type_name -> google.protobuf.Timestamp
-	9,  // 65: psmith.v1.Chunk.type:type_name -> psmith.v1.ChunkType
-	10, // 66: psmith.v1.DeviceFact.key:type_name -> psmith.v1.DeviceFactKey
-	67, // [67:67] is the sub-list for method output_type
-	67, // [67:67] is the sub-list for method input_type
-	67, // [67:67] is the sub-list for extension type_name
-	67, // [67:67] is the sub-list for extension extendee
-	0,  // [0:67] is the sub-list for field type_name
+	50, // 45: psmith.v1.Conversation.created_at:type_name -> google.protobuf.Timestamp
+	50, // 46: psmith.v1.Conversation.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 47: psmith.v1.Conversation.last_activity_at:type_name -> google.protobuf.Timestamp
+	39, // 48: psmith.v1.Conversation.streaming_components:type_name -> psmith.v1.StreamingComponentTag
+	50, // 49: psmith.v1.Conversation.archived_at:type_name -> google.protobuf.Timestamp
+	50, // 50: psmith.v1.Conversation.pinned_at:type_name -> google.protobuf.Timestamp
+	38, // 51: psmith.v1.Conversation.harness:type_name -> psmith.v1.HarnessBinding
+	37, // 52: psmith.v1.Conversation.inline_expiring_tag:type_name -> psmith.v1.InlineExpiringTag
+	50, // 53: psmith.v1.Context.activation_time:type_name -> google.protobuf.Timestamp
+	50, // 54: psmith.v1.Context.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 55: psmith.v1.Message.role:type_name -> psmith.v1.MessageRole
+	50, // 56: psmith.v1.Message.created_at:type_name -> google.protobuf.Timestamp
+	45, // 57: psmith.v1.Message.usage:type_name -> psmith.v1.MessageUsage
+	50, // 58: psmith.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
+	44, // 59: psmith.v1.Message.tool_calls:type_name -> psmith.v1.ToolCall
+	43, // 60: psmith.v1.Message.attachments:type_name -> psmith.v1.MessageAttachment
+	42, // 61: psmith.v1.Message.ui_fragments:type_name -> psmith.v1.UIFragment
+	7,  // 62: psmith.v1.StreamRun.status:type_name -> psmith.v1.StreamRunStatus
+	8,  // 63: psmith.v1.StreamRun.purpose:type_name -> psmith.v1.StreamRunPurpose
+	50, // 64: psmith.v1.StreamRun.started_at:type_name -> google.protobuf.Timestamp
+	50, // 65: psmith.v1.StreamRun.ended_at:type_name -> google.protobuf.Timestamp
+	9,  // 66: psmith.v1.Chunk.type:type_name -> psmith.v1.ChunkType
+	10, // 67: psmith.v1.DeviceFact.key:type_name -> psmith.v1.DeviceFactKey
+	68, // [68:68] is the sub-list for method output_type
+	68, // [68:68] is the sub-list for method input_type
+	68, // [68:68] is the sub-list for extension type_name
+	68, // [68:68] is the sub-list for extension extendee
+	0,  // [0:68] is the sub-list for field type_name
 }
 
 func init() { file_psmith_v1_types_proto_init() }
@@ -5393,19 +5471,20 @@ func file_psmith_v1_types_proto_init() {
 	file_psmith_v1_types_proto_msgTypes[23].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[24].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[25].OneofWrappers = []any{}
-	file_psmith_v1_types_proto_msgTypes[28].OneofWrappers = []any{}
+	file_psmith_v1_types_proto_msgTypes[26].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[29].OneofWrappers = []any{}
-	file_psmith_v1_types_proto_msgTypes[31].OneofWrappers = []any{}
+	file_psmith_v1_types_proto_msgTypes[30].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[32].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[33].OneofWrappers = []any{}
 	file_psmith_v1_types_proto_msgTypes[34].OneofWrappers = []any{}
+	file_psmith_v1_types_proto_msgTypes[35].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psmith_v1_types_proto_rawDesc), len(file_psmith_v1_types_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   38,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
