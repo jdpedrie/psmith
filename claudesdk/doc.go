@@ -25,6 +25,11 @@
 //
 // The SDK provides 100% feature parity with the Python SDK while embracing
 // Go idioms and patterns.
+//
+// This package is a modified copy of github.com/severity1/claude-agent-sdk-go,
+// Copyright (c) 2025 John Reilly Pospos, used under the MIT License. The
+// license is in the LICENSE file beside this one and covers this directory;
+// the rest of the repository is under the license at its root.
 package claudesdk
 
 // Version represents the current version of the Claude Agent SDK for Go.

@@ -144,4 +144,12 @@ Build and codegen details are in [`docs/operations/building-and-codegen.md`](doc
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+Psmith is source-available under the [Functional Source License 1.1](LICENSE) (FSL-1.1-ALv2).
+
+In plain words: read it, build it, change it and run it for yourself or your organization, for free. Don't offer it to others as a hosted service or sell the apps, or anything substantially similar built from this code. Two years after a version is published, that version becomes available under Apache 2.0.
+
+Commits up to and including `ccdb6ef` (2026-12-10) were published under the MIT License, kept in [`licenses/MIT-pre-2026-12-10.txt`](licenses/MIT-pre-2026-12-10.txt). Everything after is FSL.
+
+The name "Psmith" and the app icon aren't covered by the license. A fork needs its own name and icon.
+
+Code and assets from other projects keep their own licenses: see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

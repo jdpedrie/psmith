@@ -667,3 +667,14 @@ Fixed, each with a test in `MarkdownLayoutTests` (iOS): a wrapped bullet's lines
 - The Mac draws messages with `SelectableMessageText`, which lays tables out itself. It hasn't been checked against a wide table.
 - The web client's table styling wasn't looked at.
 
+## Before telling anyone the repository exists (2026-12-10)
+
+The license is FSL from 2026-12-10 ([ADR-0024](architecture/decisions/ADR-0024-the-project-is-source-available-under-the-functional-source-license.md)) and third-party notices are in place. Still open from the pre-publication pass:
+
+- Two Mac inventory docs carry `/Users/jdp/...` paths.
+- The README has no section on building the apps yourself: changing the `dev.jdpedrie` bundle prefix, signing with your own team, and the HealthKit entitlement a free Apple account may not provision.
+- `origin` points at the repository's old name and pushes only succeed on a retry.
+- No contribution terms. Until there are, pull requests aren't accepted; the README should say so.
+- The 91 modules in the wider Go module graph that the server doesn't link weren't checked for license.
+- Whether `psmith.home`, `nas.local` and `kokoro.lan` in tests and fixtures are real machine names.
+

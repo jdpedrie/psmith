@@ -51,6 +51,7 @@ other.
 | [ADR-0021](ADR-0021-project-skills-live-in-the-repository.md) | Project skills live in the repository | 2026-07-28 | Accepted, in force, unread |
 | [ADR-0022](ADR-0022-the-wire-prefix-is-byte-stable-across-turns.md) | The wire prefix is byte-stable across turns | 2026-05-02 | Accepted, in force, unread |
 | [ADR-0023](ADR-0023-enabled-models-prices-follow-the-catalog.md) | Enabled models' prices follow the catalog | 2026-12-10 | Accepted |
+| [ADR-0024](ADR-0024-the-project-is-source-available-under-the-functional-source-license.md) | The project is source-available under the Functional Source License | 2026-12-10 | Accepted |
 
 ## In force with no record yet
 
